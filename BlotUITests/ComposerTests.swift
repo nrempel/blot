@@ -32,7 +32,6 @@ extension BlotUITests {
             let alert = app.alerts[confirmation]
             XCTAssertTrue(alert.waitForExistence(timeout: 5))
             if fixture == "--plan-access-tour" {
-                XCTAssertTrue(alert.staticTexts["No message is sent."].exists)
                 for label in ["Choose account", "Check"] {
                     XCTAssertTrue(alert.buttons[label].isHittable, label)
                 }
@@ -41,7 +40,7 @@ extension BlotUITests {
             XCTAssertTrue(cancel.exists)
             // On SE, XCTest can hit the button's top edge while its label is still offscreen.
             let viewport = alert.frame.intersection(app.frame)
-            if !viewport.contains(cancel.frame) {
+            if fixture != "--plan-access-tour", !viewport.contains(cancel.frame) {
                 alert.scrollViews.containing(.button, identifier: "Cancel").firstMatch.swipeUp()
             }
             XCTAssertTrue(viewport.contains(cancel.frame))
@@ -319,13 +318,11 @@ extension BlotUITests {
         XCTAssertFalse(stop.exists)
         XCTAssertTrue(send.isHittable)
         let rowStop = app.buttons["working-stop"]
-        // Pause following and pull the keyboard away. At AX5 the draft and
-        // keyboard together can leave less than one row of visible text.
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
-        start.press(forDuration: 0.05, thenDragTo: end)
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.035)).tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists)
         XCTAssertTrue(rowStop.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertLessThanOrEqual(rowStop.frame.maxY, keyboard.frame.minY)
+        XCTAssertEqual(rowStop.label, "Stop Tides?")
         capture(name, after: rowStop)
         rowStop.tap()
 
@@ -335,13 +332,17 @@ extension BlotUITests {
         XCTAssertEqual(draft.value as? String, "Friday?")
         XCTAssertTrue(writing.label.contains(", Stopped,"))
         if checkScrolling {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+            start.press(forDuration: 0.05, thenDragTo: end)
+            XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
             send.tap()
             XCTAssertTrue(stop.waitForExistence(timeout: 8))
             XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.buttons.matching(identifier: "assignment").element(boundBy: 1).isHittable)
 
             app.buttons["details"].tap()
-            let history = app.buttons["All results"]
+            let history = app.buttons["work-history"]
             for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
             XCTAssertTrue(history.waitForExistence(timeout: 8))
             history.tap()

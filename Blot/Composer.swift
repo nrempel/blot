@@ -625,6 +625,13 @@ extension Conversation {
         }
     }
 
+    var draftStopAnswer: Worker? {
+        guard !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return channel.latestWritingAnswer
+    }
+
     var composer: some View {
         let instruction = store.composerInstruction(skips: composerSkips)
         let request = store.formatRequest()
@@ -682,9 +689,10 @@ extension Conversation {
                 || pageSuggestion != nil || format != nil || multipleRepos || suggestedRepo != nil
                 || correction != nil,
             plan: store.planReady && channel.turns.isEmpty && channel.emptyComposer)
-        let accessibilityLayout = typeSize.isAccessibilitySize
+        let draftStop = draftStopAnswer
+        let stacked = typeSize.isAccessibilitySize
         let layout =
-            accessibilityLayout
+            stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
         let showsAdd = (!store.tour || store.personalTour) && channel.target == nil
@@ -708,7 +716,7 @@ extension Conversation {
                 }
             }.lineLimit(1)
             layout {
-                if !accessibilityLayout && showsAdd { addButton }
+                if !stacked && showsAdd { addButton }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
                     text: $store.draft, axis: .vertical
@@ -716,8 +724,8 @@ extension Conversation {
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12
                 )
-                .padding(.leading, accessibilityLayout || !showsAdd ? 14 : 0)
-                .padding(.trailing, accessibilityLayout ? 14 : 0)
+                .padding(.leading, stacked || !showsAdd ? 14 : 0)
+                .padding(.trailing, stacked ? 14 : 0)
                 .accessibilityIdentifier("draft")
                 .contextMenu {
                     if !focused {
@@ -725,16 +733,28 @@ extension Conversation {
                     }
                 }
                 HStack(alignment: .bottom, spacing: 8) {
-                    if accessibilityLayout {
+                    if stacked {
                         if showsAdd { addButton }
                         Spacer(minLength: 0)
+                    }
+                    if let draftStop {
+                        Button {
+                            store.stop(draftStop)
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Stop " + draftStop.title)
+                        .accessibilityIdentifier("working-stop")
                     }
                     composerControls(
                         available: available, enabled: enabled, key: key, answerToStop: answerToStop,
                         stop: stop, hasInstruction: instruction != nil)
                 }
-                .padding(.horizontal, accessibilityLayout ? 8 : 0)
-                .padding(.bottom, accessibilityLayout ? 4 : 0)
+                .padding(.horizontal, stacked ? 8 : 0)
+                .padding(.bottom, stacked ? 4 : 0)
             }
             .padding(5).modifier(WritingSurface())
             .onChange(of: channel.id) { _, _ in
