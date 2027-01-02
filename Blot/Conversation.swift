@@ -35,6 +35,9 @@ struct Conversation: View {
     @State var declined: [UUID: String] = [:]
     @State private var expanded = Set<UUID>()
     @State private var position = ScrollPosition(idType: UUID.self)
+    @State private var windowChannel: UUID?
+    @State private var transcriptWindow = TranscriptWindow([])
+    @State private var pendingScroll: TranscriptScroll?
     @State private var pausedFollowing = Set<UUID>()
     @State private var followNewTurn: UUID?
     @State private var destination: UUID?
@@ -81,7 +84,7 @@ struct Conversation: View {
             } else {
                 TimelineView(.everyMinute) { tick in
                     let now = max(tick.date, .now)
-                    let attention = Attention(store.state, at: now)
+                    let attention = store.attention(at: now)
                     NavigationSplitView(
                         columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn
                     ) {
@@ -766,7 +769,7 @@ struct Conversation: View {
         case .reviewNewAnswers: store.reviewNewAnswers(id)
         case .task(let task):
             if let turn = store.directDraft(id, to: task) {
-                withAnimation(reduceMotion ? nil : .snappy) { position.scrollTo(id: turn, anchor: .top) }
+                scrollToTranscript(turn, animation: .snappy)
             }
         case .combine(let pair):
             if let route = store.combineDrafts(id, pair: pair) {
@@ -973,8 +976,29 @@ struct Conversation: View {
         if channel.turns.last?.workers.contains(where: { $0.phase == .running }) == true {
             pausedFollowing.insert(channel.id)
         }
-        withAnimation(reduceMotion ? nil : .snappy) {
-            position.scrollTo(id: id, anchor: .top)
+        scrollToTranscript(id, animation: .snappy)
+    }
+
+    private struct TranscriptScroll: Equatable {
+        var channel: UUID
+        var id: UUID
+        var anchor: UnitPoint
+        var animation: Animation?
+    }
+
+    private func scrollToTranscript(_ id: UUID, anchor: UnitPoint = .top, animation: Animation? = nil) {
+        let turns = channel.turns
+        let origin = channel.writes?.first { $0.id == id }?.origin ?? id
+        var window = windowChannel == channel.id ? transcriptWindow : TranscriptWindow(turns)
+        let previous = window
+        window.include(turnID: origin, in: turns)
+        if window != previous || windowChannel != channel.id {
+            pendingScroll = TranscriptScroll(
+                channel: channel.id, id: id, anchor: anchor, animation: animation)
+            windowChannel = channel.id
+            transcriptWindow = window
+        } else {
+            withAnimation(reduceMotion ? nil : animation) { position.scrollTo(id: id, anchor: anchor) }
         }
     }
 
@@ -983,247 +1007,207 @@ struct Conversation: View {
         let count: Int
     }
 
-    private struct TranscriptTurns: View, Equatable {
-        let channelID: UUID
-        let turns: [Turn]
-        let writes: [WriteProposal]
-        let expanded: Set<UUID>
-        let unreadStart: UUID?
-        let sourceItems: [AttentionItem]
-        let openAttention: (AttentionItem.Target) -> Void
-        let keep: (BriefItem) -> Void
-        let followUp: (AnswerCapture) -> Void
-        let remind: (Turn) -> Void
-        let showSource: (ResultLink) -> Void
-        let edit: (Worker) -> Void
-        let toggleExpanded: (UUID, Bool) -> Void
-        let showAnswer: (AttentionItem.Target, Bool) -> Void
-        let reply: (Worker) -> Void
-        let reviewLocal: (Turn) -> Void
-
-        static func == (lhs: Self, rhs: Self) -> Bool {
-            guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
-                lhs.writes == rhs.writes, lhs.turns.count == rhs.turns.count,
-                lhs.unreadStart == rhs.unreadStart,
-                lhs.sourceItems.elementsEqual(
-                    rhs.sourceItems,
-                    by: {
-                        $0.id == $1.id && $0.title == $1.title && $0.detail == $1.detail && $0.kind == $1.kind
-                    })
-            else { return false }
-            if lhs.turns.isEmpty { return true }
-            let sameBuffer = lhs.turns.withUnsafeBufferPointer { a in
-                rhs.turns.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
-            }
-            return sameBuffer || lhs.turns == rhs.turns
-        }
-
-        /// The decisions that belong under one request, or the ones with no request left to sit under.
-        private func reviews(_ items: [WriteProposal]) -> some View {
-            ForEach(items) { item in
-                WriteReview(item: item).padding(.horizontal, 20).id(item.id)
-            }
-        }
-
-        var body: some View {
-            LazyVStack(alignment: .leading, spacing: 26) {
-                ForEach(turns) { turn in
-                    if unreadStart == turn.id {
-                        BrushLine(label: "Since you left").padding(.horizontal, 20)
-                    }
-                    Assignment(
-                        turn: turn,
-                        keep: keep,
-                        followUp: followUp,
-                        remind: { remind(turn) },
-                        showSource: showSource,
-                        edit: edit,
-                        expanded: Binding(
-                            get: { expanded.contains(turn.id) },
-                            set: { toggleExpanded(turn.id, $0) }),
-                        showAnswer: showAnswer,
-                        reply: reply
-                    )
-                    .showingComposerProposal(turn) { reviewLocal(turn) }
-                    .padding(.horizontal, 20)
-                    .id(turn.id)
-                    if !writes.isEmpty { reviews(writes.filter { $0.origin == turn.id }) }
-                }
-                if !writes.isEmpty {
-                    let known = Set(turns.map(\.id))
-                    reviews(writes.filter { $0.origin.map(known.contains) != true })
-                }
-                ForEach(sourceItems) { item in
-                    Button {
-                        openAttention(item.id)
-                    } label: {
-                        InkStatusRow(
-                            status: item.kind == .ready ? .ready : .needsYou,
-                            fact: item.displayText.primary
-                        )
-                        .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 20)
-                    .id(item.id.cardID)
-                }
-                Color.clear.frame(height: 16)
-            }.scrollTargetLayout().padding(.top, 16)
-        }
-    }
-
     private struct TranscriptViewport: Equatable {
         let stream: StreamViewport
         let endIsVisible: Bool
     }
 
-    private func timeline(_ attention: Attention) -> some View {
-        let channelID = channel.id
-        let latest = channel.turns.last
-        let running = latest?.workers.contains { $0.phase == .running } == true
+    @ViewBuilder private func transcriptContent(
+        _ attention: Attention, turns: [Turn], range: Range<Int>, writes: [WriteProposal]
+    ) -> some View {
+        let visibleTurns = turns[range]
+        let hiddenAfter = turns.count - range.upperBound
         let sources = (attention.needsYou + attention.sinceYouLeft).filter { $0.id.needsInlineCard }
         let unreadTurns = Set(
             attention.sinceYouLeft.compactMap { item -> UUID? in
                 if case .active(let route, _) = item.id { return route.turn }
                 return nil
             })
-        return ScrollView {
-            if channel.turns.isEmpty, channel.writes?.isEmpty != false,
-                channel.computerTasks?.isEmpty != false
-            {
-                opening
-            }
-            if !channel.turns.isEmpty || channel.writes?.isEmpty == false || !sources.isEmpty {
-                TranscriptTurns(
-                    channelID: channel.id,
-                    turns: channel.turns,
-                    writes: channel.writes ?? [],
-                    expanded: expanded,
-                    unreadStart: channel.turns.first { unreadTurns.contains($0.id) }?.id,
-                    sourceItems: sources,
-                    openAttention: openAttention,
-                    keep: { item in
-                        focused = false
-                        router.present(.briefEntry(.init(channel: channel.id, draft: nil, item: item)))
-                    },
-                    followUp: { selection in
-                        focused = false
-                        router.present(.answerCapture(selection))
-                    },
-                    remind: { turn in
-                        focused = false
-                        router.present(.reminder(turn))
-                    },
-                    showSource: { link in
-                        guard store.state.reviewed(link, in: channel.id) != nil else { return }
-                        store.open(link.channel)
-                        destination = link.turn
-                    },
-                    edit: { worker in
-                        if store.channel.editCopy(worker.id) {
-                            store.save()
-                            focused = true
-                        } else {
-                            store.issue = "Finish your draft first. It hasn’t been replaced."
-                        }
-                    },
-                    toggleExpanded: { id, open in
-                        withAnimation(reduceMotion ? nil : .snappy) {
-                            if open { expanded.insert(id) } else { expanded.remove(id) }
-                        }
-                    },
-                    showAnswer: { target, visible in
-                        if visible, store.state.selected == target.channelID {
-                            visibleAnswers.insert(target)
-                        } else {
-                            visibleAnswers.remove(target)
-                        }
-                    },
-                    reply: { worker in
-                        let current = store.channel
-                        guard
-                            current.passage == nil && !current.includeSource
-                                && current.reference == nil
-                                && current.parallelReview != true
-                        else {
-                            store.issue =
-                                "Remove the draft source before replying. Replies use the original evidence."
-                            return
-                        }
-                        store.channel.address(worker.id)
+        if turns.isEmpty, writes.isEmpty,
+            channel.computerTasks?.isEmpty != false
+        {
+            opening
+        }
+        if !turns.isEmpty || !writes.isEmpty || !sources.isEmpty {
+            TranscriptTurns(
+                channelID: channel.id,
+                turns: visibleTurns,
+                hiddenBefore: range.lowerBound,
+                hiddenAfter: hiddenAfter,
+                writes: writes,
+                unplacedWrites: writes.filter { write in !turns.contains { $0.id == write.origin } },
+                expanded: expanded,
+                unreadStart: visibleTurns.first { unreadTurns.contains($0.id) }?.id,
+                sourceItems: sources,
+                openAttention: openAttention,
+                keep: { item in
+                    focused = false
+                    router.present(.briefEntry(.init(channel: channel.id, draft: nil, item: item)))
+                },
+                followUp: { selection in
+                    focused = false
+                    router.present(.answerCapture(selection))
+                },
+                remind: { turn in
+                    focused = false
+                    router.present(.reminder(turn))
+                },
+                showSource: { link in
+                    guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                    store.open(link.channel)
+                    destination = link.turn
+                },
+                edit: { worker in
+                    if store.channel.editCopy(worker.id) {
+                        store.save()
                         focused = true
-                    },
-                    reviewLocal: reviewComposerProposal
-                ).equatable()
-            }
-            ComputerTasks(channel: channel).padding(.horizontal, 20).padding(.bottom, 16)
+                    } else {
+                        store.issue = "Finish your draft first. It hasn’t been replaced."
+                    }
+                },
+                toggleExpanded: { id, open in
+                    withAnimation(reduceMotion ? nil : .snappy) {
+                        if open { expanded.insert(id) } else { expanded.remove(id) }
+                    }
+                },
+                showAnswer: { target, visible in
+                    if visible, store.state.selected == target.channelID {
+                        visibleAnswers.insert(target)
+                    } else {
+                        visibleAnswers.remove(target)
+                    }
+                },
+                reply: { worker in
+                    let current = store.channel
+                    guard
+                        current.passage == nil && !current.includeSource
+                            && current.reference == nil
+                            && current.parallelReview != true
+                    else {
+                        store.issue =
+                            "Remove the draft source before replying. Replies use the original evidence."
+                        return
+                    }
+                    store.channel.address(worker.id)
+                    focused = true
+                },
+                reviewLocal: reviewComposerProposal,
+                expandEarlier: { transcriptWindow.expandEarlier() },
+                expandLater: { transcriptWindow.expandLater(in: channel.turns) }
+            ).equatable()
+        }
+        ComputerTasks(channel: channel).padding(.horizontal, 20).padding(.bottom, 16)
+    }
+
+    private func transcriptScrollView(
+        _ attention: Attention, turns: [Turn], range: Range<Int>, writes: [WriteProposal]
+    ) -> some View {
+        ScrollView {
+            transcriptContent(attention, turns: turns, range: range, writes: writes)
         }
         .accessibilityIdentifier("conversation-transcript")
         .scrollDismissesKeyboard(.interactively)
-        .scrollPosition($position, anchor: .top)
-        .onChange(of: position.viewID(type: UUID.self)) { _, id in
-            if let id, store.state.selected == channelID,
-                channel.turns.contains(where: { $0.id == id })
-                    || channel.writes?.contains(where: { $0.id == id }) == true
-            {
-                store.setAnchor(id)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+    }
+
+    private func timeline(_ attention: Attention) -> some View {
+        let channelID = channel.id
+        let turns = channel.turns
+        let window = windowChannel == channelID ? transcriptWindow : TranscriptWindow(turns)
+        let range = window.range(in: turns)
+        let visibleTurns = turns[range]
+        let hiddenAfter = turns.count - range.upperBound
+        let writes = channel.writes ?? []
+        let latest = turns.last
+        let running = latest?.workers.contains { $0.phase == .running } == true
+        let transcript = transcriptScrollView(attention, turns: turns, range: range, writes: writes)
+            .scrollPosition($position, anchor: .top)
+            .onChange(of: position.viewID(type: UUID.self)) { _, id in
+                if let id, store.state.selected == channelID,
+                    channel.turns.contains(where: { $0.id == id })
+                        || channel.writes?.contains(where: { $0.id == id }) == true
+                {
+                    store.setAnchor(id)
+                }
             }
-        }
-        .onChange(of: channel.id, initial: true) { _, _ in
-            focused = false
-            visibleCards = []
-            visibleAnswers = visibleAnswers.filter { $0.channelID == channelID }
-            endIsVisible = true
-            scrolling = false
-            dragStart = nil
-            followingLatest = false
-            followNewTurn = nil
-            if let destination {
-                resolveScroll(to: destination)
-                self.destination = nil
-            } else if let id = channel.anchor ?? channel.turns.last?.id {
-                position.scrollTo(id: id, anchor: .top)
-            } else {
-                position.scrollTo(edge: .top)
+            .onChange(of: channel.id, initial: true) { _, _ in
+                pendingScroll = nil
+                windowChannel = channelID
+                transcriptWindow = TranscriptWindow(turns)
+                focused = false
+                visibleCards = []
+                visibleAnswers = visibleAnswers.filter { $0.channelID == channelID }
+                endIsVisible = true
+                scrolling = false
+                dragStart = nil
+                followingLatest = false
+                followNewTurn = nil
+                if let destination {
+                    resolveScroll(to: destination)
+                    self.destination = nil
+                } else if let target = channel.target,
+                    let turn = turns.first(where: { $0.workers.contains { $0.id == target } })
+                {
+                    scrollToTranscript(turn.id, anchor: .bottom)
+                } else if let id = channel.anchor {
+                    scrollToTranscript(id)
+                } else {
+                    position.scrollTo(edge: .bottom)
+                }
             }
-        }
-        .onChange(of: destination) { _, id in
-            guard let id else { return }
-            resolveScroll(to: id)
-            destination = nil
-        }
-        .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { ids in
-            guard store.state.selected == channelID else { return }
-            visibleCards = Set(ids)
-        }
-        .onChange(of: visibleAnswers) { _, _ in
-            acknowledgeVisibleUpdates(attention)
-        }
-        .onChange(of: router.path) { _, path in
-            if path.isEmpty { acknowledgeVisibleUpdates(attention) }
-        }
-        .onChange(of: attention.sinceYouLeft.map(\.id)) { _, _ in
-            acknowledgeVisibleUpdates(attention)
-        }
-        .onChange(of: compactColumn) { _, column in
-            if column == .detail { acknowledgeVisibleUpdates(attention) }
-        }
-        .onChange(of: channel.target) { _, target in
-            guard let target,
-                let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } })
-            else { return }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                position.scrollTo(id: turn.id, anchor: .bottom)
+            .onChange(of: destination) { _, id in
+                guard let id else { return }
+                resolveScroll(to: id)
+                destination = nil
             }
-        }
-        .onChange(of: TimelineCount(channel: channel.id, count: channel.turns.count)) { old, new in
-            if old.channel == new.channel && new.count > old.count && endIsVisible {
-                pausedFollowing.remove(new.channel)
-                followNewTurn = channel.turns.last?.id
-                position.scrollTo(edge: .bottom)
+            .onChange(of: pendingScroll) { _, request in
+                guard let request, request.channel == channelID else { return }
+                withAnimation(reduceMotion ? nil : request.animation) {
+                    position.scrollTo(id: request.id, anchor: request.anchor)
+                }
+                pendingScroll = nil
             }
-        }
-        .onScrollPhaseChange { _, phase, context in
+            .onChange(of: channel.anchor) { _, id in
+                guard let id else { return }
+                let origin = writes.first { $0.id == id }?.origin ?? id
+                guard !visibleTurns.contains(where: { $0.id == origin }),
+                    turns.contains(where: { $0.id == origin })
+                else { return }
+                scrollToTranscript(id)
+            }
+            .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { ids in
+                guard store.state.selected == channelID else { return }
+                visibleCards = Set(ids)
+            }
+            .onChange(of: visibleAnswers) { _, _ in
+                acknowledgeVisibleUpdates(attention)
+            }
+            .onChange(of: router.path) { _, path in
+                if path.isEmpty { acknowledgeVisibleUpdates(attention) }
+            }
+            .onChange(of: attention.sinceYouLeft.map(\.id)) { _, _ in
+                acknowledgeVisibleUpdates(attention)
+            }
+            .onChange(of: compactColumn) { _, column in
+                if column == .detail { acknowledgeVisibleUpdates(attention) }
+            }
+            .onChange(of: channel.target) { _, target in
+                guard let target,
+                    let turn = channel.turns.first(where: { $0.workers.contains { $0.id == target } })
+                else { return }
+                guard destination == nil else { return }
+                scrollToTranscript(turn.id, anchor: .bottom, animation: .easeOut(duration: 0.25))
+            }
+            .onChange(of: TimelineCount(channel: channelID, count: turns.count)) { old, new in
+                guard old.channel == new.channel else { return }
+                transcriptWindow.update(from: old.count, in: turns)
+                if new.count > old.count && endIsVisible {
+                    pausedFollowing.remove(new.channel)
+                    followNewTurn = channel.turns.last?.id
+                    position.scrollTo(edge: .bottom)
+                }
+            }
+        return transcript.onScrollPhaseChange { _, phase, context in
             scrolling = phase != .idle
             let offset = context.geometry.contentOffset.y
             if phase == .tracking || (phase == .interacting && dragStart == nil) {
@@ -1246,7 +1230,7 @@ struct Conversation: View {
                     assignment: latest?.id,
                     bytes: latest?.workers.reduce(0) { $0 + $1.answer.utf8.count } ?? 0,
                     running: running, height: height, remaining: remaining),
-                endIsVisible: remaining <= 1)
+                endIsVisible: hiddenAfter == 0 && remaining <= 1)
         } action: { before, after in
             endIsVisible = after.endIsVisible
             if before.stream.assignment != after.stream.assignment || !running { followingLatest = false }
@@ -1257,7 +1241,7 @@ struct Conversation: View {
                 following && !scrolling && !after.stream.nearBottom
                 && (after.stream.bytes > before.stream.bytes
                     || before.stream.assignment != after.stream.assignment)
-            if !pausedFollowing.contains(channelID),
+            if hiddenAfter == 0, !pausedFollowing.contains(channelID),
                 catchingUp
                     || after.stream.shouldFollow(
                         from: before.stream, scrolling: scrolling, voiceOver: voiceOver)
@@ -1266,12 +1250,16 @@ struct Conversation: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            if !endIsVisible {
+            if !endIsVisible || hiddenAfter > 0 {
                 Button {
                     pausedFollowing.remove(channelID)
                     followingLatest = running && !voiceOver
-                    withAnimation(running || reduceMotion ? nil : .snappy) {
-                        position.scrollTo(edge: .bottom)
+                    if hiddenAfter > 0, let latest {
+                        scrollToTranscript(latest.id, anchor: .bottom, animation: running ? nil : .snappy)
+                    } else {
+                        withAnimation(running || reduceMotion ? nil : .snappy) {
+                            position.scrollTo(edge: .bottom)
+                        }
                     }
                 } label: {
                     Image(systemName: "arrow.down").frame(minWidth: 44, minHeight: 44)
