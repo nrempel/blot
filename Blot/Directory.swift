@@ -90,8 +90,8 @@ struct ServerDirectory: Equatable {
 
     func listing(at endpoint: URL) -> ServerListing? { listings.first { $0.endpoint == endpoint } }
 
-    /// The one listed server a draft plainly asks about, unless this
-    /// channel already reads from it. Matching happens on the phone.
+    /// The one listed server a draft plainly asks about, unless it is
+    /// already connected. Matching happens on the phone.
     /// Not shown anywhere until conversations can read from these servers.
     func offer(for draft: String, bound: [ChannelConnection]) -> ServerListing? {
         // Words keep inner dots so a host reads as one word. Sentence
@@ -128,14 +128,14 @@ struct ServerDirectory: Equatable {
     }
 }
 
-/// A channel’s reference to one signed-in account. Not a credential: the
+/// A reference to one signed-in account. Not a credential: the
 /// sign-in stays in Keychain under this identifier.
 struct ChannelConnection: Codable, Equatable, Identifiable {
     let id: UUID
     let endpoint: URL
 }
 
-extension Channel {
+extension Workspace {
     func reads(from account: UUID) -> Bool { connections?.contains { $0.id == account } == true }
 
     mutating func bind(_ account: UUID, at endpoint: URL) {
@@ -150,31 +150,21 @@ extension Channel {
 }
 
 extension Store {
-    /// Lets one channel read from one signed-in account. Nothing is shared
-    /// with other channels, and no other account stands in for a missing one.
-    func bindConnection(_ account: UUID, at endpoint: URL, to channel: UUID) {
-        guard let index = state.channels.firstIndex(where: { $0.id == channel }) else { return }
-        state.channels[index].bind(account, at: endpoint)
+    func bindConnection(_ account: UUID, at endpoint: URL) {
+        state.bind(account, at: endpoint)
         save()
     }
 
-    /// Removes the reference from one channel, or from all when the account is gone.
-    func unbindConnection(_ account: UUID, from channel: UUID?) {
-        for index in state.channels.indices where channel == nil || state.channels[index].id == channel {
-            state.channels[index].unbind(account)
-        }
+    func unbindConnection(_ account: UUID) {
+        state.unbind(account)
         save()
     }
 
     /// Drops references to accounts that no longer exist on this iPhone.
     func keepConnections(_ accounts: Set<UUID>) {
-        var changed = false
-        for index in state.channels.indices {
-            for stale in state.channels[index].connections ?? [] where !accounts.contains(stale.id) {
-                state.channels[index].unbind(stale.id)
-                changed = true
-            }
-        }
-        if changed { save() }
+        let stale = (state.connections ?? []).filter { !accounts.contains($0.id) }
+        guard !stale.isEmpty else { return }
+        for connection in stale { state.unbind(connection.id) }
+        save()
     }
 }

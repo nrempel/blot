@@ -359,14 +359,14 @@ final class MemoryGitHubVault: GitHubVault {
     }
 #endif
 
-/// Accounts, explicit channel bindings and authenticated GitHub reads.
+/// Accounts, the app-wide account choice and authenticated GitHub reads.
 /// Tokens stay inside this type and the vault. Callers only receive a read
 /// closure that adds authorization to fixed read-only API requests.
 @MainActor
 final class GitHubConnections: ObservableObject {
-    /// A channel uses one account, within the workspace that chose it.
+    /// A nil channel is an app-wide choice; older records name a channel.
     struct Link: Codable, Equatable {
-        let channel: UUID
+        let channel: UUID?
         let account: UUID
     }
 
@@ -382,7 +382,7 @@ final class GitHubConnections: ObservableObject {
         var code: GitHubDeviceFlow.Code?
     }
 
-    /// A read may only use the account and generation the channel had when it started.
+    /// A read may only use the account and generation it had when it started.
     struct Lease: Equatable {
         let channel: UUID
         let account: UUID
@@ -413,6 +413,8 @@ final class GitHubConnections: ObservableObject {
     private let now: () -> Date
     private var generations = [UUID: UUID]()
     private var refreshing = [UUID: Task<GitHubGrant, Error>]()
+    private var knownChannels = Set<UUID>()
+    @Published private var disabledChannels = Set<UUID>()
 
     init(
         clientID: String?, vault: GitHubVault, file: URL?, owner: UUID? = nil,
@@ -452,16 +454,19 @@ final class GitHubConnections: ObservableObject {
         account.owner.map { $0 == owner } ?? (account.workspace == workspace)
     }
 
-    /// Explicit channel choices in the current workspace.
-    var bindings: [UUID: UUID] {
-        var result = [UUID: UUID]()
+    var globalAccounts: Set<UUID> {
         let visible = Set(accounts.map(\.id))
-        for link in links where visible.contains(link.account) { result[link.channel] = link.account }
-        return result
+        return Set(links.lazy.filter { $0.channel == nil && visible.contains($0.account) }.map(\.account))
+    }
+
+    var selectedAccount: UUID? {
+        let chosen = globalAccounts
+        return chosen.count == 1 ? chosen.first : nil
     }
 
     func account(for channel: UUID) -> GitHubAccount? {
-        bindings[channel].flatMap { id in accounts.first { $0.id == id && $0.removing != true } }
+        guard !disabledChannels.contains(channel) else { return nil }
+        return accounts.first { $0.id == selectedAccount && $0.removing != true }
     }
 
     func lease(for channel: UUID) -> Lease? {
@@ -475,22 +480,20 @@ final class GitHubConnections: ObservableObject {
         isBound(lease) && accounts.contains { $0.id == lease.account && $0.needsReconnect != true }
     }
 
-    /// Still the channel's account and grant. Rows read before access expired stay usable.
+    /// Still the selected account and grant. Rows read before access expired stay usable.
     private func isBound(_ lease: Lease) -> Bool {
         account(for: lease.channel)?.id == lease.account && generations[lease.account] == lease.generation
     }
 
-    func bind(_ channel: UUID, to account: UUID?) throws {
+    func select(_ account: UUID?) throws {
         guard !unreadable else { throw GitHubFailure.unreadable }
         if let account {
             guard accounts.contains(where: { $0.id == account && $0.removing != true }) else { return }
         }
-        // A choice here also ends any unclaimed earlier choice for this channel,
-        // so a later claim can't bring back an account the person deselected.
-        let replaced = Set(accounts.map(\.id)).union(legacy.map(\.id))
+        let visible = Set(accounts.map(\.id))
         try commit { next in
-            next.links.removeAll { replaced.contains($0.account) && $0.channel == channel }
-            if let account { next.links.append(Link(channel: channel, account: account)) }
+            next.links.removeAll { visible.contains($0.account) }
+            if let account { next.links.append(Link(channel: nil, account: account)) }
         }
     }
 
@@ -525,9 +528,12 @@ final class GitHubConnections: ObservableObject {
         }
     }
 
-    /// Anonymous reads are refused for a bound channel, and for every channel
-    /// while the saved bindings can't be read.
-    func blocksAnonymous(_ channel: UUID) -> Bool { unreadable || bindings[channel] != nil }
+    /// Never fall back to anonymous reads while a private choice is pending or unknown.
+    func blocksAnonymous(_ channel: UUID) -> Bool {
+        if unreadable { return true }
+        guard !disabledChannels.contains(channel) else { return false }
+        return !globalAccounts.isEmpty || legacyLinks(in: knownChannels).contains { $0.channel == channel }
+    }
 
     /// Saved by an earlier build before accounts recorded their workspace, and
     /// not signed in then, so nothing says whose they are. Never shown or used.
@@ -546,7 +552,7 @@ final class GitHubConnections: ObservableObject {
         guard !waiting.isEmpty else { return }
         let here = Set(
             waiting.map(\.id).filter { id in
-                links.contains { $0.account == id && channels.contains($0.channel) }
+                links.contains { $0.account == id && $0.channel.map(channels.contains) == true }
             })
         if !here.isEmpty {
             do {
@@ -557,7 +563,9 @@ final class GitHubConnections: ObservableObject {
                         return account
                     }
                     // Only the choices made in this workspace come along.
-                    stored.links.removeAll { here.contains($0.account) && !channels.contains($0.channel) }
+                    stored.links.removeAll {
+                        here.contains($0.account) && $0.channel.map(channels.contains) != true
+                    }
                 }
             } catch { return }
             claim()
@@ -565,12 +573,29 @@ final class GitHubConnections: ObservableObject {
         for account in waiting where !here.contains(account.id) { try? remove(account.id) }
     }
 
-    /// Forget choices for channels that no longer exist in this workspace.
-    func prune(keeping channels: Set<UUID>) {
+    private func legacyLinks(in channels: Set<UUID>) -> [Link] {
         let visible = Set(accounts.map(\.id))
-        let stale: (Link) -> Bool = { visible.contains($0.account) && !channels.contains($0.channel) }
-        guard !unreadable, links.contains(where: stale) else { return }
-        try? commit { next in next.links.removeAll(where: stale) }
+        return links.filter { visible.contains($0.account) && $0.channel.map(channels.contains) == true }
+    }
+
+    func useChannels(_ channels: Set<UUID>, disabled: Set<UUID> = []) {
+        knownChannels = channels
+        disabledChannels = disabled
+        adopt(channels: channels)
+        migrateLinks()
+    }
+
+    private func migrateLinks() {
+        guard !unreadable else { return }
+        let legacy = legacyLinks(in: knownChannels)
+        guard !legacy.isEmpty else { return }
+        let global = globalAccounts
+        let chosen = legacy.map(\.account).filter { !global.contains($0) }
+        try? commit { next in
+            next.links.removeAll { legacy.contains($0) }
+            var seen = Set<UUID>()
+            next.links += chosen.filter { seen.insert($0).inserted }.map { Link(channel: nil, account: $0) }
+        }
     }
 
     private func load() {
@@ -595,6 +620,7 @@ final class GitHubConnections: ObservableObject {
         guard unreadable else { return }
         load()
         tidy()
+        useChannels(knownChannels, disabled: disabledChannels)
     }
 
     /// The explicit way out of an unreadable list: delete every saved grant
@@ -658,7 +684,7 @@ final class GitHubConnections: ObservableObject {
         if reconnecting != nil && expected == nil { throw GitHubFailure.disconnected }
         let owner = owner
         let workspace = workspace
-        let chosen = channel.flatMap { bindings[$0] }
+        let chosen = globalAccounts
         let attempt = Pending(reconnecting: reconnecting, channel: channel)
         pending = attempt
         defer { if pending?.id == attempt.id { pending = nil } }
@@ -704,13 +730,9 @@ final class GitHubConnections: ObservableObject {
                     next.accounts.append(record)
                 }
                 // Approval never overrides a choice made while the code was pending.
-                if let channel,
-                    next.links.first(where: { visible.contains($0.account) && $0.channel == channel })?
-                        .account
-                        == chosen
-                {
-                    next.links.removeAll { visible.contains($0.account) && $0.channel == channel }
-                    next.links.append(Link(channel: channel, account: record.id))
+                if channel != nil, globalAccounts == chosen {
+                    next.links.removeAll { visible.contains($0.account) }
+                    next.links.append(Link(channel: nil, account: record.id))
                 }
             }
         } catch {
@@ -755,8 +777,13 @@ final class GitHubConnections: ObservableObject {
     }
 
     private func remove(_ id: UUID) throws {
+        let ambiguous = globalAccounts
         try commit { next in
-            next.links.removeAll { $0.account == id }
+            next.links.removeAll {
+                $0.account == id
+                    || ($0.channel == nil && ambiguous.count > 1 && ambiguous.contains(id)
+                        && ambiguous.contains($0.account))
+            }
             if let index = next.accounts.firstIndex(where: { $0.id == id }) {
                 next.accounts[index].removing = true
             }
@@ -773,8 +800,6 @@ final class GitHubConnections: ObservableObject {
         // If this save fails the record stays marked and the next launch retries.
         try? commit { next in next.accounts.removeAll { $0.id == id } }
     }
-
-    func channels(using id: UUID) -> [UUID] { bindings.filter { $0.value == id }.map(\.key) }
 
     // MARK: Reading
 

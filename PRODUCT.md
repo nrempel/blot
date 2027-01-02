@@ -62,7 +62,7 @@ Example of the intended answer with fictional evidence
 - Open to the last conversation. A left-edge swipe or visible sidebar button opens search, the general conversation, pinned channels and recent channels. No bottom tabs.
 - A channel starts with a name or a message. Offer to move related messages into a channel as a conversation grows. Never require organizing work before asking for help.
 - Preserve drafts and reading position per channel. If the user is reading history, show a jump-to-latest control instead of moving the screen.
-- The channel title opens its work, files, remembered facts and connection choices. Keep settings and technical details out of ordinary messages. Use a single composer for text and, as supported, attachments and speech.
+- The channel title opens its work, files and remembered facts. Connections are app-wide, with a pause option in channel options. Keep settings and technical details out of ordinary messages. Use a single composer for text and, as supported, attachments and speech.
 - General chat can summarize authorized work across channels. Show the source channel and let the user jump back. Private channels stay out of cross-channel search, summaries and proactive updates unless explicitly included.
 - Use a restrained ink mark, readable typography and generous spacing. Respect Dynamic Type, VoiceOver, dark mode and Reduce Motion. Describe status in text even when an icon animates.
 

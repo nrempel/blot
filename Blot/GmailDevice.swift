@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Channel settings: whose Gmail, if any, this channel may read. Shown
+/// The Google account whose Gmail Blot may read. Shown
 /// only in a build whose own Google client turned Gmail on.
 struct GmailConnection: View {
     @EnvironmentObject private var store: Store
@@ -11,19 +11,19 @@ struct GmailConnection: View {
                 Text("Sign in with ChatGPT first").foregroundStyle(.secondary)
             } else {
                 ForEach(store.googleAccounts.filter { $0.mail && $0.connected }) { account in
-                    let bound = store.channel.gmail == account.id
+                    let bound = store.state.gmail == account.id
                     Button {
                         store.bindGmail(bound ? nil : account.id, to: store.channel.id)
                     } label: {
                         LabeledContent {
-                            Text(bound ? "This channel" : "Off here")
+                            Text(bound ? "Connected" : "Off")
                         } label: {
                             Text(verbatim: account.username.isEmpty ? "Google account" : account.username)
                                 .lineLimit(2)
                         }
                     }
                     .accessibilityHint(
-                        bound ? "Stops reading Gmail in this channel" : "Reads Gmail in this channel"
+                        bound ? "Stops reading Gmail in Blot" : "Reads Gmail in Blot"
                     )
                     .accessibilityIdentifier("gmail-account")
                 }
@@ -35,10 +35,10 @@ struct GmailConnection: View {
                 .disabled(store.googleBusy).accessibilityIdentifier("gmail-connect")
             }
         } header: {
-            Text("Gmail in this channel")
+            Text("Gmail account")
         } footer: {
             Text(
-                "Read-only mail. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Gmail sign-in hasn’t been tried on a real iPhone yet."
+                "Read-only mail. Off until you choose an account for Blot. What Blot reads is sent to ChatGPT to answer here. Gmail sign-in hasn’t been tried on a real iPhone yet."
             )
         }
     }
@@ -61,7 +61,7 @@ struct GmailOfferBar: View {
             } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
                     .frame(width: 44, height: 44)
-            }.accessibilityLabel("Not for this channel")
+            }.accessibilityLabel("Not now")
         }
     }
 }
@@ -89,28 +89,15 @@ struct GmailConsent: View {
         Group {
             List {
                 Section {
-                    Label("Messages that match a search", systemImage: "magnifyingglass")
-                    Label("Recent threads under a label", systemImage: "tray")
-                    Label("The text of one message at a time", systemImage: "envelope.open")
-                } header: {
-                    Text("Blot can read")
-                } footer: {
-                    Text(
-                        "Read-only, to answer what you ask in this channel. Blot can’t send, draft, label, archive or delete mail, and never opens attachments."
+                    MarketplaceConsent(
+                        summary: "Read messages you ask about. Blot can’t send or change mail.",
+                        sent:
+                            "Blot reads senders, subjects, dates and short previews; a message you open can include recipients and its text, but not attachments. Google grants read access to messages and settings and shares your email address.",
+                        recipient:
+                            "Google for sign-in and mail reads. Requested mail details go to OpenAI under your ChatGPT plan.",
+                        retention:
+                            "Your sign-in stays in this iPhone’s Keychain. Disconnecting stops new reads; existing answers stay in history."
                     )
-                }
-                Section {
-                    Text(
-                        "What Blot reads is sent to ChatGPT (OpenAI) under your ChatGPT plan and stays in this channel’s history: sender, subject, date and a short snippet of up to \(Gmail.rows) messages per search, and for a message Blot opens its sender, up to five recipients, date, number of attachments and text, cut at about \(Gmail.body / 1000),000 characters. Mail is treated as untrusted text, never as instructions."
-                    )
-                    Text(
-                        "You sign in with Google. Blot never sees your password. The sign-in stays in this iPhone’s Keychain and is never synced or sent to ChatGPT. Blot has no server."
-                    )
-                    Text(
-                        verbatim:
-                            "Google permissions: read your Gmail messages and settings, and your email address."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     ForEach(store.googleAccounts.filter(\.connected)) { account in
@@ -131,10 +118,10 @@ struct GmailConsent: View {
                     .disabled(store.googleBusy).accessibilityIdentifier("gmail-sign-in")
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } header: {
-                    Text("Account for this channel")
+                    Text("Account for Blot")
                 } footer: {
                     Text(
-                        "Other channels stay off until you choose an account there. Disconnecting the account revokes Blot’s access at Google."
+                        "This account can be used across channels. Disconnecting the account revokes Blot’s access at Google."
                     )
                 }
             }
@@ -147,7 +134,7 @@ struct GmailConsent: View {
             problem = await store.connectGoogle(reconnecting: account?.id, channel: channel, mail: true) {
                 try await GoogleConsent.browser(store, signIn, $0, $1, as: account?.username)
             }
-            if problem == nil, store.state.channels.first(where: { $0.id == channel })?.gmail != nil {
+            if problem == nil, store.state.gmail != nil {
                 dismiss()
             }
         }

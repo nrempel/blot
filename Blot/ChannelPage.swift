@@ -259,8 +259,9 @@ struct ChannelPage: View {
     }
 
     @ViewBuilder private var canUse: some View {
+        let deviceGrant = channel.connectionsDisabled == true ? nil : store.state.deviceData
         if channel.repo != nil || github.account(for: channel.id) != nil
-            || channel.deviceData != nil || channel.webPages != nil || !channel.files.isEmpty
+            || deviceGrant != nil || channel.webPages != nil || !channel.files.isEmpty
         {
             Section("Can use") {
                 if let repo = channel.repo {
@@ -270,11 +271,8 @@ struct ChannelPage: View {
                 if let account = github.account(for: channel.id) {
                     Label("GitHub · @" + account.login, systemImage: "person.crop.circle")
                 }
-                if channel.deviceData != nil {
-                    NavigationLink("Calendar and Reminders") {
-                        List { DeviceDataSettings() }
-                            .navigationTitle("Calendar and Reminders").navigationBarTitleDisplayMode(.inline)
-                    }
+                if deviceGrant != nil {
+                    Label("Calendar and Reminders", systemImage: "calendar")
                 }
                 if channel.webPages != nil {
                     Button(channel.webPages == true ? "Turn off public web pages" : "Allow public web pages")
@@ -305,9 +303,18 @@ struct ChannelPage: View {
                 value: store.channelAlerts(for: channel.id).label(muted: channel.muteResults == true))
         }
         .accessibilityIdentifier("proactive-updates-link")
-        if !store.tour || github.fictional {
+        if !store.tour || github.fictional || store.deviceTour {
             NavigationLink("Connections") { ConnectionDirectory() }
                 .accessibilityIdentifier("channel-connections")
+        }
+        if !store.tour && channel.archived != true {
+            let disabled = channel.connectionsDisabled == true
+            Button(disabled ? "Allow connections here" : "Pause connections here") {
+                if !store.setConnectionsDisabled(!disabled, in: channel.id) {
+                    issue = "Couldn’t save this channel’s connection choice."
+                }
+            }
+            .accessibilityIdentifier("channel-connections-pause")
         }
         NavigationLink("Memory") {
             List { memory }.navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)

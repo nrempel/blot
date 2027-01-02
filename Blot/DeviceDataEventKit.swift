@@ -88,7 +88,7 @@ struct DeviceDataConsentCard: View {
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
             Text(query.kind.disclosure)
             Text("Asked for: " + query.request)
-            Text("Off until you allow it for this channel. Blot can’t add or change anything.")
+            Text("Choose what Blot can read across channels. Blot can’t add or change anything.")
             Button("Choose " + query.kind.containers, systemImage: "checklist") { choosing = true }
                 .buttonStyle(.bordered).controlSize(.large).foregroundStyle(.primary)
                 .accessibilityIdentifier("device-data-choose")
@@ -110,14 +110,25 @@ struct DeviceDataChooser: View {
     @Environment(\.colorScheme) private var scheme
     let kind: DeviceDataKind
     let action: String
+    var marketplace = false
     let done: ([String]) -> Void
     @State private var rows: [DeviceContainer]?
     @State private var chosen = Set<String>()
     @State private var failure: String?
+    @State private var requesting = false
 
     var body: some View {
         NavigationStack {
             List {
+                if marketplace {
+                    Section {
+                        MarketplaceConsent(
+                            summary: "Read only the " + kind.containers
+                                + " you choose, to answer your questions.",
+                            sent: kind.disclosure, recipient: "OpenAI under your ChatGPT plan.",
+                            retention: "Disconnecting stops new reads. Existing answers stay in history.")
+                    }
+                }
                 Section {
                     if let failure {
                         Text(failure)
@@ -141,11 +152,14 @@ struct DeviceDataChooser: View {
                             .tint(scheme == .dark ? Color(.systemGray) : .primary)
                             .accessibilityIdentifier("device-data-" + row.id)
                         }
+                    } else if marketplace && !requesting {
+                        Button("Choose " + kind.containers) { requesting = true }
+                            .frame(minHeight: 44).accessibilityIdentifier("marketplace-device-request")
                     } else {
                         ProgressView()
                     }
                 } footer: {
-                    Text(kind.disclosure + " You can turn this off in channel settings.")
+                    if !marketplace { Text(kind.disclosure + " You can turn this off in Connections.") }
                 }
             }
             .navigationTitle(kind.name).navigationBarTitleDisplayMode(.inline)
@@ -161,71 +175,17 @@ struct DeviceDataChooser: View {
                 }
             }
         }
-        .task {
+        .task(id: requesting) {
+            guard !marketplace || requesting else { return }
             do {
                 let found = try await store.deviceContainers(kind)
-                let current = Set(store.channel.deviceData?.allowed(kind) ?? [])
+                let current = Set(store.state.deviceData?.allowed(kind) ?? [])
                 chosen = current.intersection(found.map(\.id))
                 rows = found
             } catch {
                 failure = error.localizedDescription
             }
         }
-    }
-}
-
-/// Channel settings: see, change or turn off what this channel may read.
-struct DeviceDataSettings: View {
-    @EnvironmentObject private var store: Store
-    @State private var choosing: DeviceDataKind?
-    @State private var refused = false
-
-    var body: some View {
-        Section {
-            ForEach(DeviceDataKind.allCases, id: \.self) { kind in
-                let count = store.channel.deviceData?.allowed(kind)?.count
-                VStack(alignment: .leading, spacing: 6) {
-                    ConnectorRow(
-                        id: kind.rawValue, name: kind.name, detail: kind.fields,
-                        status: count.map { "\($0) chosen" }, action: "Turn on"
-                    ) { choosing = kind }
-                    .buttonStyle(.borderless)
-                    if count != nil {
-                        HStack(spacing: 16) {
-                            Button("Change") { choosing = kind }
-                                .accessibilityLabel("Change " + kind.name + " access")
-                            Button("Turn off", role: .destructive) {
-                                set(kind, [])
-                            }
-                            .accessibilityLabel("Turn off " + kind.name)
-                            .accessibilityIdentifier("device-data-off-" + kind.rawValue)
-                        }.buttonStyle(.borderless)
-                    }
-                }
-            }
-            if refused {
-                Text(
-                    "Couldn’t change this. Finish the review or reply that is open in this channel, then try again."
-                )
-                .font(.footnote).foregroundStyle(.secondary)
-            }
-        } header: {
-            // One presenter. A sheet on the section would attach to every row.
-            Text("On this iPhone")
-                .sheet(item: $choosing) { kind in
-                    DeviceDataChooser(kind: kind, action: "Save") { chosen in
-                        set(kind, chosen)
-                    }
-                }
-        } footer: {
-            Text(
-                "Read-only and off until you turn it on. What Blot reads goes to OpenAI to answer you. Turning off stops new reads. Anything already sent stays in this channel and with OpenAI."
-            )
-        }
-    }
-
-    private func set(_ kind: DeviceDataKind, _ containers: [String]) {
-        refused = !store.setDeviceData(kind, containers: containers, owner: store.state.owner)
     }
 }
 

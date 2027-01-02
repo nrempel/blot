@@ -10,8 +10,8 @@ struct Conversation: View {
     @StateObject var router = Router()
     @StateObject var dictation = Dictation.app()
     @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
-    @State private var compactColumn = NavigationSplitViewColumn.detail
-    @State private var sidebarPath: [Channels.Destination] = []
+    @State var compactColumn = NavigationSplitViewColumn.detail
+    @State var sidebarPath: [Channels.Destination] = []
     @State private var attentionTarget: AttentionItem.Target?
     @State private var hasAlternateAccount = false
     @State var timing: CheckTiming?
@@ -107,6 +107,7 @@ struct Conversation: View {
                         }
                     }
                     .environment(\.workStatusTick, now)
+                    .environment(\.marketplaceStarter, insertConnectorStarter)
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }

@@ -22,6 +22,14 @@ struct Workspace: Codable {
     var keepGoingAutomatically: Bool { alwaysKeepGoing == true }
     var channels: [Channel]
     var selected: UUID
+    var deviceData: DeviceDataGrant?
+    var google: UUID?
+    var googleDeclined: Bool?
+    var gmail: UUID?
+    var gmailDeclined: Bool?
+    var microsoft: UUID?
+    var microsoftDeclined: Bool?
+    var connections: [ChannelConnection]?
 
     init(_ home: Channel = Channel(name: "General")) {
         version = 1
@@ -82,10 +90,52 @@ struct Workspace: Codable {
             }
             guard foundTarget || channel.recipient != nil else { throw CocoaError(.fileReadCorruptFile) }
         }
+        migrateConnections()
         for i in channels.indices {
             channels[i].pauseRunning()
             channels[i].recoverWrites()
         }
+    }
+
+    private mutating func migrateConnections() {
+        var grant = deviceData ?? DeviceDataGrant()
+        var bound = connections ?? []
+        var seen = Set(bound.map(\.id))
+        for channel in channels {
+            for kind in [DeviceDataKind.calendar, .reminders] {
+                guard let legacy = channel.deviceData?.allowed(kind) else { continue }
+                var ids = grant.allowed(kind) ?? []
+                var unique = Set(ids)
+                ids += legacy.filter { unique.insert($0).inserted }
+                grant.set(ids, for: kind)
+            }
+            bound += (channel.connections ?? []).filter { seen.insert($0.id).inserted }
+        }
+        deviceData = grant.isEmpty ? nil : grant
+        connections = bound.isEmpty ? nil : bound
+
+        // Conflicting accounts need an explicit selection; never read from a different account by default.
+        func choice(_ path: KeyPath<Channel, UUID?>) -> UUID? {
+            let ids = Set(channels.compactMap { $0[keyPath: path] })
+            return ids.count == 1 ? ids.first : nil
+        }
+        google = google ?? choice(\.google)
+        gmail = gmail ?? choice(\.gmail)
+        microsoft = microsoft ?? choice(\.microsoft)
+        for index in channels.indices {
+            channels[index].deviceData = nil
+            channels[index].google = nil
+            channels[index].googleDeclined = nil
+            channels[index].gmail = nil
+            channels[index].gmailDeclined = nil
+            channels[index].microsoft = nil
+            channels[index].microsoftDeclined = nil
+            channels[index].connections = nil
+        }
+    }
+
+    func connectorChannel(_ id: UUID) -> Channel? {
+        channels.first { $0.id == id && $0.archived != true && $0.connectionsDisabled != true }
     }
 
     mutating func open(_ id: UUID) {
@@ -186,6 +236,7 @@ struct Channel: Codable, Identifiable {
     var reference: ResultLink?
     var additionalReferences: [ResultLink]?
     var archived: Bool?
+    var connectionsDisabled: Bool?
     /// The Microsoft account this channel may read. A local identifier, never a token.
     var microsoft: UUID?
     var microsoftDeclined: Bool?

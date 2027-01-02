@@ -12,21 +12,21 @@ extension GitHubConnections {
             file: folder.appending(path: "GitHub").appending(path: "accounts.json"))
     }
 
-    /// What decides which accounts and bindings apply: the workspace, its owner and its channels.
+    /// What decides which accounts apply and which channels may read them.
     static func scope(_ store: Store) -> [String] {
         [store.account.slot.key, store.state.owner?.uuidString ?? ""]
-            + store.state.channels.map(\.id.uuidString)
+            + store.state.channels.map { $0.id.uuidString + ($0.connectionsDisabled == true ? "-off" : "") }
     }
 
-    /// Follow the open workspace. Its bound channels never read anonymously.
+    /// Follow the open workspace. Do not fall back to another GitHub account.
     func follow(_ store: Store) {
         store.usesPrivateGitHub = { [weak self] id in self?.blocksAnonymous(id) ?? true }
         guard store.historyAvailable else { return }
         use(owner: store.state.owner, workspace: store.account.slot.key)
         guard !store.state.channels.isEmpty else { return }
-        let channels = Set(store.state.channels.map(\.id))
-        adopt(channels: channels)
-        prune(keeping: channels)
+        useChannels(
+            Set(store.state.channels.map(\.id)),
+            disabled: Set(store.state.channels.filter { $0.connectionsDisabled == true }.map(\.id)))
     }
 
     #if DEBUG
@@ -63,6 +63,7 @@ struct GitHubConnect: View {
     let channel: (id: UUID, name: String)?
     let reconnecting: GitHubAccount?
     var embedded = false
+    var marketplace = false
     var done: (GitHubAccount) -> Void = { _ in }
     @State private var attempt: UUID?
     @State private var problem: String?
@@ -74,7 +75,9 @@ struct GitHubConnect: View {
 
     @ViewBuilder private var content: some View {
         Group {
-            if attempt == nil {
+            if attempt == nil, marketplace {
+                marketplaceConsent
+            } else if attempt == nil {
                 ConsentSheet(
                     proposal: .github(channelName: channel?.name, reconnecting: reconnecting?.login),
                     canContinue: github.configured,
@@ -111,6 +114,33 @@ struct GitHubConnect: View {
             }
         }
         .onDisappear { if attempt != nil { github.cancelPending() } }
+    }
+
+    private var marketplaceConsent: some View {
+        let proposal = ConsentProposal.github(channelName: channel?.name, reconnecting: reconnecting?.login)
+        return List {
+            Section {
+                MarketplaceConsent(
+                    summary: "Read commits and pull requests from repositories you choose.",
+                    sent: proposal.whatIsSent, recipient: proposal.toWhom,
+                    retention:
+                        "Access stays in this iPhone’s Keychain. Disconnect here and revoke it on GitHub. Existing answers remain."
+                )
+                Text(proposal.whoPays).font(.footnote)
+                if let link = GitHubRegistration.installation() {
+                    Link("Choose repositories on GitHub", destination: link)
+                }
+                Button(proposal.primaryAction) {
+                    problem = nil
+                    attempt = UUID()
+                }
+                .frame(minHeight: 44)
+                .disabled(!github.configured)
+                .accessibilityIdentifier("github-continue")
+                if let problem { Text(problem).foregroundStyle(ReviewDetailStyle()) }
+            }
+        }
+        .navigationTitle(proposal.title).navigationBarTitleDisplayMode(.inline)
     }
 
     private var deviceCode: some View {
@@ -167,9 +197,8 @@ struct GitHubConnect: View {
 
 }
 
-/// Channel settings: accounts, the explicit binding and per-account actions.
+/// Connected accounts, the app-wide selection and per-account actions.
 struct GitHubAccountsSection: View {
-    @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
     var connecting: Binding<Bool>? = nil
     @State private var problem: String?
@@ -178,12 +207,10 @@ struct GitHubAccountsSection: View {
     private func status(_ account: GitHubAccount) -> String {
         if account.removing == true { return "Not removed yet" }
         if account.needsReconnect == true { return "Reconnect" }
-        let count = github.channels(using: account.id).count
-        return count == 1 ? "1 channel" : String(count) + " channels"
+        return github.selectedAccount == account.id ? "Connected" : "Not selected"
     }
 
     var body: some View {
-        let channel = store.channel
         Section {
             if github.unreadable {
                 Text(
@@ -192,7 +219,7 @@ struct GitHubAccountsSection: View {
                 Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
                 Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
                     .confirmationDialog(
-                        "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
+                        "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets the selected account. Evidence already in conversations stays.",
                         isPresented: $confirmingReset, titleVisibility: .visible
                     ) {
                         Button("Remove saved GitHub access", role: .destructive) {
@@ -206,12 +233,12 @@ struct GitHubAccountsSection: View {
                 Text("No GitHub accounts connected.").foregroundStyle(.secondary)
             } else {
                 Picker(
-                    "Use in this channel",
+                    "Use in Blot",
                     selection: Binding(
-                        get: { github.bindings[channel.id] },
+                        get: { github.selectedAccount },
                         set: { choice in
                             do {
-                                try github.bind(channel.id, to: choice)
+                                try github.select(choice)
                                 problem = nil
                             } catch { problem = error.localizedDescription }
                         })
@@ -222,6 +249,10 @@ struct GitHubAccountsSection: View {
                     }
                 }
                 .accessibilityIdentifier("github-binding")
+                if github.globalAccounts.count > 1 {
+                    Text("Choose which GitHub account Blot should use. Blot hasn’t switched accounts.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 ForEach(github.accounts) { account in
                     NavigationLink {
                         GitHubAccountDetail(id: account.id)
@@ -243,17 +274,16 @@ struct GitHubAccountsSection: View {
             Text(github.fictional ? "Fictional tour · Accounts" : "Accounts")
         } footer: {
             Text(
-                "Read-only. An account is used only in channels you choose. Access stays in Keychain and is never sent to OpenAI."
+                "Read-only across channels. Access stays in Keychain and is never sent to OpenAI."
             )
         }
     }
 }
 
 private struct GitHubAccountDetail: View {
-    private func disconnectTitle(_ account: GitHubAccount, channels count: Int) -> String {
-        let channels = count == 1 ? "1 channel" : String(count) + " channels"
+    private func disconnectTitle(_ account: GitHubAccount) -> String {
         return "Disconnect @" + account.login
-            + "? Reads in progress stop and its access is removed from this iPhone and " + channels
+            + "? Reads in progress stop and its access is removed from this iPhone"
             + ". Evidence already in conversations remains in history."
     }
 
@@ -266,13 +296,11 @@ private struct GitHubAccountDetail: View {
 
     var body: some View {
         if let account = github.accounts.first(where: { $0.id == id }) {
-            let count = github.channels(using: id).count
             Form {
                 Section {
                     LabeledContent("Account", value: "@" + account.login)
                     LabeledContent(
                         "Connected", value: account.connected.formatted(date: .abbreviated, time: .omitted))
-                    LabeledContent("Channels", value: String(count))
                     if account.removing == true {
                         Text(
                             "Blot stopped using this account but couldn’t delete its access from Keychain. Unlock this iPhone and disconnect again."
@@ -305,7 +333,7 @@ private struct GitHubAccountDetail: View {
                 GitHubConnect(channel: nil, reconnecting: account, embedded: true)
             }
             .confirmationDialog(
-                disconnectTitle(account, channels: count), isPresented: $confirming, titleVisibility: .visible
+                disconnectTitle(account), isPresented: $confirming, titleVisibility: .visible
             ) {
                 Button("Disconnect", role: .destructive) {
                     do {

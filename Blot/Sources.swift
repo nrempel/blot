@@ -447,7 +447,7 @@ struct SourceReview: View {
             .sheet(isPresented: $connectingGitHub) {
                 GitHubConnect(channel: (channelID, store.channel.name), reconnecting: privateAccount)
             }
-            .onChange(of: github.bindings[channelID]) { _, _ in
+            .onChange(of: privateAccount?.id) { _, _ in
                 // A different account must never continue a read started by another.
                 request = nil
                 lookup = nil

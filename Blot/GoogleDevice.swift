@@ -30,7 +30,7 @@ struct GoogleKeychain: GoogleVault {
     }
 }
 
-/// Channel settings: which Google account’s calendar, if any, this channel may read.
+/// The Google account whose calendar Blot may read.
 struct GoogleConnection: View {
     @EnvironmentObject private var store: Store
     @State private var removing: GoogleAccount?
@@ -59,7 +59,7 @@ struct GoogleConnection: View {
             Text("Google accounts")
         } footer: {
             Text(
-                "Read-only calendar. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain. Google sign-in hasn’t been tried on a real iPhone yet."
+                "Read-only calendar. Off until you choose an account for Blot. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain. Google sign-in hasn’t been tried on a real iPhone yet."
             )
         }
         .task(id: store.state.owner) { await store.refreshGoogle() }
@@ -82,11 +82,11 @@ struct GoogleConnection: View {
     }
 
     @ViewBuilder private func row(_ account: GoogleAccount) -> some View {
-        let bound = store.channel.google == account.id
+        let bound = store.state.google == account.id
         Menu {
             if account.connected && account.calendar {
                 Button(
-                    bound ? "Stop reading in this channel" : "Read in this channel",
+                    bound ? "Stop reading in Blot" : "Read in Blot",
                     systemImage: bound ? "xmark" : "checkmark"
                 ) { store.bindGoogle(bound ? nil : account.id, to: store.channel.id) }
             }
@@ -102,7 +102,7 @@ struct GoogleConnection: View {
                 // Connected for Gmail alone: listed here so it can be disconnected.
                 Text(
                     !account.connected
-                        ? "Reconnect" : !account.calendar ? "Gmail only" : bound ? "This channel" : "Off here"
+                        ? "Reconnect" : !account.calendar ? "Gmail only" : bound ? "Connected" : "Off"
                 )
             } label: {
                 Text(verbatim: account.username.isEmpty ? "Google account" : account.username).lineLimit(2)
@@ -146,7 +146,7 @@ struct GoogleOfferBar: View {
             } label: {
                 Image(systemName: "xmark.circle.fill").symbolRenderingMode(.hierarchical)
                     .frame(width: 44, height: 44)
-            }.accessibilityLabel("Not for this channel")
+            }.accessibilityLabel("Not now")
         }
     }
 }
@@ -174,27 +174,15 @@ struct GoogleConsent: View {
         Group {
             List {
                 Section {
-                    Label("Events on your primary calendar in a date range", systemImage: "calendar")
-                    Label("Events that match a search", systemImage: "magnifyingglass")
-                } header: {
-                    Text("Blot can read")
-                } footer: {
-                    Text(
-                        "Read-only. Blot can’t create, change, answer or delete events, and reads titles, times, place, organizer and each event’s Google Calendar link only."
+                    MarketplaceConsent(
+                        summary: "Read your calendar to answer your questions. Nothing can be changed.",
+                        sent:
+                            "Event titles, times, places, organizers and Calendar links. Google also shares your email address to identify the account.",
+                        recipient:
+                            "Google for sign-in and calendar reads. Requested event details go to OpenAI under your ChatGPT plan.",
+                        retention:
+                            "Your sign-in stays in this iPhone’s Keychain. Disconnecting stops new reads; existing answers stay in history."
                     )
-                }
-                Section {
-                    Text(
-                        "What Blot reads is sent to ChatGPT to answer in this channel and stays in its history. It is treated as untrusted text, never as instructions."
-                    )
-                    Text(
-                        "You sign in with Google. Blot never sees your password. The sign-in stays in this iPhone’s Keychain and is never synced or sent to ChatGPT. Blot has no server."
-                    )
-                    Text(
-                        verbatim:
-                            "Google permissions: see your calendars and your email address."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
                 }
                 Section {
                     if store.googleTestServer { GoogleTestLabel() }
@@ -218,9 +206,9 @@ struct GoogleConsent: View {
                     .disabled(store.googleBusy).accessibilityIdentifier("google-sign-in")
                     if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 } header: {
-                    Text("Account for this channel")
+                    Text("Account for Blot")
                 } footer: {
-                    Text("Other channels stay off until you choose an account there.")
+                    Text("This account can be used across channels.")
                 }
             }
             .navigationTitle("Google Calendar").navigationBarTitleDisplayMode(.inline)
@@ -234,7 +222,7 @@ struct GoogleConsent: View {
             ) {
                 try await Self.browser(store, signIn, $0, $1, as: account?.username)
             }
-            if problem == nil, store.state.channels.first(where: { $0.id == channel })?.google != nil {
+            if problem == nil, store.state.google != nil {
                 dismiss()
             }
         }

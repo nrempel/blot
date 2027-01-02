@@ -126,12 +126,23 @@ extension BlotUITests {
             let calendar = app.buttons["connector-calendar"]
             capture(name, after: calendar)
             XCTAssertTrue(calendar.isHittable)
-            XCTAssertTrue(calendar.label.contains("Turn on"))
+            XCTAssertEqual(calendar.value as? String, "Connect")
+            XCTAssertTrue(app.buttons["connections-hero"].exists)
+            let search = app.textFields["connections-search"]
+            XCTAssertTrue(search.exists)
+            search.tap()
+            search.typeText("Linear")
+            XCTAssertTrue(app.buttons["connector-linear"].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["connector-calendar"].exists)
+            app.buttons["Clear search"].tap()
+            XCTAssertEqual(search.value as? String, "Search connections")
+            for _ in 0..<4 where !calendar.isHittable { app.swipeDown(velocity: .slow) }
+            XCTAssertTrue(calendar.isHittable)
             XCTAssertFalse(app.staticTexts["Not configured in this build"].exists)
             XCTAssertFalse(app.staticTexts["Public GitHub"].exists)
             let google = app.buttons["connector-google"]
             reveal(google)
-            XCTAssertTrue(google.label.contains("Connect"))
+            XCTAssertEqual(google.value as? String, "Connect")
             reveal(app.buttons["connector-microsoft"])
             reveal(app.buttons["connector-linear"])
             reveal(app.buttons["connections-advanced"].firstMatch)

@@ -208,10 +208,12 @@ import Foundation
         next = (tokenB, nil, nil)
         let grace = try await github.connect()
         assert(github.accounts.map(\.login) == ["ada", "grace"] && github.pending == nil)
-        assert(github.bindings == [studio: ada.id], "Settings connection must not bind a channel")
-        try github.bind(travel, to: grace.id)
-        try github.bind(other, to: UUID())
-        assert(github.account(for: other) == nil && github.lease(for: other) == nil, "No silent fallback")
+        assert(github.selectedAccount == ada.id, "Sign-in without selection must not change Blot’s account")
+        assert(github.account(for: travel)?.id == ada.id)
+        github.useChannels([studio, travel, other], disabled: [other])
+        try github.select(UUID())
+        assert(github.selectedAccount == ada.id, "An unknown account must not replace the selected one")
+        assert(github.account(for: other) == nil && github.lease(for: other) == nil, "Opt-out stops reads")
 
         // Isolated Keychain items and no tokens on disk.
         assert(vault.grants[ada.id]?.access.value == tokenA && vault.grants[grace.id]?.access.value == tokenB)
@@ -221,9 +223,9 @@ import Foundation
         let reopened = GitHubConnections(clientID: clientID, vault: vault, file: file, read: stub.read)
         assert(
             reopened.accounts.map(\.login) == ["ada", "grace"]
-                && reopened.account(for: travel)?.login == "grace")
+                && reopened.account(for: travel)?.login == "ada")
 
-        // Each channel reads with its own account only.
+        // Each read uses the selected account only.
         let history = try PublicHistory("studio/app", since: Date(timeIntervalSince1970: 0))
         stub.handle = { request in
             assert(
@@ -244,6 +246,9 @@ import Foundation
             rows.rows[0].url.absoluteString == "https://github.com/studio/app/commit/"
                 + String(format: "%040x", 0))
         assert(rows.rows[0].title == "[redacted]" || !rows.rows[0].title.contains("token"))
+        let stale = github.lease(for: studio)!
+        try github.select(grace.id)
+        await expect(.disconnected) { _ = try await github.read(history, lease: stale) }
         await expect(.noAccess("grace")) {
             _ = try await github.read(history, lease: github.lease(for: travel)!)
         }
@@ -450,7 +455,7 @@ import Foundation
         let channel = UUID()
         let second = UUID()
         let account = try await github.connect(channel: channel)
-        try github.bind(second, to: account.id)
+        assert(github.account(for: second)?.id == account.id)
         let lease = github.lease(for: channel)!
         let history = try PublicHistory("studio/private", since: Date(timeIntervalSince1970: 0))
 
@@ -460,7 +465,7 @@ import Foundation
             return (200, commits(0..<20), ["Link": "<https://api.github.com/x?page=2>; rel=\"next\""])
         }
         await expect(.disconnected) { _ = try await github.read(history, lease: lease) }
-        assert(vault.grants.isEmpty && github.accounts.isEmpty && github.bindings.isEmpty)
+        assert(vault.grants.isEmpty && github.accounts.isEmpty && github.globalAccounts.isEmpty)
         assert(github.lease(for: channel) == nil && github.lease(for: second) == nil)
 
         // Disconnect between pages: earlier rows must not become evidence either.
@@ -518,7 +523,7 @@ import Foundation
         assert(github.accounts.count == 1 && !github.isCurrent(kept) && github.lease(for: channel) == nil)
         vault.failRemoval = false
         try github.disconnect(kept.account)
-        assert(github.accounts.isEmpty && github.bindings.isEmpty)
+        assert(github.accounts.isEmpty && github.globalAccounts.isEmpty)
     }
 
     /// Regression checks for the review findings on the private connection.
@@ -591,7 +596,7 @@ import Foundation
             store.checkOnReturn(read: read)
             try await Task.sleep(for: .milliseconds(20))
             assert(anonymous == 0 && store.channel.repositoryCheck == nil)
-            assert(!github.blocksAnonymous(UUID()))
+            assert(github.blocksAnonymous(UUID()))
         }
 
         // 3. Two reads fail with the same old token at different times. Only one refresh
@@ -683,26 +688,28 @@ import Foundation
             let shared = UUID()
             let gone = UUID()
             let ada = try await github.connect(channel: shared)
-            try github.bind(gone, to: ada.id)
+            assert(github.account(for: gone)?.id == ada.id)
             let lease = github.lease(for: shared)!
             github.use(owner: work, workspace: "second")
-            assert(github.accounts.isEmpty && github.bindings.isEmpty && github.account(for: shared) == nil)
+            assert(
+                github.accounts.isEmpty && github.globalAccounts.isEmpty && github.account(for: shared) == nil
+            )
             assert(
                 !github.isCurrent(lease) && github.lease(for: shared) == nil
                     && !github.blocksAnonymous(shared))
-            try github.bind(shared, to: ada.id)
-            assert(github.bindings.isEmpty, "Another workspace's account must not be bindable")
+            try github.select(ada.id)
+            assert(github.globalAccounts.isEmpty, "Another workspace's account must not be bindable")
             await expect(.disconnected) { try await github.connect(reconnecting: ada.id) }
             // The same GitHub user connected in a second workspace is a separate account and grant.
             let again = try await github.connect(channel: shared)
             assert(again.id != ada.id && vault.grants.count == 2 && github.accounts.count == 1)
             github.use(owner: home, workspace: "primary")
             assert(github.account(for: shared)?.id == ada.id && github.isCurrent(lease))
-            // Deleted channels lose their binding. Other workspaces are untouched.
-            github.prune(keeping: [shared])
-            assert(github.bindings == [shared: ada.id])
+            // Deleting a channel does not change the app-wide choice. Other workspaces are untouched.
+            github.useChannels([shared])
+            assert(github.selectedAccount == ada.id)
             github.use(owner: work, workspace: "second")
-            assert(github.bindings == [shared: again.id])
+            assert(github.selectedAccount == again.id)
 
             // A workspace gets its owner at ChatGPT sign-in. Accounts connected before that stay with it.
             let early = GitHubConnections(
@@ -765,17 +772,17 @@ import Foundation
             stub.handle = { request in
                 if request.url == GitHubRegistration.token, !chose {
                     chose = true
-                    try github.bind(channel, to: ada.id)
+                    try github.select(ada.id)
                 }
                 return try await serve(request)
             }
             let grace = try await github.connect(channel: channel)
             assert(grace.login == "grace" && github.accounts.count == 2)
-            assert(github.bindings == [channel: ada.id], "A pending approval replaced an explicit choice")
+            assert(github.selectedAccount == ada.id, "A pending approval replaced an explicit choice")
             // Without a competing choice the inline prompt still binds.
             let free = UUID()
             _ = try await github.connect(channel: free)
-            assert(github.bindings[free] == grace.id)
+            assert(github.account(for: channel)?.id == grace.id && github.account(for: free)?.id == grace.id)
         }
 
         // 8. Secondary limits without headers are rate limits, and an empty repository is empty.
@@ -831,11 +838,9 @@ import Foundation
         }
         let github = open()
         let channel = UUID()
-        let second = UUID()
-
         // A connection that can't be saved is not kept in memory or in Keychain.
         await expect(.storage) { try await github.connect(channel: channel) }
-        assert(github.accounts.isEmpty && github.bindings.isEmpty && vault.grants.isEmpty)
+        assert(github.accounts.isEmpty && github.globalAccounts.isEmpty && vault.grants.isEmpty)
         assert(github.storageProblem != nil && !FileManager.default.fileExists(atPath: file.path))
         failing = false
         let account = try await github.connect(channel: channel)
@@ -844,13 +849,13 @@ import Foundation
         // A binding that can't be saved is not applied, so it can't vanish on relaunch.
         failing = true
         do {
-            try github.bind(second, to: account.id)
+            try github.select(account.id)
             fatalError("Unsaved binding applied")
         } catch let failure as GitHubFailure {
-            assert(failure == .storage && github.bindings == [channel: account.id])
+            assert(failure == .storage && github.selectedAccount == account.id)
         }
         do {
-            try github.bind(channel, to: nil)
+            try github.select(nil)
             fatalError("Unsaved unbinding applied")
         } catch {
             assert(github.account(for: channel)?.id == account.id && github.storageProblem != nil)
@@ -873,7 +878,7 @@ import Foundation
         try github.disconnect(account.id)
         assert(github.storageProblem == nil && vault.grants.isEmpty)
         let after = open()
-        assert(after.accounts.isEmpty && after.bindings.isEmpty, "A disconnected account came back")
+        assert(after.accounts.isEmpty && after.globalAccounts.isEmpty, "A disconnected account came back")
 
         // A Keychain item that can't be deleted is remembered on disk and removed on the next launch.
         server(stub, approve: { (token, nil, nil) }, users: [token: (8, "sam")])
@@ -906,7 +911,7 @@ import Foundation
         assert(broken.blocksAnonymous(channel) && broken.blocksAnonymous(UUID()))
         await expect(.unreadable) { try await broken.connect() }
         do {
-            try broken.bind(channel, to: live.id)
+            try broken.select(live.id)
             fatalError("Changed an unreadable list")
         } catch let failure as GitHubFailure {
             assert(failure == .unreadable)
@@ -1157,7 +1162,7 @@ import Foundation
             // Bound: the view shows the explanation instead of Retry, and the store gives the same one.
             bound = true
             let refusal = store.anonymousCheckRefusal(in: channel)!
-            assert(refusal.contains("connected account") && refusal.contains("None under Private GitHub"))
+            assert(refusal.contains("connected account") && refusal.contains("pause connections"))
             for action in [
                 { try store.repeatCommitRead(failed, in: channel, read: read) },
                 {
@@ -1335,22 +1340,20 @@ import Foundation
 
             // Before ownership is known nothing is listed, usable or bindable.
             let github = open(home, "primary")
-            assert(vault.grants.count == 3 && github.accounts.isEmpty && github.bindings.isEmpty)
+            assert(vault.grants.count == 3 && github.accounts.isEmpty && github.globalAccounts.isEmpty)
             assert(github.lease(for: studio) == nil && github.lease(for: elsewhere) == nil)
-            try github.bind(elsewhere, to: other.id)
-            assert(github.bindings.isEmpty, "An unclaimed account must not be bindable")
+            try github.select(other.id)
+            assert(github.globalAccounts.isEmpty, "An unclaimed account must not be bindable")
             // A failed save is reported and changes nothing. No grant is deleted on a guess.
             github.adopt(channels: [studio, travel])
             assert(github.storageProblem != nil && github.accounts.isEmpty && vault.grants.count == 3)
-            // Meanwhile the person chooses None for one channel. That choice must survive the claim.
             failing = false
-            try github.bind(travel, to: nil)
-            github.adopt(channels: [studio, travel])
+            github.useChannels([studio, travel], disabled: [travel])
             // A channel here chose @ada, so it is claimed for this workspace and its owner.
             let claimed = github.account(for: studio)
             assert(claimed?.id == used.id && claimed?.owner == home && claimed?.workspace == "primary")
             assert(github.lease(for: studio) != nil && github.blocksAnonymous(studio))
-            assert(github.bindings == [studio: used.id], "The claim revived a cleared or foreign binding")
+            assert(github.globalAccounts == [used.id], "The claim revived a foreign binding")
             assert(github.account(for: travel) == nil && !github.blocksAnonymous(travel))
             // @grace was never chosen and @lin is chosen only elsewhere: both grants are deleted
             // and neither login was ever shown here.
@@ -1358,13 +1361,38 @@ import Foundation
             let kept = try saved()
             assert(
                 kept.accounts.map(\.id) == [used.id]
-                    && kept.links == [.init(channel: studio, account: used.id)])
+                    && kept.links == [.init(channel: nil, account: used.id)])
             // Another workspace finds nothing of it and can remove nothing.
             let second = open(UUID(), "second")
             second.adopt(channels: [elsewhere, studio])
             try second.disconnect(used.id)
-            assert(second.accounts.isEmpty && second.bindings.isEmpty && vault.grants[used.id] != nil)
+            assert(second.accounts.isEmpty && second.globalAccounts.isEmpty && vault.grants[used.id] != nil)
             assert(open(home, "primary").account(for: studio)?.id == used.id)
+
+            // Different legacy selections are preserved without silently choosing an account.
+            let another = legacy(5, "grace")
+            var owned = another
+            owned.owner = home
+            owned.workspace = "primary"
+            let conflicting = GitHubConnections.Stored(
+                accounts: kept.accounts + [owned],
+                links: [
+                    .init(channel: studio, account: used.id), .init(channel: travel, account: owned.id),
+                ])
+            try GitHubConnections.write(try JSONEncoder().encode(conflicting), to: file)
+            let migration = open(home, "primary")
+            failing = true
+            migration.useChannels([studio, travel])
+            assert(migration.storageProblem != nil && migration.blocksAnonymous(studio))
+            assert(migration.lease(for: studio) == nil && Set(vault.grants.keys) == [used.id, owned.id])
+            failing = false
+            migration.useChannels([studio, travel])
+            assert(migration.globalAccounts == [used.id, owned.id] && migration.selectedAccount == nil)
+            assert(migration.blocksAnonymous(studio) && migration.lease(for: travel) == nil)
+            assert(Set(vault.grants.keys) == [used.id, owned.id])
+            try migration.select(owned.id)
+            assert(migration.lease(for: studio)?.account == owned.id)
+            assert(open(home, "primary").account(for: travel)?.id == owned.id)
 
             // A Keychain deletion that fails is recorded and finished at the next launch.
             let stray = legacy(4, "kai")

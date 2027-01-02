@@ -40,8 +40,8 @@ enum ConsentProposal: Equatable {
                 : chat
         case .github(let channel, let login):
             let binding =
-                channel.map { " Access is used in \($0) only." }
-                ?? " Choose which channels can use this account."
+                channel.map { _ in " This account can be used across channels." }
+                ?? " Choose the account Blot can use across channels."
             let account =
                 login.map { " Approve with @\($0); a different account won’t replace it." }
                 ?? " Choose your account on GitHub."
