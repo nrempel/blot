@@ -792,10 +792,11 @@ extension ComputerCenter {
         return job
     }
 
-    /// Only a finished result with an answer can repeat, and only once.
+    /// Only schedule creation needs to exclude an existing job for the same request.
     func canRepeat(_ task: ComputerTask) -> Bool {
         task.state == .ready && !task.failed && task.hasFinalAnswer && task.schedule == nil
-            && (task.testServer == true) == testServer && !jobs.contains { $0.prompt == task.prompt }
+            && (task.testServer == true) == testServer
+            && (!testServer || !jobs.contains { $0.prompt == task.prompt })
     }
 
     func offer(_ id: UUID) {

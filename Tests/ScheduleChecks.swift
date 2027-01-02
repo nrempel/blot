@@ -415,6 +415,11 @@ private func checkScheduleModel() {
         await live.start(stale, time: daily) == ComputerFailure.unsupportedScheduleLimit.message,
         "a stale live schedule cannot start")
     demand(live.jobs.isEmpty && agents.log.value.isEmpty, "no automatic run or schedule request")
+    store.state.channels[0].computerSchedules = [
+        ComputerSchedule(prompt: result.prompt, time: daily, baseline: result.answer)
+    ]
+    demand(live.canRepeat(result), "an existing job does not hide one-time repeats")
+    store.state.channels[0].computerSchedules = nil
     var configuration = ComputerConfiguration()
     configuration.testServer = true
     configuration.endpoint = URL(string: "http://127.0.0.1/v1")!
