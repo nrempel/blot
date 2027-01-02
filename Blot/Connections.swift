@@ -79,6 +79,8 @@ extension OAuthConnections {
 /// first launch.
 struct ConnectionList: View {
     @EnvironmentObject private var store: Store
+    @State private var leftovers = [BackgroundLink]()
+    @State private var access: BackgroundAccess?
     @State private var grants = [OAuthAccount]()
     @State private var problem: String?
     /// A reviewed entry, or nil inside for a server named by address.
@@ -115,6 +117,7 @@ struct ConnectionList: View {
                     }
                 }
             }
+            BackgroundLeftovers(links: leftovers, access: access, changed: reload)
             Section {
                 ForEach(ServerDirectory.bundled.listings) { listing in
                     Button {
@@ -137,7 +140,7 @@ struct ConnectionList: View {
                 Text("Reviewed servers")
             } footer: {
                 Text(
-                    "A short list checked against each publisher’s documentation. Read-only. Blot connects from this iPhone straight to the server and you review the request before the browser opens. Blot doesn’t use these servers in conversations yet, so nothing from them is sent to OpenAI."
+                    "A short list checked against each publisher’s documentation. Read-only. Blot connects from this iPhone straight to the server and you review the request before the browser opens. Blot doesn’t use these servers in conversations yet. A computer task on OpenAI reads from one only after you turn on Use in background jobs for it."
                 )
             }
             Section {
@@ -145,7 +148,7 @@ struct ConnectionList: View {
                     .accessibilityIdentifier("connections-advanced")
             }
         }
-        .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Your servers").navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
         .sheet(item: $setup, onDismiss: refresh) { setup in
             ConnectionSetup(reconnecting: nil, listing: setup.listing)
@@ -161,6 +164,12 @@ struct ConnectionList: View {
             // A reference to a sign-in that is gone is dropped, never reassigned.
             store.keepConnections(Set(grants.map(\.id)))
         } catch { problem = error.localizedDescription }
+        // A vault whose account is gone has no other page to be shown on.
+        let known = Set(grants.map(\.id))
+        access = store.computers?.background()
+        leftovers = (await access?.links() ?? []).filter {
+            !known.contains($0.account)
+        }
     }
 }
 
@@ -382,24 +391,9 @@ struct ConnectionSetup: View {
         work = Task {
             do {
                 let attempt = try await OAuthConnections.device.begin(plan, accepting: accepted)
-                let callback: URL
-                // The browser makes this request itself, so check where it leads first.
-                let host = attempt.url.host ?? ""
-                let found = await Task.detached { Peer.addresses(of: host) }.value
-                guard !found.isEmpty, !found.contains(where: Peer.isInternal) else {
-                    throw OAuthFailure.unavailable
-                }
-                do {
-                    // A private session shares no cookies, so a second account stays separate.
-                    callback = try await browser.authenticate(
-                        using: attempt.url, callback: .customScheme(OAuthConnections.scheme),
-                        preferredBrowserSession: .ephemeral, additionalHeaderFields: [:])
-                } catch {
-                    throw OAuthFailure.denied
-                }
+                let callback = try await browser.reply(to: attempt)
                 _ = try await OAuthConnections.device.finish(
-                    attempt, callback: callback.absoluteString, label: account, reconnecting: reconnecting?.id
-                )
+                    attempt, callback: callback, label: account, reconnecting: reconnecting?.id)
                 dismiss()
             } catch is CancellationError {
             } catch { problem = error.localizedDescription }
@@ -414,6 +408,8 @@ struct ConnectionDetail: View {
     let changed: () async -> Void
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: Store
+    @State private var access: BackgroundAccess?
+    @State private var link: BackgroundLink?
     @State private var grant: OAuthAccount?
     @State private var tools = [String]()
     @State private var unannotated = [String]()
@@ -475,13 +471,19 @@ struct ConnectionDetail: View {
                     )
                 }
                 if grant.connected { toolSections(grant) }
+                if let access, store.computers?.connected == true || link != nil {
+                    BackgroundSection(
+                        account: grant, tools: tools, access: access,
+                        keyed: store.computers?.connected == true, link: link, changed: load)
+                }
                 Section {
                     Button("Disconnect", role: .destructive) { confirming = true }
                 } footer: {
                     Text(
-                        !grant.revocable
+                        (!grant.revocable
                             ? "Removes the sign-in from this iPhone. This server doesn’t offer a way to revoke it, so also remove Blot in your account settings there."
                             : "Removes the sign-in from this iPhone and asks the server to revoke it.")
+                            + (link == nil ? "" : " It is deleted from OpenAI’s vault too."))
                 }
             }
             if checking { ProgressView("Asking the server for its tools…") }
@@ -558,6 +560,8 @@ struct ConnectionDetail: View {
         do {
             grant = try await OAuthConnections.device.account(id)
         } catch { problem = error.localizedDescription }
+        access = store.computers?.background()
+        link = try? await access?.link(id)
         guard let grant, grant.connected, !checking,
             let entry = ConnectorEntry(custom: grant.endpoint, account: id)
         else { return }
@@ -574,6 +578,12 @@ struct ConnectionDetail: View {
             withheld = connector.withheld
             partial = !connector.discoveryComplete
             problem = nil
+            // A tool no longer listed as read-only here stops reaching jobs too,
+            // also when the list is cut short. Sign in again to add one back.
+            if link != nil {
+                await access?.narrow(id, to: tools)
+                link = try? await access?.link(id)
+            }
         } catch {
             tools = []
             unannotated = []
@@ -590,10 +600,20 @@ struct ConnectionDetail: View {
         Task {
             do {
                 let revocable = grant?.revocable == true
+                // OpenAI’s copy goes first. What can’t be confirmed gone stays listed under Your servers.
+                var removal: BackgroundAccess.Removal?
+                // Read again: a setup still running may have stored one since.
+                let stored = await access?.stored(id) ?? false
+                if link != nil || stored { removal = await access?.removeEverywhere(id) }
                 let confirmed = try await OAuthConnections.device.disconnect(id)
                 store.unbindConnection(id, from: nil)
                 await changed()
-                if revocable, !confirmed {
+                if let removal, !removal.deleted {
+                    grant = nil
+                    link = nil
+                    notice =
+                        "Removed from this iPhone. OpenAI didn’t confirm deleting the background sign-in from its vault, so it is listed under Your servers to try again."
+                } else if revocable, !confirmed {
                     grant = nil
                     notice =
                         "Removed from this iPhone. The server didn’t confirm it revoked the sign-in, so also remove Blot in your account settings there."
