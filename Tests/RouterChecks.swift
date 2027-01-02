@@ -7,8 +7,8 @@ enum RouterChecks {
         let item = BriefItem(kind: .remit, text: "Look after Studio")
         let page = try Passage(name: "notes.txt", bytes: Data("Fictional notes".utf8))
         let sheets: [Sheet] = [
-            .accounts, .attachment, .brief(item: id), .briefEntry(.init(channel: id, draft: nil, item: item)),
-            .channels, .details, .documentation, .drafts, .results, .voice(id),
+            .accounts, .attachment, .briefEntry(.init(channel: id, draft: nil, item: item)),
+            .channels, .documentation, .results, .voice(id),
             .document(
                 DocumentChoice(id: id, url: URL(fileURLWithPath: "/notes.pdf"), channel: id, owner: nil)),
             .newChannel(ChannelDraft(id: id, text: "Plan a trip")),
@@ -57,19 +57,20 @@ enum RouterChecks {
 
     @MainActor private static func waitsInOrder() {
         let router = Router()
-        let item = UUID()
-        router.present(.details)
-        router.appeared(Sheet.details.id)
-        router.present(.brief())
+        router.present(.documentation)
+        router.appeared(Sheet.documentation.id)
+        let earlier = Sheet.source(continuing: "example/first")
+        let latest = Sheet.source(continuing: "example/latest")
+        router.present(earlier)
         router.present(.attachment)
-        router.present(.brief(item: item))
-        assert(router.sheet?.id == Sheet.details.id, "A later sheet never replaces the one in use")
-        for id in [Sheet.brief().id, Sheet.attachment.id] {
+        router.present(latest)
+        assert(router.sheet?.id == Sheet.documentation.id, "A later sheet never replaces the one in use")
+        for id in [latest.id, Sheet.attachment.id] {
             router.dismiss()
             _ = router.closed()
             router.advance()
             assert(router.sheet?.id == id)
-            if case .brief(let shown) = router.sheet { assert(shown == item) }
+            if case .source(let repo, _) = router.sheet { assert(repo == "example/latest") }
             router.appeared(id)
         }
         router.dismiss()
@@ -88,15 +89,15 @@ enum RouterChecks {
 
     @MainActor private static func withdraws() {
         let router = Router()
-        router.present(.details)
-        router.appeared(Sheet.details.id)
+        router.present(.documentation)
+        router.appeared(Sheet.documentation.id)
         let sheet = Sheet.voice(UUID())
         let isVoice: (Sheet) -> Bool = { if case .voice = $0 { true } else { false } }
         router.present(sheet)
         assert(router.dismiss(where: isVoice).map(\.id) == [sheet.id], "Never seen, so never dismissed")
-        assert(router.sheet?.id == Sheet.details.id)
+        assert(router.sheet?.id == Sheet.documentation.id)
         router.dismiss()
-        assert(router.closed()?.id == Sheet.details.id)
+        assert(router.closed()?.id == Sheet.documentation.id)
         router.advance()
         assert(router.sheet == nil && !router.busy)
 
@@ -110,12 +111,12 @@ enum RouterChecks {
 
     @MainActor private static func closesBeforeAppearing() {
         let router = Router()
-        router.present(.details)
+        router.present(.documentation)
         router.present(.results)
         router.dismiss()
         assert(router.sheet?.id == Sheet.results.id, "Nothing on screen to wait for")
         router.appeared(Sheet.results.id)
-        assert(router.closed()?.id == Sheet.details.id, "A late callback still reports its own sheet")
+        assert(router.closed()?.id == Sheet.documentation.id, "A late callback still reports its own sheet")
         router.advance()
         assert(router.sheet?.id == Sheet.results.id && router.busy)
     }

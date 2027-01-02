@@ -134,9 +134,12 @@ final class BlotUITests: XCTestCase {
         capture(name + "-answer", after: answer)
         XCTAssertFalse(app.buttons["device-data-choose"].exists)
 
-        // Channel details can change the choice or turn it off.
-        app.buttons["Options"].firstMatch.tap()
-        app.buttons["Channel details"].firstMatch.tap()
+        // The channel page can change the choice or turn it off.
+        app.buttons["details"].firstMatch.tap()
+        let deviceData = app.buttons["Calendar and Reminders"].firstMatch
+        for _ in 0..<5 where !(deviceData.exists && deviceData.isHittable) { app.swipeUp() }
+        XCTAssertTrue(deviceData.waitForExistence(timeout: 8))
+        deviceData.tap()
         let change = app.buttons["Change Calendar access"].firstMatch
         _ = change.waitForExistence(timeout: 4)
         for _ in 0..<8 where !(change.exists && change.isHittable) { app.swipeUp(velocity: .slow) }
@@ -527,7 +530,9 @@ final class BlotUITests: XCTestCase {
             for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
             XCTAssertTrue(element.waitForExistence(timeout: 8))
         }
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        let options = app.buttons["Channel options"]
+        reach(options)
+        options.tap()
         let row = app.buttons["sync-settings"]
         reach(row)
         XCTAssertTrue(row.label.contains("Off"))
@@ -561,7 +566,7 @@ final class BlotUITests: XCTestCase {
         off.tap()
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         // The same channels and draft are still here.
         app.buttons["channels"].tap()
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))

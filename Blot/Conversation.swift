@@ -22,11 +22,9 @@ struct Conversation: View {
     @State var skippedHome: HomeRequest?
     @State var skippedRole: RoleChange?
     @State var skippedFormat: FormatRequest?
-    @State private var historyRequest: Revisit?
     @State private var freshRepo: String?
     @State var consent = false
     @State private var welcomingPlan = false
-    @State private var enableAfterDetails = false
     @State var resume = false
     @State var importing = false
     @State var selectionID: UUID?
@@ -111,6 +109,22 @@ struct Conversation: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)
+                    case .channelResults(let id):
+                        if id == channel.id {
+                            WorkHistory(reuse: reuseResult, open: openResult, close: closeChannelPage)
+                        }
+                    case .channelPage(let id, let item):
+                        if id == channel.id {
+                            ChannelPage(
+                                reminderItem: item,
+                                close: closeChannelPage, open: openResult, reuse: reuseResult,
+                                editFollowUp: {
+                                    router.present(
+                                        .briefEntry(.init(channel: id, draft: nil, item: $0, editing: true)))
+                                },
+                                reviewSource: { router.present(.source()) }
+                            ).id(id)
+                        }
                     case .worker(let route):
                         WorkerThread(route: route) {
                             if store.identityMismatch {
@@ -140,7 +154,7 @@ struct Conversation: View {
                     }
                     ToolbarItem(placement: .principal) {
                         Button {
-                            router.present(.details)
+                            showChannelPage()
                         } label: {
                             HStack(spacing: 5) {
                                 if channel.id != store.state.channels.first?.id {
@@ -159,9 +173,8 @@ struct Conversation: View {
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button("Channel brief", systemImage: "bookmark") { router.present(.brief()) }
-                            Button("Channel details", systemImage: "slider.horizontal.3") {
-                                router.present(.details)
+                            Button("Channel page", systemImage: "bookmark") {
+                                showChannelPage()
                             }
                         } label: {
                             Label("Options", systemImage: "ellipsis")
@@ -277,10 +290,30 @@ struct Conversation: View {
         router.dismiss()
     }
 
+    private func showChannelPage(item: UUID? = nil) {
+        focused = false
+        router.path = [.channelPage(channel.id, item: item)]
+    }
+
+    private func closeChannelPage() { router.path.removeAll() }
+
+    private func openResult(_ id: UUID) {
+        closeChannelPage()
+        destination = id
+    }
+
+    private func reuseResult(_ proposal: Revisit) {
+        guard store.revisit(proposal.id, choice: proposal.choice) == proposal else {
+            store.issue = "This request changed. Open the answer again."
+            return
+        }
+        closeChannelPage()
+        router.present(.revisit(proposal))
+    }
+
     /// Act on what a sheet returned only after it has left the screen.
     private func finishSheet() {
         switch router.closed() {
-        case .details: finishDetails()
         case .home:
             if let target = attentionTarget {
                 attentionTarget = nil
@@ -298,40 +331,22 @@ struct Conversation: View {
         router.advance()
     }
 
-    private func finishDetails() {
-        if let proposal = historyRequest {
-            historyRequest = nil
-            if store.revisit(proposal.id, choice: proposal.choice) == proposal {
-                router.present(.revisit(proposal))
-            } else {
-                store.issue = "This request changed. Open the answer again."
-            }
-        } else if enableAfterDetails {
-            enableAfterDetails = false
-            consent = true
-        }
-    }
-
     @ViewBuilder private func content(of sheet: Sheet) -> some View {
         switch sheet {
         case .accounts:
             if !store.testServerMode { AccountPicker() }
         case .answerCapture(let capture): AnswerCaptureSheet(capture: capture)
         case .attachment: attachmentPreview
-        case .brief(let item): ChannelBrief(destination: $destination, reminderItem: item).id(channel.id)
         case .briefEntry(let entry):
-            BriefEditor(channelID: entry.channel, item: entry.item, draft: entry.draft)
+            BriefEditor(
+                channelID: entry.channel, item: entry.item, editing: entry.editing, draft: entry.draft)
         case .computer(let setup):
             if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
         case .channels, .returnReview: EmptyView()
-        case .details:
-            Details(
-                destination: $destination, enablePlan: $enableAfterDetails, historyRequest: $historyRequest)
         case .docsWatch(let watch): docsWatch(watch)
         case .document(let choice): DocumentImport(choice: choice)
         case .documentation: DocumentationPicker(channel: channel.id, owner: store.state.owner)
         case .draftReview(let review): DraftReviewSheet(review: store.draftReview ?? review)
-        case .drafts: savedDrafts
         case .followUpDraft(let review): FollowUpDraftSheet(review: review)
         case .format(let request): FormatReviewSheet(request: request) { skippedFormat = request }
         case .home(let request):
@@ -441,17 +456,6 @@ struct Conversation: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { router.dismiss() }
-                    }
-                }
-        }
-    }
-
-    private var savedDrafts: some View {
-        NavigationStack {
-            SavedDraftList(channel: channel.id, owner: store.state.owner) { router.dismiss() }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { router.dismiss() }
                     }
                 }
         }
@@ -580,8 +584,6 @@ struct Conversation: View {
     private func dismissChannelPresentations() {
         focused = false
         afterAdd = nil
-        historyRequest = nil
-        enableAfterDetails = false
         attentionTarget = nil
         freshRepo = nil
         selectionID = nil
@@ -667,9 +669,7 @@ struct Conversation: View {
             store.channel.anchor = turnID
             destination = turnID
         }
-        if let itemID {
-            router.present(.brief(item: itemID))
-        }
+        if let itemID { showChannelPage(item: itemID) }
         if case .repository = link {
             router.present(.source())
         }
@@ -691,11 +691,14 @@ struct Conversation: View {
             router.path.removeAll()
             destination = turnID
         case .followUp(_, let item):
-            router.path.removeAll()
-            router.present(.brief(item: item))
+            showChannelPage(item: item)
         case .routine:
-            router.path.removeAll()
-            router.present(store.channel.repositoryCheck != nil ? .source() : .details)
+            if store.channel.repositoryCheck != nil {
+                router.path.removeAll()
+                router.present(.source())
+            } else {
+                showChannelPage()
+            }
         case .resolved, .unavailable:
             break
         }
@@ -727,10 +730,8 @@ struct Conversation: View {
         case .unavailable:
             store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
         case .followUp(let channelID, let item):
-            focused = false
-            router.path.removeAll()
             store.open(channelID)
-            router.present(.brief(item: item))
+            showChannelPage(item: item)
         case .request(let channelID):
             focused = false
             store.open(channelID)
@@ -852,7 +853,7 @@ struct Conversation: View {
             router.path = [.worker(route)]
         case .followUp(_, let id, _):
             store.open(target.channelID)
-            router.present(.brief(item: id))
+            showChannelPage(item: id)
         case .write(_, let id, _):
             openChannel(target.channelID)
             destination = id
