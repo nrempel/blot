@@ -90,6 +90,9 @@ struct BlotApp: App {
                                 github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
+                                if !store.sourceTour && !store.usesFictionalIntentWorkspace {
+                                    Task { await ReminderDelegate.enforceQuietHours() }
+                                }
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }

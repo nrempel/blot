@@ -55,28 +55,9 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
     }
 
-    static func addDueAlert(_ id: UUID, schedule: ReminderSchedule) async throws {
+    @MainActor static func addDueAlert(_ id: UUID, schedule: ReminderSchedule) async throws {
         let trigger = UNCalendarNotificationTrigger(dateMatching: schedule.components, repeats: false)
         try await addReminder(id, trigger: trigger)
-    }
-
-    fileprivate static func addReminder(
-        _ id: UUID, trigger: UNCalendarNotificationTrigger, version: String? = nil
-    ) async throws {
-        guard let next = trigger.nextTriggerDate() else {
-            throw Problem("Choose a future minute in the brief.")
-        }
-        let hours = quietHours
-        guard let delivery = hours.reminderDelivery(after: next),
-            let notification = ProactiveNotification.reminder(id: id, quietHours: hours, at: delivery)
-        else { throw Problem("Blot couldn’t move this alert outside quiet hours.") }
-        let center = UNUserNotificationCenter.current()
-        try await center.add(
-            UNNotificationRequest(
-                identifier: notification.identifier, content: content(notification, version: version),
-                trigger: delivery == next ? trigger : reminderTrigger(for: delivery, matching: trigger)))
-        center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
-        if hours != quietHours { await enforceQuietHours() }
     }
 
     static func clearCheck(_ id: UUID) {
@@ -122,7 +103,8 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: [notice.identifier])
     }
 
-    static func clear(_ ids: [UUID], includingResults: Bool = false) {
+    @MainActor static func clear(_ ids: [UUID], includingResults: Bool = false) {
+        forgetDeferredReminders(ids)
         var identifiers = ids.flatMap { [$0.uuidString, "reminder." + $0.uuidString] }
         if includingResults {
             identifiers += ids.flatMap { ["result." + $0.uuidString, "assignment." + $0.uuidString] }
@@ -150,7 +132,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         return identifier
     }
 
-    private static func content(
+    static func content(
         _ notification: ProactiveNotification, attempt: UUID? = nil, version: String? = nil
     ) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
@@ -187,12 +169,6 @@ private struct ReminderDeferral: ViewModifier {
 extension View {
     func deferReminderNavigation(while active: Bool) -> some View {
         modifier(ReminderDeferral(active: active))
-    }
-}
-
-extension UNCalendarNotificationTrigger {
-    fileprivate var reminderFrequency: ReminderSchedule.Frequency {
-        .init(repeats: repeats, components: dateComponents)
     }
 }
 
@@ -362,17 +338,18 @@ struct ReminderSheet: View {
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         guard !Task.isCancelled, available, key == SavedReminder.key(for: store),
             let request = requests.first(where: { ReminderDelegate.reminderID($0.identifier) == id }),
-            let trigger = request.trigger as? UNCalendarNotificationTrigger,
-            let next = trigger.nextTriggerDate()
+            let original = ReminderDelegate.originalSchedule(of: request)
         else { return }
         existing = true
         if version == nil, due == nil, let oldVersion = request.content.userInfo["version"] {
             version = oldVersion as? String ?? ""
         }
         if proposal == nil {
-            date = next
-            frequency = trigger.reminderFrequency
-            zone = trigger.repeats ? trigger.dateComponents.timeZone ?? .current : .current
+            date =
+                original.frequency == .once
+                ? original.date : original.occurrence(from: .now, direction: .forward) ?? original.date
+            frequency = original.frequency
+            zone = original.zone
         }
     }
 
@@ -518,13 +495,12 @@ struct ChannelReminders: View {
         disabled = settings.authorizationStatus == .denied
         pending = requests.compactMap { request in
             guard let id = ReminderDelegate.reminderID(request.identifier),
-                let trigger = request.trigger as? UNCalendarNotificationTrigger,
-                let next = trigger.nextTriggerDate()
+                let original = ReminderDelegate.originalSchedule(of: request),
+                let next = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
             else { return nil }
-            let zone = trigger.repeats ? (trigger.dateComponents.timeZone ?? .current) : TimeZone.current
             return PendingReminder(
                 id: id,
-                schedule: ReminderSchedule(date: next, frequency: trigger.reminderFrequency, zone: zone))
+                schedule: ReminderSchedule(date: next, frequency: original.frequency, zone: original.zone))
         }
     }
 }

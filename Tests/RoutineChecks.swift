@@ -253,6 +253,7 @@ enum RoutineChecks {
         print("Routine proposals stay reminders and quiet check records stay distinguishable")
         try migrations()
         notifications()
+        try reminderRescheduling()
         try await proposalsAndLinks()
         try await alertPolicyAndRepeatPermission()
         try await receiptSurvivesDenial()
@@ -448,6 +449,37 @@ enum RoutineChecks {
             assert(
                 ProactiveNotification.reminder(id: turn.id, quietHours: hours, at: expected, calendar: clock)
                     != nil)
+        }
+    }
+
+    private static func reminderRescheduling() throws {
+        let overnight = QuietHours(enabled: true)
+        let edited = QuietHours(enabled: true, endHour: 8)
+        let now = at(6)
+        for frequency in [ReminderSchedule.Frequency.once, .daily, .weekly] {
+            let original = ReminderSchedule(date: at(23), frequency: frequency, zone: clock.timeZone)
+            let saved = try JSONEncoder().encode(original)
+            let restored = try JSONDecoder().decode(ReminderSchedule.self, from: saved)
+            let plan = overnight.reminderDelivery(for: restored, after: now, calendar: clock)
+            assert(plan?.due == at(23) && plan?.delivery == at(7, day: 5))
+            assert(
+                edited.reminderDelivery(for: restored, after: now, calendar: clock)?.delivery == at(8, day: 5)
+            )
+            assert(
+                QuietHours().reminderDelivery(for: restored, after: now, calendar: clock)?.delivery == at(23))
+            assert(
+                overnight.reminderDelivery(
+                    for: restored, after: at(6, day: 5), pending: at(7, day: 5), calendar: clock
+                )?.delivery
+                    == at(7, day: 5))
+            let next = QuietHours().reminderDelivery(for: restored, after: at(6, day: 5), calendar: clock)
+            let expected = frequency == .once ? nil : at(23, day: frequency == .daily ? 5 : 11)
+            assert(next?.delivery == expected)
+            if frequency != .once {
+                let afterDelivery = edited.reminderDelivery(
+                    for: restored, after: at(7, 30, day: 5), calendar: clock)
+                assert(afterDelivery?.due == expected)
+            }
         }
     }
 

@@ -50,6 +50,37 @@ struct QuietHours: Codable, Equatable, Sendable {
             after: due, matching: DateComponents(hour: endHour, minute: endMinute, second: 0),
             matchingPolicy: .nextTime)
     }
+
+    func reminderDelivery(
+        for schedule: ReminderSchedule, after now: Date, pending: Date? = nil, calendar: Calendar = .current
+    ) -> (due: Date, delivery: Date)? {
+        func futureDelivery(_ due: Date) -> (due: Date, delivery: Date)? {
+            guard let date = reminderDelivery(after: due, calendar: calendar), date > now else { return nil }
+            return (due, date)
+        }
+        guard schedule.frequency != .once, schedule.date <= now else {
+            return futureDelivery(schedule.date)
+        }
+        let next = schedule.occurrence(from: now, direction: .forward)
+        if let pending, let next, pending < next,
+            let previous = schedule.occurrence(from: now, direction: .backward),
+            previous >= schedule.date, let delivery = futureDelivery(previous)
+        {
+            return delivery
+        }
+        return next.flatMap(futureDelivery)
+    }
+}
+
+extension ReminderSchedule {
+    func occurrence(from date: Date, direction: Calendar.SearchDirection) -> Date? {
+        let parts = components
+        return parts.calendar?.nextDate(
+            after: date,
+            matching: DateComponents(
+                hour: parts.hour, minute: parts.minute, second: 0, weekday: parts.weekday),
+            matchingPolicy: .nextTime, direction: direction)
+    }
 }
 
 enum ProactiveAlertKind: String, Codable, Equatable, Sendable {
