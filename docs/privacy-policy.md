@@ -19,6 +19,14 @@ When you send a message, Blot sends it directly to OpenAI under your authorized 
 - **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.
 - **Public GitHub.** When you check a public repository, GitHub receives the repository name, the dates for a commit check, any commit IDs needed to look up related pull requests, and your IP address. Blot sends no GitHub credentials, ChatGPT account details, Blot identifier or question text for these reads. Repeat checks are off until you enable them. A separate option allows checks when iOS grants background time. You can turn checks off in the channel or disconnect the repository. Results go to OpenAI only if you include them in a message or its context.
 
+## Microsoft 365 calendar and mail
+
+This is optional and off until you connect a Microsoft account and choose it for a channel. You sign in on Microsoft’s own page; Blot never receives your password. Your Microsoft sign-in is stored only in your iPhone’s Keychain. It is not synced, not sent to OpenAI and not sent to any Blot server, because there is none.
+
+When you ask about your Outlook mail or calendar in that channel, Blot requests read-only data from Microsoft Graph on your behalf: upcoming events in a date range, message subjects and previews that match a search, or the body of one message. Microsoft receives the request and your IP address. Blot sends the events or messages it read to OpenAI, under your ChatGPT account, so the AI can answer. Blot cannot send mail or change your mailbox or calendar.
+
+Disconnecting in Blot erases the sign-in from your iPhone. Microsoft does not let apps of this kind revoke it remotely, so to end access at Microsoft remove Blot under [My Apps](https://myapps.microsoft.com) for work or school accounts or [account consent](https://account.live.com/consent/Manage) for personal accounts. See the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+
 See the [OpenAI Privacy Policy](https://openai.com/policies/privacy-policy/) and the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how each provider handles the data it receives. Opening a source link in the browser contacts that website separately.
 
 ## What stays on your iPhone
