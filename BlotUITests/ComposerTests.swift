@@ -1,6 +1,58 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testPlanRecoveryAtLargestTextSize() {
+        continueAfterFailure = false
+        for (fixture, reason, action, confirmation) in [
+            ("--plan-limit-tour", "Usage limit reached", "Resume requests…", "Resume plan requests?"),
+            (
+                "--plan-access-tour", "This workspace isn’t eligible for ChatGPT plan use",
+                "Check access…", "Check access?"
+            ),
+        ] {
+            let app = XCUIApplication()
+            app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+            app.launchArguments = [
+                "--tour", fixture, "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+            app.launch()
+            let title = app.staticTexts[reason]
+            let button = app.buttons[action]
+            let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 12))
+            // Accessibility labels stay complete even when a single row truncates both views.
+            XCTAssertLessThanOrEqual(title.frame.maxY, button.frame.minY)
+            XCTAssertLessThanOrEqual(button.frame.maxY, draft.frame.minY)
+            for control in [title, button, draft] {
+                XCTAssertTrue(app.frame.contains(control.frame))
+                XCTAssertTrue(control.isHittable)
+            }
+            button.tap()
+            let alert = app.alerts[confirmation]
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            if fixture == "--plan-access-tour" {
+                XCTAssertTrue(alert.staticTexts["No message is sent."].exists)
+                for label in ["Choose account", "Check"] {
+                    XCTAssertTrue(alert.buttons[label].isHittable, label)
+                }
+            }
+            let cancel = alert.buttons["Cancel"]
+            XCTAssertTrue(cancel.exists)
+            // On SE, XCTest can hit the button's top edge while its label is still offscreen.
+            let viewport = alert.frame.intersection(app.frame)
+            if !viewport.contains(cancel.frame) {
+                alert.scrollViews.containing(.button, identifier: "Cancel").firstMatch.swipeUp()
+            }
+            XCTAssertTrue(viewport.contains(cancel.frame))
+            XCTAssertTrue(cancel.isHittable)
+            cancel.tap()
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(button.isHittable)
+            app.terminate()
+        }
+    }
+
     @MainActor func testEmptyComposerAtLargestTextSize() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -16,6 +68,11 @@ extension BlotUITests {
         let voice = app.buttons["voice-mode"]
         let send = app.buttons["send"]
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        let welcome = app.alerts["You’re using your ChatGPT plan"]
+        if welcome.waitForExistence(timeout: 3) {
+            welcome.buttons["Got it"].tap()
+            XCTAssertTrue(welcome.waitForNonExistence(timeout: 5))
+        }
         XCTAssertEqual(draft.placeholderValue, "Message Blot")
         XCTAssertTrue(draft.isHittable)
         XCTAssertFalse(send.isEnabled)
@@ -33,7 +90,8 @@ extension BlotUITests {
         self.add(screenshot)
 
         add.tap()
-        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 5))
+        app.revealInReview(app.buttons["Attach from Files"])
     }
 
     /// Developer sources stay under More until the draft names one.

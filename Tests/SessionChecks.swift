@@ -63,6 +63,7 @@ enum SessionChecks {
             try Sessions.checkStatus(attempts.count == 2 ? 503 : 200)
         }
         func pause(_ duration: UInt64) { waits.append(duration) }
+        func recordRevocation(_ secret: String) { attempts.append(secret) }
         func verify() {
             assert(attempts == Array(repeating: "rotate-new", count: 3))
             assert(waits == [500_000_000, 1_500_000_000])
@@ -971,6 +972,75 @@ enum SessionChecks {
 }
 
 extension SessionChecks {
+    @MainActor static func checkLocalAccountRestore() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let storage = Storage()
+        let owner = UUID()
+        storage.record.owner = owner
+        let revocations = Gate()
+        let sessions = storage.make(
+            refresh: { _, _ in fatalError("Local restore renewed a token") },
+            revoke: { _, secret in await revocations.recordRevocation(secret) })
+        func store(_ directory: String) -> Store {
+            Store(localFolder: folder.appendingPathComponent(directory), account: Account(sessions: sessions))
+        }
+        let enabled = store("enabled")
+        await enabled.restoreLocalAccount()
+        assert(enabled.accountStatus == .enabled("Example") && enabled.state.owner == owner)
+        assert(!enabled.loading && enabled.models.isEmpty && storage.saves == 0)
+        var catalogs = 0
+        await enabled.loadAccount { _ in
+            catalogs += 1
+            return [Model(slug: "example", displayName: "Example", visibility: "list")]
+        }
+        try await Responses.waitFor { !enabled.loading && !enabled.models.isEmpty }
+        assert(catalogs == 1)
+
+        let wrongOwner = store("mismatched")
+        let unexpected = UUID()
+        wrongOwner.state.owner = unexpected
+        await wrongOwner.restoreLocalAccount()
+        assert(wrongOwner.accountStatus == .signedOut && wrongOwner.identityMismatch)
+        assert(wrongOwner.state.owner == unexpected)
+
+        let damaged = folder.appendingPathComponent("damaged")
+        try FileManager.default.createDirectory(at: damaged, withIntermediateDirectories: true)
+        try Data("invalid".utf8).write(to: damaged.appendingPathComponent("workspace.json"))
+        let locked = store("damaged")
+        await locked.restoreLocalAccount()
+        assert(!locked.historyAvailable && locked.accountStatus == .signedOut && locked.state.owner == nil)
+
+        storage.record.needsConsent = true
+        let planOff = store("plan-off")
+        await planOff.restoreLocalAccount()
+        assert(planOff.accountStatus == .planOff("Example") && !planOff.canRequest)
+        storage.record.needsConsent = nil
+        storage.record.rotation = UUID()
+        let interrupted = store("interrupted")
+        await interrupted.restoreLocalAccount()
+        assert(interrupted.accountStatus == .signedOut)
+        storage.record.rotation = nil
+        storage.record.pendingRevocation = "fictional-revoke"
+        let pending = store("pending")
+        await pending.restoreLocalAccount()
+        assert(pending.accountStatus == .signedOut && storage.record.pendingRevocation != nil)
+        let before = await revocations.attempts
+        assert(before.isEmpty && storage.saves == 0)
+        await pending.loadAccount { _ in fatalError("Catalog started for pending revocation") }
+        let after = await revocations.attempts
+        assert(after == ["fictional-revoke"] && storage.record.pendingRevocation == nil)
+        assert(pending.accountStatus == .signedOut)
+
+        storage.record = Registration()
+        let signedOut = store("signed-out")
+        await signedOut.restoreLocalAccount()
+        assert(signedOut.accountStatus == .signedOut && signedOut.state.owner == nil)
+        print(
+            "Local account restore honors workspace ownership and leaves catalog and revocation to foreground"
+        )
+    }
+
     private struct SessionGrant: PlanGrant {
         let sessions: Sessions
         func access() async throws -> String { try await sessions.access(.primary) }

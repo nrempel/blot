@@ -72,6 +72,30 @@ extension BlotUITests {
         XCTAssertFalse(app.buttons["assignment"].exists)
     }
 
+    @MainActor func testDailyReminderContrast() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--comparison-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        app.buttons["channel-Field notes"].tap()
+        app.buttons["answer-menu"].tap()
+        app.buttons["reminder"].tap()
+        let once = app.buttons["Repeat, Once"]
+        XCTAssertTrue(once.waitForExistence(timeout: 5))
+        once.tap()
+        app.buttons["Daily"].tap()
+        // Sample just the selected value, excluding the higher-contrast Repeat label.
+        let daily = app.buttons["Repeat, Daily"].staticTexts["Daily"]
+        XCTAssertTrue(daily.waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(Self.textContrast(daily), 4.5)
+        let footer = app.staticTexts["Opens Blot. Doesn't run by itself."]
+        XCTAssertGreaterThanOrEqual(Self.textContrast(footer), 4.5)
+    }
+
     @MainActor func testCombinedAnswers() {
         continueAfterFailure = false
         let app = XCUIApplication()
