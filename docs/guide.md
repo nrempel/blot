@@ -292,6 +292,14 @@ Use **Check linked pull requests** to add titles and statuses before signing in 
 
 **Check an answer’s references.** After streaming stops, tap a linked commit ID or pull request number to open the reviewed GitHub source. Blot checks named references such as “commit 1234abcd”, “SHA 1234abcd” and “PR #17” against the selection for that task. If a reference is missing or ambiguous, a warning appears below the answer and when reviewing that version before sharing. Open the worker thread and expand the repository name to see the full selection. **Cited** marks references in the latest finished answer. A pull request listed under several commits counts once. If no identifiers match, Blot says so. A link confirms the ID matches. Read the source to check the claim. Blot leaves the original answer unchanged.
 
+### Run a public GitHub investigation
+
+Save a public repository in a channel without a private GitHub binding and authorize your eligible ChatGPT plan. Ask a dated question, such as “What changed in Studio since Friday?” Review the repository and time window, then choose **Investigate and answer**. Blot reads up to 40 default-branch commit titles and checks linked pull requests for up to five commits. It sends the question and evidence to ChatGPT. This does not access private GitHub, read source files or make changes. **Save question and check** remains the option for reviewing evidence locally before sending anything to ChatGPT, including when continuing from your last review.
+
+Use **Reply** on the worker or route a correction such as “Only include checkout changes” to it. The correction changes what the answer covers, not the approved source or dates. If ChatGPT has already started, Blot lets the current response end, then requests an answer with the correction using the same evidence. You can switch channels and keep writing while Blot stays open. Return to the original channel and look for **Since you left**. Locking the phone or leaving Blot can interrupt the investigation; nothing restarts automatically.
+
+The answer shows the reviewed window in UTC, public account scope, limits and missing data. A failed read is not evidence that nothing changed. Use the task’s retry action to load only the missing GitHub read or to ask ChatGPT again from saved evidence. A GitHub retry never uses your ChatGPT plan. If it adds evidence, choose **Update ChatGPT answer** separately. The second commit page can still be partial if the branch moved between requests.
+
 If the saved question ends with a separate paragraph like “Only include checkout changes”, Blot offers to select just the matching titles when only some match. Check the selection before attaching. A phrase can miss relevant changes described differently.
 
 To narrow a long review, choose **Select by title** and enter a phrase. Blot searches the commit titles and any pull request titles already loaded on your phone. Choose **Select only matches** to replace the selection. Scan the full list for changes described differently. Attaching a subset marks coverage as partial. The search itself makes no network request.
@@ -345,6 +353,16 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
 If there’s nothing new, look under **Results**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+
+### Let a computer task read from a connected server
+
+This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Your servers**. It has not been checked against OpenAI’s live service.
+
+Open the account under **Your servers** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in your own OpenAI API project. The one on your iPhone stays there.
+
+Nothing uses it yet. When you start a task from **Use a computer…**, choose the server under **Let this task read from**. The card then says which server the task can read from.
+
+Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Your servers** so you can try again.
 
 ## Return to a decision
 

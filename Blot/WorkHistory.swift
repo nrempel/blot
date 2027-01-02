@@ -295,8 +295,9 @@ struct AnswerReview: View {
         let comparison = worker.passage?.comparisonLink
         let earlier = worker.earlierParts(before: answer)
         let included = joinedVersion == answer.id ? earlier : []
+        let reviewed = answer.citationEvidence ?? worker.evidence
         let output = answer.export(
-            including: sources ? worker.evidence : [], coverage: worker.coverage,
+            including: sources ? reviewed : [], coverage: worker.coverage,
             snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil,
             earlierParts: included)
         let number = versions.count - (versions.firstIndex(where: { $0.id == answer.id }) ?? 0)
@@ -322,15 +323,18 @@ struct AnswerReview: View {
                 if let source = worker.sourceSummary {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(source).font(.subheadline.weight(.medium))
-                        Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
+                        Text(answer.sourceCoverage(fallback: worker.coverage))
+                            .font(.footnote).foregroundStyle(.secondary)
                         CitationWarning(
-                            review: worker.citations(in: (included + [answer.text]).joined(separator: "\n")))
+                            review: worker.citations(
+                                in: (included + [answer.text]).joined(separator: "\n"),
+                                reviewing: answer.citationEvidence))
                     }
                 }
-                if !worker.evidence.isEmpty {
+                if !reviewed.isEmpty {
                     DisclosureGroup("Review sources") {
                         VStack(alignment: .leading, spacing: 14) {
-                            ForEach(worker.evidence) { item in
+                            ForEach(reviewed) { item in
                                 if store.tour || store.sourceTour {
                                     Label(item.title, systemImage: "doc.text")
                                 } else {
@@ -418,12 +422,12 @@ struct AnswerReview: View {
                                 systemImage: joinedVersion == answer.id ? "checkmark" : "text.append")
                         }.accessibilityIdentifier("include-earlier-parts")
                     }
-                    if !worker.evidence.isEmpty || worker.passage?.source != nil || comparison != nil {
+                    if !reviewed.isEmpty || worker.passage?.source != nil || comparison != nil {
                         Button {
                             sources.toggle()
                         } label: {
                             Label(
-                                comparison != nil && worker.evidence.isEmpty
+                                comparison != nil && reviewed.isEmpty
                                     ? "Include source link" : "Include source links and titles",
                                 systemImage: sources ? "checkmark" : "link"
                             )

@@ -498,7 +498,7 @@ final class Store: ObservableObject {
         resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
     }
 
-    private func checkAlert(after worker: Worker, saved: Bool) async {
+    func checkAlert(after worker: Worker, saved: Bool) async {
         var suppressed = Set<UUID>()
         if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
             let outcome = alert.outcome(in: state)
@@ -536,6 +536,7 @@ final class Store: ObservableObject {
 
     var repositoryJobs = [UUID: Task<Void, Never>]()
     var jobs = [UUID: Task<Void, Never>]()
+    var investigationGenerations = Set<UUID>()
     var pages = PageReader.system
     /// Page reads in progress, by worker, so turning pages off can end them.
     private var pageJobs = [UUID: Task<PageOutcome, Error>]()
@@ -1626,6 +1627,10 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
+        if current.phase == .running, investigationGenerations.contains(current.generation) {
+            steerInvestigation(current, at: route)
+            return
+        }
         let prior = current.answer.isEmpty ? current.priorContextAnswer?.text : current.answer
         if current.passage != nil || current.repo != nil || current.reference != nil
             || current.webGeneration != nil || prior?.dropFirst(6000).isEmpty == false
@@ -2247,6 +2252,7 @@ final class Store: ObservableObject {
                         account: CheckedGrant(account: plan, check: check),
                         allowSecondTool: allowSecondTool, effort: choice.effort, beforeOpen: beforeOpen)
                 #endif
+                inference.allowTools = worker.investigation == nil
                 inference.mayRetryStream = { [weak self] in self?.away == false }
                 if worker.isWebSearch {
                     #if DEBUG && targetEnvironment(simulator)
@@ -2366,9 +2372,18 @@ final class Store: ObservableObject {
                     change {
                         $0.completeToolResponse()
                         $0.citePages()
-                        $0.phase =
-                            (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
-                            ? .partial : .finished
+                        if var info = $0.investigation {
+                            info.modelPending = false
+                            $0.investigation = info
+                            $0.coverage = info.coverage(for: $0.evidence)
+                            $0.limitedCoverage =
+                                ReadOnlyInvestigation.report(for: $0, metadata: info).isPartial
+                            $0.phase = $0.limitedCoverage == true ? .partial : .finished
+                        } else {
+                            $0.phase =
+                                (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
+                                ? .partial : .finished
+                        }
                         $0.note = self.away ? selectedModel + " · Finished while away" : selectedModel
                     }
                 }
@@ -2381,6 +2396,11 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if var info = $0.investigation {
+                        info.modelRetryDenied = problem?.retryDenied == true
+                        $0.investigation = info
+                        $0.coverage = info.coverage(for: $0.evidence)
+                    }
                     if let request = error as? PagePermission {
                         $0.pageRequest = request.host ?? "a web page"
                         $0.retryable = true
@@ -2492,6 +2512,11 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            #if os(iOS)
+                if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {
+                    return investigationExample
+                }
+            #endif
             if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
