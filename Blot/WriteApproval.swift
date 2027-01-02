@@ -62,8 +62,12 @@ struct WriteProposal: Codable, Identifiable, Equatable {
     var phase = Phase.pending
     var sealed: Sealed?
     var dispatched: Date?
+    /// The service's own clock, read while access was checked just before sending.
+    var placed: Date?
     var receipt: Receipt?
     var note: String?
+    /// Where a person can look when Blot cannot tell whether a request landed. Never a receipt.
+    var lookup: URL?
     var created = Date()
     var updated = Date()
 
@@ -143,9 +147,11 @@ struct WriteProposal: Codable, Identifiable, Equatable {
             phase = .completed
             receipt = Receipt(url: url, confirmed: now)
             note = nil
+            lookup = nil
         case .refused(let reason):
             phase = .notSent
             note = reason
+            lookup = nil
         case .unknown(let reason):
             phase = .unconfirmed
             note = reason
@@ -160,6 +166,7 @@ struct WriteProposal: Codable, Identifiable, Equatable {
         phase = .pending
         sealed = nil
         dispatched = nil
+        placed = nil
         revision = UUID()
         note = nil
         updated = now
@@ -208,6 +215,8 @@ struct WriteLease {
     /// Destinations this grant may change, in the adapter's own terms.
     let destinations: Set<String>
     let secret: WriteSecret
+    /// The service's clock when this lease was checked, when the authorizer saw it.
+    var clock: Date?
 
     func covers(_ identity: WriteProposal.Identity, destination: String) -> Bool {
         self.identity.account == identity.account && self.identity.provider == identity.provider
@@ -236,7 +245,10 @@ struct WriteField: Equatable, Identifiable {
 
 enum WriteSearch: Equatable {
     case found(URL)
+    /// Nothing matches. Not proof that nothing was created, so never a reason to send again.
     case absent
+    /// Reads cannot settle it: no single result matches. Never a reason to send again.
+    case unclear(String, URL)
 }
 
 protocol WriteAdapter {
@@ -258,8 +270,18 @@ protocol WriteAdapter {
     func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome
     /// Look for the result of an earlier request using reads only.
     func find(
-        _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+        _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease, transport: WriteTransport
     ) async throws -> WriteSearch
+}
+
+/// When an unconfirmed request was sent. The phone's clock is never compared with the service's.
+struct WriteAttempt {
+    /// The service's clock just before sending. Preferred: no phone clock is involved.
+    let placed: Date?
+    /// The phone's clock at sending and at the check. Only used without `placed`, and only as a
+    /// stopwatch that can shorten the search, never lengthen it past the moment of sending.
+    let sent: Date
+    let now: Date
 }
 
 struct WriteProblem: LocalizedError, Equatable {
@@ -274,6 +296,9 @@ struct WriteProblem: LocalizedError, Equatable {
     let authorizer: WriteAuthorizer
     let transport: WriteTransport
     let adapters: [String: WriteAdapter]
+    /// Whether the proposal's channel still publishes where the proposal points.
+    /// Asked at approval, besides the authorizer. Nil allows every channel.
+    var permits: ((Workspace, WriteProposal) -> Bool)?
 
     init(authorizer: WriteAuthorizer, transport: WriteTransport, adapters: [WriteAdapter] = GitHubWrite.all) {
         self.authorizer = authorizer
@@ -285,9 +310,6 @@ struct WriteProblem: LocalizedError, Equatable {
 /// Drives one proposal from a decision to a confirmed result.
 /// All state lives in the workspace so a relaunch sees exactly what happened.
 @MainActor final class WriteDesk {
-    /// Long enough for a slow request to land before “not found” counts as an answer.
-    static let settling: TimeInterval = 60
-
     private let capability: WriteCapability?
     private let read: () -> Workspace
     private let change: (UUID, (inout WriteProposal) -> Void) -> Void
@@ -314,8 +336,6 @@ struct WriteProblem: LocalizedError, Equatable {
         (capability?.adapters ?? GitHubWrite.registry)[proposal.adapter]
     }
 
-    func isBusy(_ id: UUID) -> Bool { busy.contains(id) }
-
     func edit(_ id: UUID, content: [String: String]) throws {
         guard let proposal = proposal(id), let adapter = adapter(for: proposal) else { return }
         try adapter.validate(target: proposal.target, content: content)
@@ -340,6 +360,14 @@ struct WriteProblem: LocalizedError, Equatable {
         else { return }
         do { try adapter.validate(target: current.target, content: current.content) } catch {
             change(id) { $0.note = (error as? WriteProblem)?.message ?? "Edit this before sending." }
+            return
+        }
+        if let permits = capability.permits, !permits(read(), current) {
+            change(id) {
+                guard $0.phase == .pending else { return }
+                $0.note = "This channel no longer publishes there. Nothing was sent. Decline this review."
+            }
+            _ = persist()
             return
         }
         var seal: WriteProposal.Sealed?
@@ -383,7 +411,10 @@ struct WriteProblem: LocalizedError, Equatable {
         }
         // The decision may have been withdrawn while access was checked.
         var handed: WriteProposal.Sealed?
-        change(id) { handed = $0.beginSending(operation, now: self.now()) }
+        change(id) {
+            handed = $0.beginSending(operation, now: self.now())
+            if handed != nil { $0.placed = lease.clock }
+        }
         guard handed == seal else { return }
         guard persist() else {
             change(id) {
@@ -433,20 +464,29 @@ struct WriteProblem: LocalizedError, Equatable {
             return
         }
         let outcome: WriteOutcome
+        var lookup: URL?
         do {
-            switch try await adapter.find(seal, since: sent, lease: lease, transport: capability.transport) {
+            let search = try await adapter.find(
+                seal, attempt: WriteAttempt(placed: current.placed, sent: sent, now: now()), lease: lease,
+                transport: capability.transport)
+            switch search {
             case .found(let url): outcome = .confirmed(url)
             case .absent:
-                outcome =
-                    now().timeIntervalSince(sent) < Self.settling
-                    ? .unknown("Not there yet. Check again in a minute before deciding.")
-                    : .refused("\(seal.identity.provider) shows no result. Nothing was created.")
+                // Not finding it is not proof. Only a person who looked can decide it is not there.
+                outcome = .unknown(
+                    "\(seal.identity.provider) shows no result yet. Check there before trying again.")
+            case .unclear(let reason, let url):
+                outcome = .unknown(reason)
+                lookup = url
             }
         } catch {
             outcome = .unknown(
                 (error as? WriteProblem)?.message ?? "Couldn’t check right now. Nothing was sent again.")
         }
-        change(id) { $0.settle(seal.operation, outcome, now: self.now()) }
+        change(id) {
+            $0.settle(seal.operation, outcome, now: self.now())
+            if let lookup, $0.phase == .unconfirmed { $0.lookup = lookup }
+        }
         _ = persist()
     }
 }
@@ -500,7 +540,10 @@ enum GitHubWrite {
     static let provider = "GitHub"
     private static let api = "https://api.github.com"
     /// Allow for a difference between the phone's clock and GitHub's.
-    private static let skew: TimeInterval = 300
+    /// GitHub's clock and the phone's stopwatch may disagree by a few seconds.
+    private static let skew: TimeInterval = 10
+    /// Without GitHub's time of sending, a phone stopwatch is believed for this long only.
+    private static let stopwatch: TimeInterval = 900
     private static let maxPages = 5
 
     private static func clean(_ value: String?) -> String {
@@ -528,6 +571,11 @@ enum GitHubWrite {
             !name.hasPrefix("-"), !name.hasSuffix("."), !name.contains(".."), !name.contains("@{"),
             !name.contains("//"), name.unicodeScalars.allSatisfy({ !banned.contains($0) })
         else { throw WriteProblem("That branch name isn’t valid.") }
+        // A look-alike letter from another alphabet makes one branch read as another.
+        let letters = name.unicodeScalars.filter { $0.properties.isAlphabetic }
+        guard !hidden(name), letters.allSatisfy(\.isASCII) || !letters.contains(where: \.isASCII) else {
+            throw WriteProblem("That branch name mixes alphabets or hides characters. Check it on GitHub.")
+        }
         return name
     }
 
@@ -594,12 +642,71 @@ enum GitHubWrite {
 
     private static func rows(
         _ url: URL, lease: WriteLease, transport: WriteTransport
-    ) async throws -> [[String: Any]] {
+    ) async throws -> (list: [[String: Any]], clock: Date) {
         let (data, response) = try await transport.send(try prepared(url, lease: lease))
         guard response.statusCode == 200,
-            let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
+            let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+            let clock = response.value(forHTTPHeaderField: "Date").flatMap(httpDate)
         else { throw WriteProblem("GitHub couldn’t be checked right now. Nothing was sent again.") }
-        return list
+        return (list, clock)
+    }
+
+    static func httpDate(_ text: String) -> Date? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(identifier: "GMT")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        return format.date(from: text)
+    }
+
+    /// The earliest moment on GitHub's clock at which the result can have been created.
+    /// With GitHub's time from just before sending, that is the answer. Without it, the phone says
+    /// how long ago it sent and GitHub's clock at the check does the rest. A phone whose clock
+    /// jumped in between is not trusted: the result stays unknown.
+    private static func attempted(_ attempt: WriteAttempt, clock: Date) throws -> Date {
+        if let placed = attempt.placed { return placed.addingTimeInterval(-skew) }
+        let elapsed = attempt.now.timeIntervalSince(attempt.sent)
+        guard elapsed >= 0, elapsed <= stopwatch else {
+            throw WriteProblem("Blot can’t tell when this was sent. Check GitHub before trying again.")
+        }
+        return clock.addingTimeInterval(-elapsed - skew)
+    }
+
+    /// Characters a review card cannot show: bidirectional controls, zero-width and tag characters,
+    /// and other controls. An emoji may keep its joiner and variation selector.
+    private static func hidden(_ text: String) -> Bool {
+        var last: Unicode.Scalar?
+        let scalars = Array(text.unicodeScalars)
+        for (index, scalar) in scalars.enumerated() {
+            defer { last = scalar }
+            if scalar == "\n" || scalar == "\r" || scalar == "\t" { continue }
+            let kind = scalar.properties.generalCategory
+            let unseen =
+                kind == .control || kind == .format || kind == .privateUse || kind == .surrogate
+                || kind == .unassigned || kind == .lineSeparator || kind == .paragraphSeparator
+                || scalar.properties.isDefaultIgnorableCodePoint
+            guard unseen else { continue }
+            if scalar.value == 0xFE0F || scalar.value == 0x200D,
+                let last, last.properties.isEmoji || last.value == 0xFE0F, last.value > 0x7F
+            {
+                continue
+            }
+            // A keycap such as 1️⃣ is a digit, the selector and the enclosing key.
+            if scalar.value == 0xFE0F, let last, last.isASCII, last.properties.isEmoji,
+                index + 1 < scalars.count, scalars[index + 1].value == 0x20E3
+            {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func shown(_ text: String?, _ label: String) throws {
+        guard !hidden(text ?? "") else {
+            throw WriteProblem(
+                "Remove the hidden characters from the \(label). They would be sent but not shown.")
+        }
     }
 
     private static func date(_ row: [String: Any]) -> Date? {
@@ -642,6 +749,8 @@ enum GitHubWrite {
             guard (content["body"] ?? "").utf8.count <= 65_536 else {
                 throw WriteProblem("Shorten the description.")
             }
+            try shown(title, "title")
+            try shown(content["body"], "description")
         }
 
         func destination(_ target: [String: String]) -> String { target["repo"] ?? "" }
@@ -670,7 +779,8 @@ enum GitHubWrite {
         }
 
         func find(
-            _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
+            transport: WriteTransport
         ) async throws -> WriteSearch {
             let repo = try repository(sealed.target)
             let owner = repo.split(separator: "/")[0]
@@ -681,21 +791,30 @@ enum GitHubWrite {
                 URLQueryItem(name: "base", value: sealed.target["base"]),
                 URLQueryItem(name: "per_page", value: "100"),
             ]
-            let list = try await rows(parts.url!, lease: lease, transport: transport)
+            let (list, clock) = try await rows(parts.url!, lease: lease, transport: transport)
+            let earliest = try attempted(attempt, clock: clock)
             guard list.count < 100 else {
                 throw WriteProblem("Too many pull requests to check here. Open GitHub to confirm.")
             }
-            for row in list {
+            // Only one pull request with the same branches and exact title, opened by this account
+            // since the attempt began, is the result. Anything else stays unknown for a person to check.
+            let matches = list.compactMap { row -> URL? in
                 guard author(row, is: sealed.identity.login), let created = date(row),
-                    created >= since.addingTimeInterval(-skew),
+                    created >= earliest,
                     (row["head"] as? [String: Any])?["ref"] as? String == sealed.target["head"],
                     (row["base"] as? [String: Any])?["ref"] as? String == sealed.target["base"],
+                    let title = row["title"] as? String, title == sealed.content["title"],
                     let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
                     link(url, in: repo, kinds: ["pull"])
-                else { continue }
-                return .found(url)
+                else { return nil }
+                return url
             }
-            return .absent
+            if matches.count == 1 { return .found(matches[0]) }
+            return .unclear(
+                matches.isEmpty
+                    ? "Blot found no matching pull request. Check GitHub before trying again."
+                    : "More than one pull request matches. Check GitHub before trying again.",
+                URL(string: "https://github.com/\(repo)/pulls")!)
         }
     }
 
@@ -724,6 +843,7 @@ enum GitHubWrite {
             guard (content["body"] ?? "").utf8.count <= 65_536 else {
                 throw WriteProblem("Shorten the comment.")
             }
+            try shown(content["body"], "comment")
         }
 
         func destination(_ target: [String: String]) -> String { target["repo"] ?? "" }
@@ -749,32 +869,53 @@ enum GitHubWrite {
         }
 
         func find(
-            _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
+            transport: WriteTransport
         ) async throws -> WriteSearch {
             let repo = try repository(sealed.target)
             let issue = try number(sealed.target)
-            let earliest = since.addingTimeInterval(-skew)
             let wanted = normalized(sealed.content["body"] ?? "")
-            for page in 1...maxPages {
-                var parts = URLComponents(string: "\(api)/repos/\(repo)/issues/\(issue)/comments")!
-                parts.queryItems = [
-                    URLQueryItem(name: "since", value: ISO8601DateFormatter().string(from: earliest)),
-                    URLQueryItem(name: "per_page", value: "100"),
-                    URLQueryItem(name: "page", value: String(page)),
-                ]
-                let list = try await rows(parts.url!, lease: lease, transport: transport)
-                for row in list {
-                    guard author(row, is: sealed.identity.login), let created = date(row),
-                        created >= earliest,
-                        let text = row["body"] as? String, normalized(text) == wanted,
-                        let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
-                        link(url, in: repo, kinds: ["issues", "pull"], fragment: "issuecomment-")
-                    else { continue }
-                    return .found(url)
-                }
-                if list.count < 100 { return .absent }
+            let comments = "\(api)/repos/\(repo)/issues/\(issue)/comments"
+            // The phone's clock never filters results. Without GitHub's time of sending, one small
+            // read first asks GitHub what time it is.
+            let earliest: Date
+            if attempt.placed != nil {
+                earliest = try attempted(attempt, clock: attempt.now)
+            } else {
+                var first = URLComponents(string: comments)!
+                first.queryItems = [URLQueryItem(name: "per_page", value: "1")]
+                let clock = try await rows(first.url!, lease: lease, transport: transport).clock
+                earliest = try attempted(attempt, clock: clock)
             }
-            throw WriteProblem("Too many new comments to check here. Open GitHub to confirm.")
+            var matches = [URL]()
+            pages: do {
+                for page in 1...maxPages {
+                    var parts = URLComponents(string: comments)!
+                    parts.queryItems = [
+                        URLQueryItem(name: "since", value: ISO8601DateFormatter().string(from: earliest)),
+                        URLQueryItem(name: "per_page", value: "100"),
+                        URLQueryItem(name: "page", value: String(page)),
+                    ]
+                    let list = try await rows(parts.url!, lease: lease, transport: transport).list
+                    for row in list {
+                        guard author(row, is: sealed.identity.login), let created = date(row),
+                            created >= earliest,
+                            let text = row["body"] as? String, normalized(text) == wanted,
+                            let url = (row["html_url"] as? String).flatMap(URL.init(string:)),
+                            link(url, in: repo, kinds: ["issues", "pull"], fragment: "issuecomment-")
+                        else { continue }
+                        matches.append(url)
+                    }
+                    if list.count < 100 { break pages }
+                }
+                throw WriteProblem("Too many new comments to check here. Open GitHub to confirm.")
+            }
+            if matches.count == 1 { return .found(matches[0]) }
+            return .unclear(
+                matches.isEmpty
+                    ? "Blot found no matching comment. Check GitHub before trying again."
+                    : "More than one comment matches. Check GitHub before trying again.",
+                URL(string: "https://github.com/\(repo)/issues/\(issue)")!)
         }
     }
 }

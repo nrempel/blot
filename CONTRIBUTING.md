@@ -76,7 +76,7 @@ The static landing site and draft privacy policy live in `site/` (with `site/.no
 
 ## Adding files
 
-`Blot/`, `Share/` and `BlotUITests/` are Xcode buildable folders, so adding or removing a `.swift` file in those folders needs no `Blot.xcodeproj/project.pbxproj` edit. If a new file in `Blot/` has no Apple UI or Keychain dependencies and should compile in the portable suite, add its path in sorted order to [scripts/portable-files.txt](scripts/portable-files.txt). Register new portable test suites as one line in the sorted block near the bottom of [Tests/main.swift](Tests/main.swift).
+`Blot/`, `Share/` and `BlotUITests/` are Xcode buildable folders, so adding or removing a `.swift` file in those folders needs no `Blot.xcodeproj/project.pbxproj` edit. A new file in `Blot/` joins the portable suite by itself when it has `import Foundation` and no other import outside an `#if` ([scripts/portable-files.sh](scripts/portable-files.sh)). Register new portable test suites as one line in the sorted block near the bottom of [Tests/main.swift](Tests/main.swift).
 
 ## Format Swift code
 

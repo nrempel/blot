@@ -1,5 +1,20 @@
 import Foundation
 
+enum ComposerLine {
+    case replyTarget, accountNotice, attachments, suggestion, plan
+
+    static func resolve(
+        replyTarget: Bool, accountNotice: Bool, attachments: Bool, suggestion: Bool, plan: Bool
+    ) -> Self? {
+        if replyTarget { return .replyTarget }
+        if accountNotice { return .accountNotice }
+        if attachments { return .attachments }
+        if suggestion { return .suggestion }
+        if plan { return .plan }
+        return nil
+    }
+}
+
 extension Channel {
     var recipientLabel: String? {
         guard let recipient else { return nil }

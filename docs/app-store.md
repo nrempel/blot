@@ -2,7 +2,7 @@
 
 This page holds the text and answers to paste into App Store Connect for Blot. Nothing here publishes anything: no workflow in this repository signs, uploads or submits, and the maintainer enters every field by hand. The [release checklist](release.md) covers the build itself.
 
-Answers were checked against the source on `main` and cover the default Release build (no iCloud sync, no private GitHub registration). Recheck them when a feature changes what leaves the iPhone. Apple's limits and questions change; confirm them in App Store Connect on the day.
+Answers were checked against the source on `main` and cover the default Release build: no iCloud sync and no GitHub or Microsoft client IDs, so private GitHub, publishing to GitHub and Microsoft 365 are off. A store build that sets any of these must update the description, review notes and privacy answers as marked below. Recheck them when a feature changes what leaves the iPhone. Apple's limits and questions change; confirm them in App Store Connect on the day.
 
 ## Before you submit
 
@@ -56,7 +56,7 @@ YOUR DATA
 • History, drafts and briefs stay on your iPhone. Sign-in credentials stay in the iPhone Keychain.
 • When you send a message, it goes directly to OpenAI with the context you enabled. Review before sending shows exactly what is included.
 • Nothing is shared between channels unless you choose it.
-• Blot asks before anything consequential. Today it only reads from the services you connect; it does not post, send or edit on your behalf.
+• Blot asks before anything consequential. This version only reads from the services you connect; it does not post, send or edit on your behalf.
 
 OPEN SOURCE
 Blot is free and open source under the MIT License. Read the code, build it yourself or contribute at github.com/nrempel/blot.
@@ -67,6 +67,8 @@ GOOD TO KNOW
 • Blot uses OpenAI's Sign in with ChatGPT for open-source apps, which is a preview and may change.
 • Requires iOS 26 or later.
 ```
+
+If the build enables publishing to GitHub, replace the last YOUR DATA bullet with: `• Blot asks before anything consequential. Before it publishes to GitHub, you review the exact destination and text and approve it.` If it enables Microsoft 365, add Outlook mail and calendar to the read-only bullet and a review-notes paragraph for the connection.
 
 Add this paragraph under YOUR ACCOUNT, YOUR PLAN only when a build ships the optional API key:
 
@@ -133,11 +135,12 @@ Blot itself collects nothing: there is no Blot server, SDK, analytics or crash r
 | Public websites | The person allows a channel to read a page they named | An HTTPS request for that page with no cookies or sign-in | `Blot/WebPage.swift` |
 | MCP servers the person adds | The person enters a server address and signs in | Requests to that server and its sign-in service, and the tokens that service issued | `Blot/Connector.swift`, `Blot/ConnectorAuth.swift` |
 | Apple | Dictation, voice, iPhone Search | Nothing from Blot. iOS may download speech assets. Channel names go to the on-device search index. | `Blot/DictationView.swift`, `Blot/Intents.swift` |
-| Microsoft, Google | Never | The app has no Microsoft or Google endpoint or connector. | |
+| Microsoft (`login.microsoftonline.com`, `graph.microsoft.com`) | Only in a build that sets `BLOT_MS_CLIENT_ID`, after the person connects an account and binds it to a channel | Sign-in with read-only scopes (`User.Read`, `Calendars.Read`, `Mail.Read`), then a date range, search phrase or message ID. The events and mail Blot reads go on to OpenAI to answer. | `Blot/Microsoft.swift` |
+| Google | Never | The app has no Google endpoint or connector. | |
 
 Every destination also sees the iPhone's IP address, as any web request does. Blot does not read or store it.
 
-Not in the default Release build: private GitHub sign-in (needs a fork's own GitHub App registration), writes to GitHub (gated off), cited web search (simulator check only), the private browser experiment (Debug only) and iCloud sync (`BLOT_ICLOUD_SYNC=NO`). Shipping any of them changes these answers.
+Not in the default Release build: private GitHub sign-in and publishing to GitHub (each needs its own GitHub App client ID), Microsoft 365 (needs `BLOT_MS_CLIENT_ID`), cited web search (simulator check only), the private browser experiment (Debug only) and iCloud sync (`BLOT_ICLOUD_SYNC=NO`). Shipping any of them changes these answers. In particular, a build with Microsoft 365 sends mail subjects, previews and message bodies to OpenAI, so it must also declare **User Content → Emails or Text Messages** (linked, App Functionality) here and in `Blot/PrivacyInfo.xcprivacy`.
 
 ### Data types to declare
 
@@ -157,7 +160,7 @@ All four use the purpose **App Functionality** and **No** for tracking. They mat
 | Contact Info (name, email, phone, address) | Blot never asks for them. OpenAI returns the account email to the iPhone at sign-in; Blot keeps it in Keychain and sends it back only to OpenAI's sign-in page as a hint. |
 | Identifiers → User ID | Same: the ChatGPT account ID comes from OpenAI and goes only back to OpenAI. |
 | Audio Data | Speech is recognized on the iPhone. No audio is stored or sent. |
-| Emails or Text Messages, Customer Support | Blot reads neither and has no support channel in the app. |
+| Emails or Text Messages, Customer Support | The default build reads no mail and has no support channel in the app. Declare Emails or Text Messages if the build enables Microsoft 365. |
 | Contacts, Location, Health, Fitness, Financial Info, Sensitive Info, Browsing History, Purchases | Blot has no access to them and requests no such permission. A person can type anything into a message; that is Other User Content. The clock tool returns the time zone, not a location. |
 | Usage Data, Diagnostics | None is sent. Crash reports shared with Apple are Apple's collection. |
 | Library photos | Text is recognized on the iPhone from a photo the person picks. The image is not sent. |
@@ -186,7 +189,7 @@ Paste into **App Review Information → Notes**. Fill in the bracketed parts in 
 ```text
 Blot is a free, open-source (MIT) assistant for iPhone: https://github.com/nrempel/blot. It has no in-app purchases, ads, analytics or Blot account, and the developer runs no server.
 
-SIGN-IN. Blot is a client for the user's own ChatGPT account, using OpenAI's "Sign in with ChatGPT" for open-source apps. Tap Continue with ChatGPT, read the disclosure and tap Continue. OpenAI's sign-in page opens in Safari inside the app. Blot never sees the password. After approval the page returns to a temporary listener on 127.0.0.1 inside the app, and the tokens stay in this iPhone's Keychain.
+SIGN-IN. Blot is a client for the user's own ChatGPT account, using OpenAI's "Sign in with ChatGPT" for open-source apps. Tap Continue with ChatGPT, read the disclosure and tap Continue. OpenAI's sign-in page opens in the iOS sign-in sheet (ASWebAuthenticationSession); iOS may first ask whether Blot may use openai.com to sign in. Blot never sees the password. After approval the page returns to a temporary listener on 127.0.0.1 inside the app, and the tokens stay in this iPhone's Keychain.
 
 REVIEW ACCOUNT. Blot cannot create accounts and has no demo mode in Release builds, so reviewing answers needs a ChatGPT account with an eligible plan. [Either: "Use the ChatGPT account in the sign-in fields above; it has an eligible plan and needs no verification code." Or: explain the verification step.] Any ChatGPT account of your own with an eligible plan also works.
 

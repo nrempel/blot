@@ -176,11 +176,15 @@ struct Channel: Codable, Identifiable {
     var reference: ResultLink?
     var additionalReferences: [ResultLink]?
     var archived: Bool?
+    /// The Microsoft account this channel may read. A local identifier, never a token.
+    var microsoft: UUID?
+    var microsoftDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    var alerts: ChannelAlerts?
     /// Nil until the person answers the first request to open a web page.
     /// Only true lets the model's `open_page` requests run in this channel.
     var webPages: Bool?
@@ -188,6 +192,11 @@ struct Channel: Codable, Identifiable {
     var deviceData: DeviceDataGrant?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Where this channel may publish after review. See GitHubWriteAccess.swift.
+    var writeAccess: GitHubWriteBinding?
+    /// Saved instructions a trigger can start, and what happened each time. See RoutineTrigger.swift.
+    var routines: [SavedRoutine]?
+    var routineRuns: [RoutineRun]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []
@@ -233,6 +242,11 @@ struct Channel: Codable, Identifiable {
     var specialistDrafts: [UUID: String]?
     var savedDrafts: [SavedDraft]?
     var preparedFollowUps: PreparedFollowUps?
+    struct LocalProposalDraft: Codable {
+        let turn: UUID
+        let text: String
+    }
+    var localProposalDraft: LocalProposalDraft?
     var draft = "" {
         didSet {
             if target == nil && draft.isEmpty { preparedFollowUps = nil }
@@ -265,6 +279,7 @@ struct Channel: Codable, Identifiable {
     var turnsDeferred: Bool { $turns != nil }
     /// Only for scans of running, blocked or paused work, which deferred history never contains.
     var liveTurns: [Turn] { turnsDeferred ? [] : turns }
+    var loadedTurns: [Turn] { $turns.map { $0.cachedTurns } ?? turns }
     /// Non-nil when `turns` began as an incomplete read. See `History.seen`.
     var partialHistory: Set<UUID>? { _turns.seen }
     /// For the index copy of a channel. Never reads or waits on deferred history.
@@ -527,6 +542,11 @@ struct Channel: Codable, Identifiable {
 
     mutating func removeRequest(_ turnID: UUID) {
         guard let index = turns.firstIndex(where: { $0.id == turnID }) else { return }
+        if let localProposalDraft, localProposalDraft.turn == turnID {
+            if target == nil, draft == localProposalDraft.text { draft = "" }
+            if parkedDrafts?[id] == localProposalDraft.text { parkedDrafts?[id] = nil }
+            self.localProposalDraft = nil
+        }
         let workerIDs = Set(turns[index].workers.map(\.id))
         if let target, workerIDs.contains(target) {
             draft = ""
@@ -737,14 +757,15 @@ struct Channel: Codable, Identifiable {
         return worker
     }
 
-    /// The six-turn window is selected before exclusions. Hiding one request
+    /// The six-request window is selected before context opt-outs. Hiding one request
     /// must never pull in an older message that was outside the preview.
     func contextWindow(before worker: UUID? = nil) -> ArraySlice<Turn> {
         let end =
             worker.flatMap { id in
                 turns.lastIndex(where: { $0.workers.contains { $0.id == id } })
             } ?? turns.endIndex
-        return turns[..<end].suffix(6)
+        return ArraySlice(
+            turns[..<end].reversed().lazy.filter { !$0.isComposerProposal }.prefix(6).reversed())
     }
 
     func recentExchanges(before worker: UUID? = nil, excludingSources links: [ResultLink] = []) -> [Worker] {
@@ -814,126 +835,6 @@ struct Channel: Codable, Identifiable {
             ])
         }
         return input
-    }
-}
-
-struct ChannelChange: Identifiable, Equatable {
-    let route: WorkerRoute
-    let generation: UUID
-    let phase: Worker.Phase
-    let prompt: String
-    let role: String
-    let summary: String
-    let updated: Date?
-    var needsAttention: Bool { phase == .blocked || phase == .paused }
-    var id: UUID { route.worker }
-
-    func matches(_ channel: Channel) -> Bool {
-        guard let current = route.resolve(in: channel) else { return false }
-        return generation == current.generation && phase == current.phase
-    }
-
-    struct Group: Identifiable {
-        let id: UUID
-        let prompt: String
-        var results: [ChannelChange]
-    }
-
-    static func grouped(_ changes: [Self]) -> [Group] {
-        var groups = [Group]()
-        var indices = [UUID: Int]()
-        for change in changes {
-            let turn = change.route.turn
-            if let index = indices[turn] {
-                groups[index].results.append(change)
-            } else {
-                indices[turn] = groups.count
-                groups.append(Group(id: turn, prompt: change.prompt, results: [change]))
-            }
-        }
-        return groups
-    }
-}
-
-/// A compact summary belongs to exactly the updates and deadlines on screen.
-/// A relative time ticking forward alone should not expand it again.
-struct ReturnOverview: Equatable {
-    let changes: [ChannelChange]
-    private let due: [BriefItem]
-    private let overdue: Int
-
-    init(changes: [ChannelChange], window: FollowUpWindow) {
-        self.changes = changes
-        due = Array(window.due)
-        overdue = window.overdue.count
-    }
-
-    var counts: String {
-        var parts = [String]()
-        if !changes.isEmpty {
-            parts.append(changes.count == 1 ? "1 update" : "\(changes.count) updates")
-        }
-        if !due.isEmpty {
-            parts.append(due.count == 1 ? "1 follow-up" : "\(due.count) follow-ups")
-        }
-        return parts.joined(separator: " · ")
-    }
-
-    var priority: String? {
-        if changes.first?.phase == .blocked { return "Needs you" }
-        if overdue > 0 { return "Overdue" }
-        if changes.first?.phase == .paused { return "Interrupted" }
-        if !due.isEmpty { return "Coming up" }
-        return nil
-    }
-}
-
-/// Freeze the list while someone reads it. Later arrivals keep their own
-/// unread state, even when all of the displayed updates are acknowledged.
-struct ReturnReview: Identifiable {
-    let id = UUID()
-    let channel: UUID
-    let owner: UUID?
-    let name: String
-    let changes: [ChannelChange]
-    let blocked: [ChannelChange.Group]
-    let paused: [ChannelChange.Group]
-    let results: [ChannelChange.Group]
-    let window: FollowUpWindow
-
-    init(channel: Channel, owner: UUID?, now: Date) {
-        self.channel = channel.id
-        self.owner = owner
-        name = channel.name
-        changes = channel.changes
-        window = FollowUpWindow(channel, at: now)
-        let groups = ChannelChange.grouped(changes)
-        blocked = groups.filter { $0.results.first?.phase == .blocked }
-        paused = groups.filter { $0.results.first?.phase == .paused }
-        results = groups.filter { $0.results.first?.needsAttention == false }
-    }
-
-    enum Selection {
-        case result(ChannelChange)
-        case reminder(BriefItem)
-        case read
-    }
-
-    func accepts(_ choice: Selection, in workspace: Workspace) -> Bool {
-        guard workspace.owner == owner, workspace.selected == channel,
-            let current = workspace.channels.first(where: { $0.id == channel })
-        else { return false }
-        switch choice {
-        case .result(let change):
-            return change.matches(current)
-                && changes.contains {
-                    $0.route == change.route && $0.generation == change.generation && $0.phase == change.phase
-                }
-        case .reminder(let entry):
-            return window.due.contains(entry) && current.brief.contains(entry)
-        case .read:
-            return true
-        }
     }
 }
 
@@ -1075,7 +976,7 @@ extension Channel {
     }
 }
 
-struct WorkerRoute: Hashable {
+struct WorkerRoute: Hashable, Sendable {
     let channel: UUID
     let turn: UUID
     let worker: UUID
@@ -1218,6 +1119,12 @@ struct History: Codable, Sendable {
             defer { lock.unlock() }
             return partial
         }
+
+        var cachedTurns: [Turn] {
+            lock.lock()
+            defer { lock.unlock() }
+            return cached ?? []
+        }
     }
 
     private var loaded: [Turn]
@@ -1269,6 +1176,8 @@ struct Turn: Codable, Identifiable, Equatable {
     var prompt: String
     var suggestedDate: Date?
     var omitFromContext: Bool?
+    var proposalKind: ComposerInstruction.Kind?
+    var proposalFollowUps: PreparedFollowUps?
     var workers: [Worker]
 
     var needsDecision: Worker? {
@@ -1374,6 +1283,8 @@ struct Worker: Codable, Identifiable, Equatable {
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
     var readings: [ToolReading]?
+    /// Which connected account reads ran, never what they returned.
+    var connectorReads: [ConnectorReceipt]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?
     var webAnswer: WebAnswer?
@@ -1538,6 +1449,11 @@ struct Worker: Codable, Identifiable, Equatable {
         let cited = WebAnswer(parts: parts)
         webAnswer = cited
         answer = cited.plain
+    }
+
+    mutating func recordRead(_ receipt: ConnectorReceipt) {
+        connectorReads = Array(((connectorReads ?? []) + [receipt]).suffix(12))
+        note = "Read " + receipt.connector + ". Waiting for ChatGPT."
     }
 
     mutating func completeToolResponse() {
@@ -1830,147 +1746,6 @@ struct SourceDestination: Equatable {
 
     var canRestoreQuestion: Bool {
         file == nil && answers.isEmpty && (question != nil || routine != nil)
-    }
-}
-
-/// A channel-local, unsent public read. Only a reviewed SourceSelection enters a request.
-struct RepositoryCheck: Codable, Identifiable, Equatable {
-    var permission: UUID?
-    var alertID: UUID?
-    var questionID: UUID?
-    var remainingDates: Bool?
-    enum Stage: String, Codable { case reading, linking, ready, paused, failed }
-    let id: UUID
-    let repo: String
-    let window: DateInterval
-    let range: String
-    var stage: Stage = .reading
-    var rows: [Evidence]?
-    var incomplete = false
-    var message: String?
-    var active: Bool { stage == .reading || stage == .linking }
-    var partial: Bool {
-        incomplete || (stage == .ready && message != nil)
-            || rows?.contains(where: { checkedPulls(for: $0)?.limited == true }) == true
-    }
-    // Only a manual investigation can resume its original five lookups.
-    // A successful, capped page is still a result. Never refetch it here.
-    var unfinishedPulls: [Evidence] {
-        guard permission == nil, !incomplete, let rows,
-            stage == .paused
-                || (stage == .ready
-                    && (message != nil
-                        || rows.prefix(5).contains {
-                            checkedPulls(for: $0)?.unavailable == true
-                        }))
-        else { return [] }
-        return rows.prefix(5).filter {
-            guard let lookup = checkedPulls(for: $0) else { return true }
-            return lookup.unavailable == true
-        }
-    }
-
-    // Keep the original source response intact for coverage, alerts and retries.
-    // A local review changes only the proposed attachment.
-    struct Review: Codable, Equatable {
-        let selected: Set<String>
-        let lookups: [String: PullReview]
-        let removed: Set<String>
-    }
-    var review: Review?
-
-    private func checkedPulls(for row: Evidence) -> PullReview? {
-        let lookup = review?.lookups[row.id]
-        if let lookup, lookup.unavailable != true { return lookup }
-        return row.pulls ?? lookup
-    }
-
-    var reviewRows: [Evidence]? {
-        guard let review else { return rows }
-        return rows?.map { original in
-            var row = original
-            if review.removed.contains(row.id) {
-                row.pulls = nil
-            } else if let lookup = review.lookups[original.id] {
-                row.pulls = lookup
-            }
-            return row
-        }
-    }
-
-    func reviewSelection(focused: Set<String>? = nil) -> Set<String> {
-        let available = Set(rows?.map(\.id) ?? [])
-        let selected = review?.selected.intersection(available) ?? available
-        return focused.map { selected.intersection($0) } ?? selected
-    }
-
-    func savingReview(_ proposed: [Evidence], selected: Set<String>) throws -> Self {
-        guard stage == .ready || stage == .paused, let rows, !rows.isEmpty,
-            rows.count <= 40, rows.count == proposed.count,
-            Set(rows.map(\.id)).count == rows.count, selected.isSubset(of: Set(rows.map(\.id)))
-        else { throw Problem.invalid }
-        var lookups = [String: PullReview]()
-        var removed = Set<String>()
-        for (original, edited) in zip(rows, proposed) {
-            var expected = original
-            expected.pulls = edited.pulls
-            guard edited == expected else { throw Problem.invalid }
-            guard edited.pulls != original.pulls else { continue }
-            if let pulls = edited.pulls {
-                guard pulls.items.count <= 10, Set(pulls.items.map(\.id)).count == pulls.items.count,
-                    pulls.items.allSatisfy({ item in
-                        item.id > 0 && ["open", "closed", "merged"].contains(item.status)
-                            && item.url.absoluteString == "https://github.com/\(repo)/pull/\(item.id)"
-                    })
-                else { throw Problem.invalid }
-                lookups[original.id] = pulls
-            } else {
-                removed.insert(original.id)
-            }
-        }
-        var updated = self
-        updated.review = Review(selected: selected, lookups: lookups, removed: removed)
-        if stage == .ready, permission == nil, !incomplete, updated.unfinishedPulls.isEmpty {
-            updated.message = nil
-        }
-        return updated
-    }
-
-    var missingSecondPage: Bool?
-    var canResumeCommits: Bool {
-        guard permission == nil, missingSecondPage == true, incomplete,
-            stage == .paused || stage == .ready, let rows, (1...20).contains(rows.count)
-        else { return false }
-        return rows.allSatisfy { $0.pulls == nil }
-    }
-
-    var canRepeatWindow: Bool { (stage == .failed || stage == .paused) && rows == nil }
-    var attentionKind: AttentionItem.Kind? {
-        switch stage {
-        case .reading, .linking: nil
-        case .failed: .blocked
-        case .paused: .paused
-        case .ready: partial ? .partial : nil
-        }
-    }
-    var summary: String {
-        switch stage {
-        case .reading: return "Checking " + repo
-        case .linking: return "Checking pull requests · " + repo
-        case .failed: return "Couldn’t check " + repo
-        case .paused: return "Check interrupted · " + repo
-        case .ready:
-            if partial {
-                return "Review partial results · " + repo
-            }
-            if permission != nil, let rows {
-                let count = rows.filter { $0.reviewedBefore != true }.count
-                if count > 0 {
-                    return "Review " + String(count) + (count == 1 ? " new commit" : " new commits")
-                }
-            }
-            return "Review " + String(rows?.count ?? 0) + " commits · " + repo
-        }
     }
 }
 
@@ -2618,436 +2393,11 @@ extension Worker {
     }
 }
 
-/// A local projection for the sidebar. Only identifiers survive navigation.
-struct AttentionItem: Identifiable {
-    enum Target: Hashable {
-        case task(WorkerRoute, generation: UUID)
-        case active(WorkerRoute, generation: UUID)
-        case reading(channel: UUID, check: UUID, owner: UUID?)
-        case rendering(channel: UUID, job: UUID, owner: UUID?)
-        case catchUp(ResultLink)
-        case found(ResultLink, owner: UUID?)
-        case browser(channel: UUID, job: UUID)
-        case reconnect(channel: UUID, job: UUID, stopping: Bool)
-        case page(channel: UUID, job: UUID, confirmed: Date)
-        case docs(channel: UUID, watch: UUID, attempted: Date)
-        case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage, permission: UUID?)
-        case followUp(channel: UUID, item: UUID, due: Date)
-
-        var channelID: UUID {
-            switch self {
-            case .task(let route, _), .active(let route, _): return route.channel
-            case .catchUp(let link), .found(let link, _): return link.channel
-            case .reading(let channel, _, _), .rendering(let channel, _, _): return channel
-            case .browser(let channel, _), .reconnect(let channel, _, _): return channel
-            case .page(let channel, _, _), .followUp(let channel, _, _): return channel
-            case .repository(let channel, _, _, _), .docs(let channel, _, _): return channel
-            }
-        }
-
-        func available(in workspace: Workspace, now: Date) -> Bool {
-            guard let channel = workspace.channels.first(where: { $0.id == channelID }) else { return false }
-            switch self {
-            case .reading(_, let id, let owner):
-                // A read may finish during dismissal. Keep the destination
-                // bound to this attempt, even when a new read uses the same URL.
-                return owner == workspace.owner && channel.archived != true
-                    && channel.repositoryCheck?.id == id && channel.permitsReadDisplay(owner: owner)
-            case .rendering(_, let id, let owner):
-                guard owner == workspace.owner, channel.archived != true else { return false }
-                if let job = channel.snapshotJob {
-                    return job.id == id && job.owner == owner && job.channel == channel.id
-                }
-                return channel.browserIssue(owner: owner)?.job.id == id
-            case .reconnect:
-                return channel.browserRecovery(owner: workspace.owner, now: now)?.id == self
-            case .browser(_, let id):
-                return channel.browserIssue(owner: workspace.owner)?.job.id == id
-                    || channel.pausedBrowser(owner: workspace.owner)?.id == id
-            case .page:
-                return channel.pageAttention(owner: workspace.owner)?.id == self
-            case .docs:
-                return channel.docsAttention(owner: workspace.owner)?.id == self
-            case .repository:
-                return channel.repositoryAttention(owner: workspace.owner)?.id == self
-            case .found(let link, let owner):
-                guard workspace.owner == owner, channel.allowsSidebarSearch,
-                    channel.sharingGrant == link.grant
-                else { return false }
-                let route = WorkerRoute(channel: link.channel, turn: link.turn, worker: link.worker)
-                guard let worker = route.resolve(in: channel) else { return false }
-                return worker.generation == link.generation && worker.phase == .finished
-                    && !worker.answer.isEmpty
-            case .catchUp(let link):
-                if link.grant == nil {
-                    return workspace.selected == channel.id && channel.muteResults != true
-                        && channel.archived != true && channel.updates?.contains(link.worker) == true
-                        && workspace.reviewed(link, in: channel.id) != nil
-                }
-                return workspace.catchUp.contains { $0.link == link }
-            case .active(let route, let generation):
-                // A result can finish between the tap and the sheet dismissing.
-                // Open that result, but never route to a replacement attempt.
-                return route.resolve(in: channel)?.generation == generation
-            case .task(let route, let generation):
-                guard let worker = route.resolve(in: channel), worker.generation == generation else {
-                    return false
-                }
-                return worker.phase == .blocked || worker.phase == .paused
-            case .followUp(_, let id, let due):
-                return due <= FollowUpWindow.horizon(from: now)
-                    && channel.brief.contains {
-                        $0.id == id && !$0.done && $0.due == due
-                    }
-            }
-        }
-    }
-
-    // The same ordering drives both the channel preview and the filtered list.
-    enum Kind: Int {
-        case blocked, overdue, paused, partial, upcoming, ready
-
-        var label: String {
-            switch self {
-            case .blocked: "Blocked"
-            case .paused: "Interrupted"
-            case .partial: "Partial results"
-            case .ready: "Ready for review"
-            case .overdue: "Overdue"
-            case .upcoming: "Coming up"
-            }
-        }
-    }
-    let id: Target
-    let channel: String
-    let archived: Bool
-    let title: String
-    let detail: String
-    let kind: Kind
-    let date: Date
-    var followUp: BriefItem? = nil
-
-    // The channel preview and its shortcut must describe the same destination.
-    var channelPreview: String {
-        switch id {
-        case .task:
-            return detail.isEmpty ? title : detail
-        case .followUp:
-            return date.formatted(.relative(presentation: .named)) + " · " + title
-        default:
-            return title
-        }
-    }
-
-    var shortcutLabel: String {
-        let action: String
-        switch id {
-        case .task: action = "Open thread"
-        case .followUp: action = "Open follow-up"
-        case .docs: action = "Review changed excerpt"
-        case .repository: action = "Review public check"
-        case .page: action = "Review saved page"
-        case .browser, .reconnect: action = "Open browser status"
-        default: action = "Open update"
-        }
-        return [action + " in " + channel, kind.label, title].joined(separator: ", ")
-    }
-
-    var displayText: (primary: String, secondary: String) {
-        // Worker detail explains the decision. For sources it may just be a URL.
-        if case .task = id, kind == .blocked, !detail.isEmpty { return (detail, title) }
-        return (title, detail)
-    }
-}
-
-struct AttentionList {
-    var pending: [AttentionItem] = []
-    var ready: [AttentionItem] = []
-
-    init(_ items: [AttentionItem], matching query: String = "") {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        for item in items {
-            guard
-                term.isEmpty || item.channel.localizedCaseInsensitiveContains(term)
-                    || item.title.localizedCaseInsensitiveContains(term)
-                    || item.detail.localizedCaseInsensitiveContains(term)
-                    || item.kind.label.localizedCaseInsensitiveContains(term)
-                    || (item.archived && "Archived".localizedCaseInsensitiveContains(term))
-            else { continue }
-            if item.kind == .ready {
-                ready.append(item)
-            } else {
-                pending.append(item)
-            }
-        }
-    }
-
-    var isEmpty: Bool { pending.isEmpty && ready.isEmpty }
-    var heading: String {
-        if isEmpty { return "Needs you" }
-        if pending.isEmpty { return "Ready for review · " + String(ready.count) }
-        return "Needs you · " + String(pending.count)
-    }
-
-    var subtitle: String? {
-        guard !pending.isEmpty, !ready.isEmpty else { return nil }
-        return "Ready for review · " + String(ready.count)
-    }
-}
-
-/// Reads have no chat turn. Never display draft text, page paths or the
-/// name of the paired computer in the cross-channel activity list.
-struct ActiveRead: Identifiable {
-    let id: AttentionItem.Target
-    let channel: String
-    let source: String
-    let status: String
-}
-
-extension Channel {
-    fileprivate func permitsReadDisplay(owner: UUID?) -> Bool {
-        guard let check = repositoryCheck else { return false }
-        guard let permission = check.permission else { return true }
-        return onReturn?.id == permission && onReturn?.owner == owner
-            && onReturn?.repo == check.repo && repo == check.repo && muteResults != true
-    }
-
-    fileprivate func appendReads(to reads: inout [ActiveRead], owner: UUID?, now: Date) {
-        guard archived != true else { return }
-        if let check = repositoryCheck, check.active, permitsReadDisplay(owner: owner) {
-            reads.append(
-                ActiveRead(
-                    id: .reading(channel: id, check: check.id, owner: owner), channel: name,
-                    source: check.repo,
-                    status: check.stage == .linking ? "Checking pull requests" : "Checking commits"))
-        }
-        guard let job = snapshotJob, job.channel == id, job.owner == owner,
-            snapshotStopPending == nil, let progress = snapshotProgress,
-            progress.step == .running || progress.step == .handedBack,
-            progress.confirmed <= now, now.timeIntervalSince(progress.confirmed) < 90,
-            let host = URL(string: job.address)?.host
-        else { return }
-        reads.append(
-            ActiveRead(
-                id: .rendering(channel: id, job: job.id, owner: owner), channel: name,
-                source: host,
-                status: "Browser running · Confirmed "
-                    + progress.confirmed.formatted(date: .omitted, time: .standard)))
-    }
-}
-
-struct ActiveAssignment: Identifiable {
-    struct TaskRow: Identifiable {
-        let id: AttentionItem.Target
-        let name: String?
-        let status: String
-    }
-    let id: UUID
-    let channel: String
-    let archived: Bool
-    let number: Int
-    let prompt: String
-    let date: Date
-    let tasks: [TaskRow]
-
-    var label: String {
-        let time = date.formatted(
-            date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated,
-            time: .shortened)
-        return channel + (archived ? " · Archived" : "") + " · #" + String(number) + " · " + time
-    }
-}
-
-extension Channel {
-    // Compare only the captured title and text. A stale or partial read
-    // cannot establish that the scheduled check matched the saved copy.
-    var quietPageMatch: Bool {
-        guard let job = snapshotJob, job.quietIfMatching == true, let due = job.scheduledDate,
-            job.channel == id, let saved = comparisonPage, let old = saved.source,
-            let incoming = snapshotProgress?.preview, let new = incoming.source,
-            job.address == new.address, old.address == new.address, new.link != nil,
-            new.fetched >= due, new.fetched > old.fetched, old.canCompareQuietly, new.canCompareQuietly
-        else { return false }
-        return old.title == new.title && saved.text == incoming.text
-    }
-
-    var snapshotQuestion: SavedDraft? {
-        guard snapshotJob != nil, let snapshotQuestionID else { return nil }
-        return savedDrafts?.first { $0.id == snapshotQuestionID }
-    }
-
-    // Only completed remote jobs need a prompt. Local imports already went
-    // through the picker and stay available from the original channel.
-    func pageAttention(owner: UUID?) -> AttentionItem? {
-        guard muteResults != true, archived != true, let job = snapshotJob,
-            job.owner == owner, job.channel == id, let progress = snapshotProgress,
-            let file = progress.preview, let source = file.source,
-            source.address == job.address, source.link != nil, !quietPageMatch
-        else { return nil }
-        let comparison = PageComparison(saved: comparisonPage, incoming: file)
-        return AttentionItem(
-            id: .page(channel: id, job: job.id, confirmed: progress.confirmed),
-            channel: name, archived: false,
-            title: comparison?.summary
-                ?? (job.scheduledDate == nil ? "Review page" : "Review scheduled read"),
-            detail: snapshotQuestion?.text ?? job.address, kind: .ready, date: progress.confirmed)
-    }
-
-    func docsAttention(owner: UUID?) -> AttentionItem? {
-        guard muteResults != true, archived != true, let watch = docsWatch,
-            watch.owner == owner, watch.channel == id, let pending = watch.pending,
-            let link = watch.baseline.documentation?.link, pending.documentation?.link == link
-        else { return nil }
-        return AttentionItem(
-            id: .docs(channel: id, watch: watch.id, attempted: watch.attempted),
-            channel: name, archived: false, title: "OpenAI Docs excerpt changed",
-            detail: watch.baseline.name, kind: .ready, date: watch.attempted)
-    }
-
-    func repositoryAttention(owner: UUID?) -> AttentionItem? {
-        guard let check = repositoryCheck, selection == nil else { return nil }
-        let kind: AttentionItem.Kind
-        if let issue = check.attentionKind {
-            kind = issue
-        } else {
-            guard check.stage == .ready, muteResults != true, archived != true else { return nil }
-            if check.remainingDates == true {
-                guard check.rows != nil else { return nil }
-            } else if check.permission == nil {
-                guard let question = check.questionID,
-                    savedDrafts?.contains(where: { $0.id == question }) == true,
-                    check.rows != nil
-                else { return nil }
-            } else {
-                guard let rule = onReturn, rule.owner == owner, rule.id == check.permission,
-                    rule.repo == repo, rule.repo == check.repo,
-                    check.rows?.contains(where: { $0.reviewedBefore != true }) == true
-                else { return nil }
-            }
-            kind = .ready
-        }
-        return AttentionItem(
-            id: .repository(
-                channel: id, check: check.id, stage: check.stage,
-                permission: kind == .ready ? check.permission : nil),
-            channel: name, archived: archived == true, title: check.summary,
-            detail: kind == .ready ? check.repo + " · " + check.range : check.message ?? check.range,
-            kind: kind, date: check.window.end)
-    }
-}
-
-extension Workspace {
-    func attention(at now: Date) -> [AttentionItem] { sidebar(at: now).attention }
-
-    // A schedule confirms a time, never that execution has started.
-    // When the receipt goes stale, Needs you takes over the same job.
-    func scheduledReads(at now: Date) -> [ActiveRead] {
-        var upcoming: [(Date, ActiveRead)] = []
-        for channel in channels {
-            guard channel.archived != true, let job = channel.snapshotJob,
-                job.owner == owner, job.channel == channel.id,
-                let due = job.scheduledDate, let progress = channel.snapshotProgress,
-                progress.step == .scheduled, progress.preview == nil,
-                channel.browserRecovery(owner: owner, now: now) == nil,
-                let host = URL(string: job.address)?.host
-            else { continue }
-            let time = due.formatted(.dateTime.month().day().hour().minute().timeZone())
-            let status = due > now ? time : "Due " + time + " · Awaiting confirmation"
-            let read = ActiveRead(
-                id: .rendering(channel: channel.id, job: job.id, owner: owner),
-                channel: channel.name, source: host, status: status)
-            upcoming.append((due, read))
-        }
-        return upcoming.sorted { $0.0 < $1.0 }.map { $0.1 }
-    }
-
-    func sidebar(at now: Date) -> (
-        attention: [AttentionItem], active: [ActiveAssignment], reads: [ActiveRead]
-    ) {
-        var reads = [ActiveRead]()
-        var result: [AttentionItem] = []
-        var active: [ActiveAssignment] = []
-        for channel in channels {
-            channel.appendReads(to: &reads, owner: owner, now: now)
-            if let recovery = channel.browserRecovery(owner: owner, now: now) {
-                result.append(recovery)
-            }
-            if let job = channel.pausedBrowser(owner: owner), let progress = channel.snapshotProgress,
-                let screen = progress.screen
-            {
-                result.append(
-                    AttentionItem(
-                        id: .browser(channel: channel.id, job: job.id),
-                        channel: channel.name, archived: channel.archived == true,
-                        title: screen.allows(.finish, now: now)
-                            ? "Choose a browser screen" : "Check browser status",
-                        detail: job.address, kind: .blocked, date: progress.confirmed))
-            }
-            if let failure = channel.browserIssue(owner: owner) {
-                result.append(
-                    AttentionItem(
-                        id: .browser(channel: channel.id, job: failure.job.id),
-                        channel: channel.name, archived: channel.archived == true,
-                        title: failure.reason.message, detail: failure.job.address,
-                        kind: .blocked, date: failure.confirmed ?? failure.job.scheduledDate ?? .distantPast))
-            }
-            if let docs = channel.docsAttention(owner: owner) { result.append(docs) }
-            if let page = channel.pageAttention(owner: owner) { result.append(page) }
-            if let review = channel.repositoryAttention(owner: owner) { result.append(review) }
-            for (index, turn) in channel.liveTurns.enumerated() {
-                var tasks: [ActiveAssignment.TaskRow] = []
-                for worker in turn.workers {
-                    guard worker.phase == .running || worker.phase == .blocked || worker.phase == .paused
-                    else { continue }
-                    let route = WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)
-                    if worker.phase == .running {
-                        tasks.append(
-                            .init(
-                                id: .active(route, generation: worker.generation),
-                                name: turn.workers.count > 1 ? worker.title : nil, status: worker.note))
-                        continue
-                    }
-                    let title = turn.workers.count == 1 ? turn.prompt : worker.title + " · " + turn.prompt
-                    result.append(
-                        AttentionItem(
-                            id: .task(route, generation: worker.generation), channel: channel.name,
-                            archived: channel.archived == true, title: String(title.prefix(160)),
-                            detail: worker.note, kind: worker.phase == .blocked ? .blocked : .paused,
-                            date: worker.updated ?? turn.date))
-                }
-                if !tasks.isEmpty {
-                    active.append(
-                        ActiveAssignment(
-                            id: turn.id, channel: channel.name,
-                            archived: channel.archived == true, number: index + 1,
-                            prompt: String(turn.prompt.prefix(160)),
-                            date: turn.date, tasks: tasks))
-                }
-            }
-            for item in channel.brief where !item.done {
-                guard let due = item.due, due <= FollowUpWindow.horizon(from: now) else { continue }
-                result.append(
-                    AttentionItem(
-                        id: .followUp(channel: channel.id, item: item.id, due: due), channel: channel.name,
-                        archived: channel.archived == true, title: item.text,
-                        detail: due.formatted(date: .abbreviated, time: .shortened),
-                        kind: due < now ? .overdue : .upcoming, date: due, followUp: item))
-            }
-        }
-        result.sort {
-            if $0.kind != $1.kind { return $0.kind.rawValue < $1.kind.rawValue }
-            if $0.kind == .ready { return $0.date > $1.date }
-            return $0.date < $1.date
-        }
-        active.sort { $0.date > $1.date }
-        return (result, active, reads)
-    }
-}
-
 /// Local result alerts add an opaque attempt ID. Calendar reminders and
 /// previously delivered alerts continue to open the whole request.
-struct ReminderTap: Equatable {
+struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
+    private(set) var proactiveKind: ProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
@@ -3063,6 +2413,11 @@ struct ReminderTap: Equatable {
             id = reminder
             scheduled = true
             self.attempt = nil
+        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+            id = proactive.id
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)
@@ -3644,537 +2999,6 @@ struct SnapshotJob: Codable, Equatable, Identifiable {
             return .ready(file)
         default: throw Problem("Couldn’t confirm the job. Check the same job again.")
         }
-    }
-}
-
-/// A local proposal from a reminder or a specific answer in history.
-struct Revisit: Identifiable, Equatable {
-    struct Choice: Equatable {
-        let route: WorkerRoute
-        let version: SavedAnswer.Key
-    }
-    var choice: Choice? = nil
-    let owner: UUID?
-    let channel: UUID
-    let name: String
-    let turn: Turn
-    var id: UUID { turn.id }
-
-    // Instruction text can repeat. Resolve the saved generation and its
-    // recorded position, never search for a matching sentence.
-    var selectedVersion: (worker: Worker, answer: SavedAnswer, number: Int)? {
-        guard let choice, choice.route.channel == channel, choice.route.turn == turn.id,
-            let worker = turn.workers.first(where: { $0.id == choice.route.worker })
-        else { return nil }
-        let versions = worker.savedAnswers
-        guard let index = versions.firstIndex(where: { $0.id == choice.version }),
-            versions[index].phase == .finished, versions[index].instruction != nil
-        else { return nil }
-        return (worker, versions[index], versions.count - index)
-    }
-
-    var sampleLink: ResultLink? {
-        guard let selectedVersion, case .generation(let generation) = selectedVersion.answer.id else {
-            return nil
-        }
-        return ResultLink(
-            channel: channel, turn: turn.id, worker: selectedVersion.worker.id,
-            generation: generation, grant: nil, formatSample: true)
-    }
-
-    var options: [Worker] {
-        if choice != nil { return selectedVersion.map { [$0.worker] } ?? [] }
-        return turn.workers.filter { $0.phase == .finished && !$0.instructions.isEmpty }
-    }
-
-    func text(for worker: Worker) -> String {
-        if choice != nil {
-            guard let selectedVersion, selectedVersion.worker == worker else { return "" }
-            return worker.reusableInstructions(through: selectedVersion.answer.instructionIndex)
-                .joined(separator: "\n\n")
-        }
-        return worker.reusableInstructions.joined(separator: "\n\n")
-    }
-}
-
-/// An explicit local reminder proposal. Its sample never enters the notification.
-struct RecurringRevisit: Identifiable, Equatable {
-    var frequency: ReminderSchedule.Frequency { weekday == nil ? .daily : .weekly }
-    let sample: Revisit
-    let draft: String
-    let weekday: Int?
-    let hour: Int
-    let minute: Int
-    let timeZone: TimeZone?
-    var id: UUID { sample.id }
-
-    static func mightMatch(_ draft: String) -> Bool {
-        guard !draft.isEmpty, draft.utf8.count <= 120 else { return false }
-        let phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return phrase.hasPrefix("do this ") || phrase.hasPrefix("remind me to do this ")
-            || phrase.hasPrefix("run this ")
-    }
-
-    init?(sample: Revisit, draft: String) {
-        guard draft.utf8.count <= 120, sample.turn.workers.count == 1,
-            let worker = sample.options.first, worker.specialist == nil, !worker.answer.isEmpty
-        else { return nil }
-        var phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        phrase = RoutineSummary.stripChangeQualifier(from: phrase)
-        guard
-            let prefix = ["do this ", "remind me to do this ", "run this "]
-                .first(where: { phrase.hasPrefix($0) }),
-            let parsed = RecurringTime(String(phrase.dropFirst(prefix.count)))
-        else { return nil }
-        self.sample = sample
-        self.draft = draft
-        weekday = parsed.weekday
-        hour = parsed.hour
-        minute = parsed.minute
-        timeZone = parsed.timeZone
-    }
-
-    func suggestion(after now: Date, zone: TimeZone) -> Date? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone ?? zone
-        // The picker derives the repeating reminder’s wall time from this date. A nonexistent
-        // spring-forward time must never shift all future reminders to 3 AM.
-        return calendar.nextDate(
-            after: now, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
-            matchingPolicy: .strict)
-    }
-}
-
-private struct RecurringTime {
-    let weekday: Int?
-    let hour: Int
-    let minute: Int
-    let timeZone: TimeZone?
-
-    init?(_ phrase: String) {
-        let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-        let suffix: Substring
-        if phrase == "daily" || phrase.hasPrefix("daily at ") {
-            weekday = nil
-            suffix = phrase.dropFirst("daily".count)
-        } else {
-            guard phrase.hasPrefix("every ") else { return nil }
-            let rest = phrase.dropFirst("every ".count)
-            guard let day = rest.split(separator: " ").first, rest.hasPrefix(day) else { return nil }
-            if day == "day" {
-                weekday = nil
-            } else if let index = days.firstIndex(of: String(day)) {
-                weekday = index + 1
-            } else {
-                return nil
-            }
-            suffix = rest.dropFirst(day.count)
-        }
-        var clock = (9, 0)
-        var zone: TimeZone?
-        if !suffix.isEmpty {
-            guard suffix.hasPrefix(" at ") else { return nil }
-            let parts = suffix.dropFirst(4).components(separatedBy: " in ")
-            guard parts.count <= 2, let parsed = Self.parseClock(parts[0]) else { return nil }
-            clock = parsed
-            if parts.count == 2 {
-                // Short zone names like CST have different meanings around the world.
-                let name = parts[1]
-                if name == "utc" {
-                    zone = TimeZone(secondsFromGMT: 0)
-                } else {
-                    guard name.contains("/"),
-                        let identifier = TimeZone.knownTimeZoneIdentifiers.first(where: {
-                            $0.lowercased() == name
-                        }), let region = TimeZone(identifier: identifier)
-                    else { return nil }
-                    zone = region
-                }
-            }
-        }
-        (hour, minute) = clock
-        timeZone = zone
-    }
-
-    private static func parseClock(_ text: String) -> (Int, Int)? {
-        if text == "noon" { return (12, 0) }
-        if text == "midnight" { return (0, 0) }
-        let suffix = ["am", "pm"].first { text.hasSuffix($0) }
-        var digits = text.dropLast(suffix == nil ? 0 : 2)
-        if suffix != nil, digits.last == " " { digits.removeLast() }
-        let fields = digits.split(separator: ":", omittingEmptySubsequences: false)
-        guard fields.count <= 2, fields[0].count <= 2,
-            fields.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
-            let hour = Int(fields[0])
-        else { return nil }
-        var minute = 0
-        if fields.count == 2 {
-            guard fields[1].count == 2, let value = Int(fields[1]), value < 60 else { return nil }
-            minute = value
-        }
-        if let suffix {
-            guard (1...12).contains(hour) else { return nil }
-            return (hour % 12 + (suffix == "pm" ? 12 : 0), minute)
-        }
-        guard fields.count == 2, fields[0].count == 2, hour < 24 else { return nil }
-        return (hour, minute)
-    }
-
-}
-
-/// Keep the original wall clock even when iOS grants a late background opportunity.
-struct WeeklyCheck: Codable, Equatable {
-    let weekday: Int
-    let hour: Int
-    let minute: Int
-    let zone: String
-    let first: Date
-
-    init?(weekday: Int, hour: Int, minute: Int, zone: TimeZone, after now: Date) {
-        guard (1...7).contains(weekday), (0...23).contains(hour), (0...59).contains(minute),
-            let date = Self.occurrence(weekday, hour, minute, zone, after: now)
-        else { return nil }
-        self.weekday = weekday
-        self.hour = hour
-        self.minute = minute
-        self.zone = zone.identifier
-        first = date
-    }
-
-    private static func occurrence(
-        _ weekday: Int, _ hour: Int, _ minute: Int, _ zone: TimeZone, after now: Date
-    ) -> Date? {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        return calendar.nextDate(
-            after: now,
-            matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: weekday),
-            matchingPolicy: .nextTime, repeatedTimePolicy: .first)
-    }
-
-    func next(after attempt: Date?) -> Date {
-        guard let zone = TimeZone(identifier: zone), (1...7).contains(weekday),
-            (0...23).contains(hour), (0...59).contains(minute)
-        else { return .distantFuture }
-        guard let attempt, attempt >= first else { return first }
-        return Self.occurrence(weekday, hour, minute, zone, after: attempt) ?? .distantFuture
-    }
-}
-
-/// A first schedule grants only a public read on a visit to this channel.
-/// The exact reviewed boundary and optional sample are checked again on save.
-struct WeeklyStart: Identifiable, Equatable {
-    let id: UUID
-    let name: String
-    let draft: DraftToSave
-    let repo: String
-    let prior: Channel.ReviewContinuation
-    let weekly: WeeklyCheck
-    let sample: Revisit?
-
-    init?(_ channel: Channel, owner: UUID?, sample: RecurringRevisit?, now: Date, calendar: Calendar) {
-        guard channel.onReturn == nil, channel.repositoryCheck == nil, channel.archived != true,
-            channel.draft.utf8.count <= 120, let repo = channel.repo,
-            let draft = channel.draftToSave(owner: owner), draft.followUps == nil
-        else { return nil }
-        var text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let qualifier = ". only bother me if something changed"
-        let conditional = text.hasSuffix(qualifier)
-        if conditional { text.removeLast(qualifier.count) }
-        if text.hasPrefix("check every ") {
-            text.removeFirst("check ".count)
-            self.sample = nil
-        } else {
-            guard conditional, let sample, sample.draft == draft.text,
-                let worker = sample.sample.options.first, worker.repo == repo,
-                worker.limitedCoverage == false, !worker.coverage.isEmpty,
-                let window = worker.sourceWindow, window.duration > 0, window.end <= now,
-                let prefix = ["do this ", "run this "].first(where: { text.hasPrefix($0) })
-            else { return nil }
-            text.removeFirst(prefix.count)
-            self.sample = sample.sample
-        }
-        guard let time = RecurringTime(text), let day = time.weekday,
-            let weekly = WeeklyCheck(
-                weekday: day, hour: time.hour, minute: time.minute,
-                zone: time.timeZone ?? calendar.timeZone, after: now),
-            let prior = channel.nextReview(for: repo, now: now),
-            (try? prior.history(repo, now: now)) != nil
-        else { return nil }
-        id = channel.id
-        name = channel.name
-        self.draft = draft
-        self.repo = repo
-        self.prior = prior
-        self.weekly = weekly
-    }
-}
-
-struct ReturnCheck: Codable, Equatable {
-    var id = UUID()
-    let repo: String
-    let owner: UUID?
-    var attempted: Date?
-    var onAppReturn: Bool?
-    var background: Bool?
-    var lastInBackground: Bool?
-    var alert: CheckAlert?
-    var pausedUntil: Date?
-    var weekly: WeeklyCheck?
-    var sample: Sample?
-
-    /// Persist identifiers only. Corrections made after the approved version
-    /// must not silently become part of a future investigation.
-    struct Sample: Codable, Equatable {
-        let channel: UUID
-        let turn: UUID
-        let worker: UUID
-        let generation: UUID
-
-        init?(_ review: Revisit?) {
-            guard let review, let original = review.options.first else { return nil }
-            channel = review.channel
-            turn = review.id
-            worker = original.id
-            generation = original.generation
-        }
-    }
-
-    struct Instructions: Equatable {
-        let sample: Sample
-        let text: String
-    }
-
-    func instructions(in channel: Channel) -> Instructions? {
-        guard let sample, sample.channel == channel.id, repo == channel.repo,
-            channel.archived != true, channel.onReturn == self,
-            let turn = channel.turns.first(where: { $0.id == sample.turn }),
-            turn.workers.count == 1, let worker = turn.workers.first,
-            worker.id == sample.worker, worker.repo == repo
-        else { return nil }
-        let versions = worker.savedAnswers.filter { $0.id == .generation(sample.generation) }
-        guard versions.count == 1, let version = versions.first, version.phase == .finished,
-            version.instruction != nil
-        else { return nil }
-        let text = worker.reusableInstructions(through: version.instructionIndex).joined(separator: "\n\n")
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return Instructions(sample: sample, text: text)
-    }
-
-    var next: Date? {
-        [attempted?.addingTimeInterval(86400), pausedUntil, weekly?.next(after: attempted)]
-            .compactMap { $0 }.max()
-    }
-}
-
-/// A title filter is evaluated on the phone. Neither the filter nor the
-/// matching title belongs in a provider request or notification payload.
-struct CheckAlert: Codable, Equatable {
-    let id: UUID
-    let phrase: String
-    // Missing on existing rules. Permission for a matching title never
-    // implies permission to interrupt for an unsuccessful check.
-    let includeProblems: Bool?
-    let fileUnmatched: Bool?
-
-    init?(_ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false) {
-        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.count <= 80, !text.contains(where: { $0.isNewline }),
-            input.isEmpty || !text.isEmpty, !fileUnmatched || !text.isEmpty
-        else { return nil }
-        id = UUID()
-        phrase = text
-        self.includeProblems = includeProblems ? true : nil
-        self.fileUnmatched = fileUnmatched ? true : nil
-    }
-
-    struct Notice: Equatable {
-        let check: UUID
-        let rule: UUID
-        var identifier: String { "check." + check.uuidString }
-        enum Outcome: Equatable { case changes, failed, partial }
-        var outcome: Outcome = .changes
-        var message: String {
-            switch outcome {
-            case .changes: "New changes are ready to review in Blot."
-            case .failed: "Blot couldn’t complete a check. Open to review."
-            case .partial: "Blot could only check part of a source. Open to review."
-            }
-        }
-    }
-
-    func matches(_ row: Evidence) -> Bool {
-        row.reviewedBefore != true && (phrase.isEmpty || row.title.localizedCaseInsensitiveContains(phrase))
-    }
-}
-
-extension Channel {
-    func alertSelection(for tap: ReminderTap, owner: UUID?) -> Set<String>? {
-        guard tap.publicCheck, selection == nil, let notice = publicNotice(owner: owner),
-            notice.check == tap.id, notice.rule == tap.attempt, notice.outcome == .changes,
-            let alert = onReturn?.alert, let rows = repositoryCheck?.rows
-        else { return nil }
-        return Set(rows.filter(alert.matches).map(\.id))
-    }
-
-    func publicNotice(owner: UUID?) -> CheckAlert.Notice? {
-        guard muteResults != true, archived != true, let permission = onReturn,
-            permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,
-            let alert = permission.alert, let check = repositoryCheck,
-            check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo
-        else { return nil }
-        let outcome: CheckAlert.Notice.Outcome
-        switch check.stage {
-        case .failed where alert.includeProblems == true: outcome = .failed
-        case .ready where check.partial:
-            guard alert.includeProblems == true else { return nil }
-            outcome = .partial
-        case .ready where check.rows?.contains(where: alert.matches) == true: outcome = .changes
-        default: return nil
-        }
-        return CheckAlert.Notice(check: check.id, rule: alert.id, outcome: outcome)
-    }
-}
-
-extension Workspace {
-    func publicDestination(for tap: ReminderTap) -> UUID? {
-        guard tap.publicCheck, let rule = tap.attempt else { return nil }
-        return channels.first { channel in
-            guard let notice = channel.publicNotice(owner: owner) else { return false }
-            return notice.check == tap.id && notice.rule == rule
-        }?.id
-    }
-}
-
-struct CheckTiming: Equatable {
-    enum Action: Equatable {
-        case once(Channel.ReviewContinuation)
-        case frequency(WeeklyCheck?)
-        case pause(Date)
-        case resume, stop
-    }
-    let channel: UUID
-    let permission: ReturnCheck
-    let action: Action
-    let draft: String?
-}
-
-extension Channel {
-    // Only complete, unambiguous phrases in a plain channel draft get a local review.
-    func timingProposal(now: Date = .now, calendar: Calendar = .current) -> CheckTiming? {
-        guard let permission = onReturn, permission.repo == repo, archived != true,
-            target == nil, reference == nil, passage == nil, !includeSource, parallelReview != true,
-            preparedFollowUps == nil, draft.utf8.count <= 80
-        else { return nil }
-        let phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let action: CheckTiming.Action
-        switch phrase {
-        case "check daily", "check every day":
-            guard permission.weekly != nil, repositoryCheck?.active != true else { return nil }
-            action = .frequency(nil)
-        case let text where text.hasPrefix("check every "):
-            guard repositoryCheck?.active != true,
-                let parsed = RecurringTime(String(text.dropFirst("check ".count))),
-                let weekday = parsed.weekday,
-                let schedule = WeeklyCheck(
-                    weekday: weekday, hour: parsed.hour, minute: parsed.minute,
-                    zone: parsed.timeZone ?? calendar.timeZone, after: now)
-            else { return nil }
-            action = .frequency(schedule)
-        case "run it now", "check now", "check this repository now":
-            guard repositoryCheck == nil, additionalReferences?.isEmpty != false,
-                let previous = nextReview(for: permission.repo, now: now),
-                let source = try? previous.history(permission.repo, now: now),
-                source.window.end > previous.through
-            else { return nil }
-            action = .once(previous)
-        case "stop these reports", "stop automatic checks", "stop checking this repository": action = .stop
-        case "resume checks", "resume automatic checks":
-            guard let until = permission.pausedUntil, until > now else { return nil }
-            action = .resume
-        default:
-            guard
-                let prefix = ["pause until ", "pause checks until ", "pause automatic checks until "]
-                    .first(where: { phrase.hasPrefix($0) })
-            else { return nil }
-            let day = String(phrase.dropFirst(prefix.count))
-            let days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
-            let offset: Int
-            if day == "tomorrow" {
-                offset = 1
-            } else if let index = days.firstIndex(of: day) {
-                offset = (index + 7 - calendar.component(.weekday, from: now)) % 7 + 1
-            } else {
-                return nil
-            }
-            guard let date = calendar.date(byAdding: .day, value: offset, to: now) else { return nil }
-            action = .pause(calendar.startOfDay(for: date))
-        }
-        return CheckTiming(channel: id, permission: permission, action: action, draft: draft)
-    }
-}
-
-struct CommitCheck: Codable, Equatable, Identifiable {
-    enum Result: String, Codable {
-        case reviewed = "Reviewed by you"
-        case unchanged = "No new commits"
-        case filtered = "No matching titles"
-        case incomplete = "Partial check"
-        case failed = "Couldn’t check"
-    }
-
-    let id: UUID
-    let repo: String
-    let window: DateInterval
-    let result: Result
-    let date: Date
-    var commits: [Evidence]?
-    var filterID: UUID?
-}
-
-extension Channel {
-    /// Only a fresh read extending this exact checkpoint can advance it.
-    /// Comparing full IDs includes any known one-second boundary overlap.
-    func commitCheckResult(
-        _ history: PublicHistory, from previous: ReviewContinuation,
-        response: PublicHistory.Result?, now: Date, watching alert: CheckAlert? = nil
-    ) -> CommitCheck.Result? {
-        let window = history.window
-        guard nextReview(for: history.repo, now: now, watching: alert) == previous,
-            window.start == previous.through.addingTimeInterval(-1),
-            window.end > previous.through, window.end <= now,
-            previous.nextReviewedStart.map({ window.end <= $0.addingTimeInterval(1) }) ?? true
-        else { return nil }
-        let result: CommitCheck.Result
-        if let response {
-            if response.incomplete {
-                result = .incomplete
-            } else {
-                let compared = comparingCommits(response.rows, for: history.repo, now: now)
-                let fresh = compared.filter { $0.reviewedBefore != true }
-                if fresh.isEmpty {
-                    result = .unchanged
-                } else {
-                    // GitHub previews redact sensitive-looking titles and cap
-                    // them at 160 characters. Don't infer a negative from either.
-                    guard let alert, alert.fileUnmatched == true, !alert.phrase.isEmpty,
-                        onReturn?.alert == alert, onReturn?.onAppReturn == true, muteResults != true,
-                        fresh.allSatisfy({ row in
-                            row.title.count < 160 && !row.title.contains("[redacted]")
-                                && !row.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                && !alert.matches(row)
-                        })
-                    else { return nil }
-                    result = .filtered
-                }
-            }
-        } else {
-            result = .failed
-        }
-        return result
     }
 }
 

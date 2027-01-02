@@ -14,8 +14,20 @@ BLOT_APP_ENTITLEMENTS = $(BLOT_APP_ENTITLEMENTS_$(BLOT_ICLOUD_SYNC))
 BLOT_CLOUD_TEAM_NO = $(BLOT_ICLOUD_CONTAINER)
 BLOT_CLOUD_YES = $(BLOT_CLOUD_TEAM_$(BLOT_FREE_TEAM))
 BLOT_ENTITLEMENTS = $(BLOT_ENTITLEMENTS_$(BLOT_FREE_TEAM))
+BLOT_WIDGET_ENTITLEMENTS_NO = Widgets/BlotWidgets.entitlements
+BLOT_WIDGET_ENTITLEMENTS = $(BLOT_WIDGET_ENTITLEMENTS_$(BLOT_FREE_TEAM))
 BLOT_FREE_TEAM_FLAGS_YES = BLOT_FREE_TEAM
 BLOT_FREE_TEAM_FLAGS = $(BLOT_FREE_TEAM_FLAGS_$(BLOT_FREE_TEAM))
+
+// Publishing to GitHub is off until a fork sets the client ID of a second GitHub App, kept apart
+// from the read-only one below so a read sign-in can never write.
+BLOT_GITHUB_WRITE_CLIENT_ID =
+BLOT_GITHUB_WRITE_APP_SLUG =
+
+// Application (client) ID of a Microsoft Entra public-client app registration.
+// Empty here on purpose: Microsoft 365 shows "Not configured in this build".
+// Set your own in Local.xcconfig. It is not a secret, and no client secret exists.
+BLOT_MS_CLIENT_ID =
 
 // Private GitHub is off until a fork supplies its own GitHub App registration.
 // The client ID is public. Device flow uses no client secret.
