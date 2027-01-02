@@ -28,7 +28,7 @@ final class MultiModelUITests: XCTestCase {
         ]
         app.launch()
 
-        // 1. Conversation toolbar Liquid Glass model picker (progressive disclosure: only ChatGPT connected)
+        // 1. Conversation toolbar Liquid Glass model picker (progressive disclosure)
         let toolbarPicker = app.buttons["model-picker-toolbar"]
         XCTAssertTrue(toolbarPicker.waitForExistence(timeout: 12))
         toolbarPicker.tap()
@@ -36,11 +36,12 @@ final class MultiModelUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Add Grok…"].exists)
         snap(app, "ModelPicker-ProgressiveDisclosure")
 
-        // Deep-link from Model Picker -> Add Claude key
+        // Deep-link from Model Picker -> Add Claude key (no redundant section header)
         app.buttons["Add Claude…"].tap()
         XCTAssertTrue(app.navigationBars["Add Claude key"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["provider-key-paste"].exists)
         XCTAssertTrue(app.staticTexts["provider-key-payer"].exists)
+        XCTAssertFalse(app.staticTexts["Claude API key"].exists)
         snap(app, "AddKey-Claude-Empty")
 
         // Expand Details disclosure
@@ -57,24 +58,17 @@ final class MultiModelUITests: XCTestCase {
         field.typeText("bad-key")
         XCTAssertTrue(app.staticTexts["provider-key-format-error"].waitForExistence(timeout: 4))
 
-        // Clear and enter a valid fixture Claude key
+        // Typing a valid fixture Claude key auto-saves and pops back to the conversation
         field.tap()
         let clear = String(repeating: XCUIKeyboardKey.delete.rawValue, count: 10)
         field.typeText(clear + "sk-ant-fixture-12345678")
-        app.buttons["provider-key-save"].tap()
-        XCTAssertTrue(
-            app.otherElements["provider-key-success"].waitForExistence(timeout: 8)
-                || app.staticTexts["Key saved (test fixture)"].waitForExistence(timeout: 8))
-        snap(app, "AddKey-Claude-Success")
+        XCTAssertTrue(toolbarPicker.waitForExistence(timeout: 10))
 
-        app.buttons["provider-key-done"].tap()
-
-        // Model picker now shows Claude grouped with its payer line
-        XCTAssertTrue(toolbarPicker.waitForExistence(timeout: 8))
+        // Model picker now shows Claude grouped with its payer header (Fixture shown once in header)
         toolbarPicker.tap()
         XCTAssertTrue(
-            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Claude'")).firstMatch.waitForExistence(
-                timeout: 6))
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Claude Sonnet'")).firstMatch
+                .waitForExistence(timeout: 6))
         snap(app, "ModelPicker-ClaudeConnected")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
 
@@ -87,7 +81,19 @@ final class MultiModelUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["OpenAI"].exists)
         XCTAssertTrue(app.staticTexts["Claude"].exists)
         XCTAssertTrue(app.staticTexts["Grok"].exists)
-        snap(app, "Accounts-ConnectedClaude")
+
+        // Add Grok xai- chat key -> row shows "Add Grok Build key" for the missing crsr_ key
+        let addGrok = app.buttons["add-key-grok"]
+        XCTAssertTrue(addGrok.waitForExistence(timeout: 6))
+        addGrok.tap()
+        XCTAssertTrue(app.navigationBars["Add Grok key"].waitForExistence(timeout: 8))
+        let grokField = app.secureTextFields["provider-key-field"]
+        XCTAssertTrue(grokField.waitForExistence(timeout: 6))
+        grokField.tap()
+        grokField.typeText("xai-fixture-12345678")
+        XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["add-missing-key-grok"].waitForExistence(timeout: 6))
+        snap(app, "Accounts-ConnectedClaudeAndGrokChat")
 
         // Verify Remove flow on Claude
         let removeClaude =
@@ -101,7 +107,7 @@ final class MultiModelUITests: XCTestCase {
         XCTAssertTrue(confirmRemove.waitForExistence(timeout: 6))
         confirmRemove.tap()
         XCTAssertTrue(app.buttons["add-key-claude"].waitForExistence(timeout: 6))
-        snap(app, "Accounts-AllDisconnectedAPI")
+        snap(app, "Accounts-AfterRemoveClaude")
     }
 
     @MainActor func testAccountsDarkAX5() {

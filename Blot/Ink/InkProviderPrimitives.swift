@@ -33,11 +33,13 @@ struct InkCapabilityChip: View {
 struct InkCapabilityChipRow: View {
     let titles: [String]
     var emphasized = false
+    var activeTitles: Set<String>? = nil
 
     var body: some View {
         InkFlowLayout(spacing: 6, lineSpacing: 6) {
             ForEach(titles, id: \.self) { title in
-                InkCapabilityChip(title: title, emphasized: emphasized)
+                let isActive = activeTitles?.contains(title) ?? emphasized
+                InkCapabilityChip(title: title, emphasized: isActive)
             }
         }
         .accessibilityElement(children: .ignore)

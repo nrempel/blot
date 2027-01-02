@@ -41,20 +41,14 @@ struct ModelPickerMenu<LabelView: View>: View {
                             store.chooseModel(slug, provider: section.provider)
                         } label: {
                             if selected {
-                                Label {
-                                    Text(item.displayName)
-                                    Text(item.payerLine)
-                                } icon: {
-                                    Image(systemName: "checkmark")
-                                }
+                                Label(item.displayName, systemImage: "checkmark")
                             } else {
                                 Text(item.displayName)
-                                Text(item.payerLine)
                             }
                         }
                     }
                 } header: {
-                    Text("\(section.header) · \(section.payerLine)")
+                    Text(section.title)
                 }
             }
 

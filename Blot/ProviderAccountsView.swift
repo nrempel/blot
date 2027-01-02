@@ -181,8 +181,13 @@ struct ProviderAccountRow: View {
             }
             InkCapabilityChipRow(
                 titles: provider.capabilities.map(\.label),
-                emphasized: connected
+                emphasized: connected,
+                activeTitles: summary.map { Set($0.activeCapabilities.map(\.label)) }
             )
+            if let missingPrompt = summary?.missingKeyPrompt, let onAddKey {
+                InkConnectPill(title: missingPrompt, action: onAddKey)
+                    .accessibilityIdentifier("add-missing-key-\(provider.rawValue)")
+            }
         }
     }
 
@@ -241,6 +246,8 @@ struct AddProviderKeyView: View {
     @State private var state: ProviderKeyValidationState = .idle
     @State private var successCount = 0
     @State private var copiedPermissions = false
+    @State private var autoSaveTask: Task<Void, Never>?
+    @State private var didFinish = false
     @FocusState private var fieldFocused: Bool
 
     private var spec: ProviderKeySpec? { ProviderKeySpec.spec(for: provider) }
@@ -269,8 +276,9 @@ struct AddProviderKeyView: View {
                             .focused($fieldFocused)
                             .frame(minHeight: 44)
                             .accessibilityIdentifier("provider-key-field")
-                            .onChange(of: keyText) { _, _ in
+                            .onChange(of: keyText) { _, newValue in
                                 if case .invalid = state { state = .idle }
+                                scheduleAutoSave(for: newValue)
                             }
                         InkConnectPill(title: "Paste", systemImage: "doc.on.clipboard") {
                             pasteFromClipboard()
@@ -288,25 +296,16 @@ struct AddProviderKeyView: View {
 
                     validationView
 
-                    if case .valid = state {
-                        InkConnectPill(title: "Done", prominent: true) {
-                            finish()
-                        }
-                        .accessibilityIdentifier("provider-key-done")
-                    } else {
+                    if case .invalid = state, canSubmit {
                         InkConnectPill(title: "Save key", prominent: true) {
                             Task { await validateAndSave() }
                         }
-                        .disabled(!canSubmit)
-                        .opacity(canSubmit ? 1 : 0.45)
                         .accessibilityIdentifier("provider-key-save")
                     }
-                } header: {
-                    Text("\(provider.displayName) API key")
                 }
 
                 Section {
-                    Text(spec.whoPaysLine)
+                    Text(spec.payerLine(for: keyText))
                         .font(.inkBody)
                         .accessibilityIdentifier("provider-key-payer")
                     DisclosureGroup("Details") {
@@ -343,6 +342,10 @@ struct AddProviderKeyView: View {
         .navigationBarTitleDisplayMode(.inline)
         .scrollDismissesKeyboard(.interactively)
         .inkHaptic(.decisionRecorded, trigger: successCount)
+        .onDisappear {
+            autoSaveTask?.cancel()
+            autoSaveTask = nil
+        }
     }
 
     @ViewBuilder
@@ -358,7 +361,7 @@ struct AddProviderKeyView: View {
                     .foregroundStyle(InkColor.secondary)
             }
             .padding(.vertical, 4)
-        case .valid(let label, let isFixture):
+        case .valid(let label, let isFixture, _):
             InkValidationSuccessBadge(
                 title: isFixture ? "Key saved (test fixture)" : "Key saved",
                 subtitle: label
@@ -385,15 +388,29 @@ struct AddProviderKeyView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func scheduleAutoSave(for rawKey: String) {
+        guard !state.isValid else { return }
+        autoSaveTask?.cancel()
+        let trimmed = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, spec?.formatError(for: trimmed) == nil else { return }
+        if case .checking = state { return }
+        autoSaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(450))
+            guard !Task.isCancelled else { return }
+            await validateAndSave()
+        }
+    }
+
     private func pasteFromClipboard() {
         guard
             let pasted = UIPasteboard.general.string?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
             !pasted.isEmpty
         else { return }
+        autoSaveTask?.cancel()
         keyText = pasted
         if spec?.formatError(for: pasted) == nil {
-            Task { await validateAndSave() }
+            autoSaveTask = Task { await validateAndSave() }
         }
     }
 
@@ -407,10 +424,15 @@ struct AddProviderKeyView: View {
             fieldFocused = false
             keyText = ""
             successCount += 1
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            finish()
         }
     }
 
     private func finish() {
+        guard !didFinish else { return }
+        didFinish = true
         if let onSaved {
             onSaved()
         } else {
