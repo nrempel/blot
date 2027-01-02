@@ -1439,6 +1439,8 @@ extension WorkerChecks {
         denied.retryable = false
         assert(!denied.canContinueAnswer)
         denied.phase = .paused
+        assert(!denied.canContinueAnswer)
+        denied.retryable = nil
         assert(denied.canContinueAnswer)
         denied.recordTool(Date(), calculation: nil)
         assert(!denied.canContinueAnswer)
