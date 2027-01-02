@@ -245,7 +245,19 @@ struct DraftDirection: Identifiable {
 @MainActor
 final class Store: ObservableObject {
     @Published var incoming: SharedItem?
-    @Published var state: Workspace
+    @Published var state: Workspace {
+        didSet {
+            if !editingDraft { attentionTranscript = nil }
+        }
+    }
+    private var editingDraft = false
+    private var attentionTranscript: Attention.Transcript?
+
+    func attention(at now: Date) -> Attention {
+        let transcript = attentionTranscript ?? Attention.Transcript(state)
+        attentionTranscript = transcript
+        return Attention(state, at: now, transcript: transcript)
+    }
     @Published var issue: String?
     // Never archive provider request IDs. One task failing must not displace
     // another task’s recovery details.
@@ -621,7 +633,11 @@ final class Store: ObservableObject {
             if testFolderID == nil && Self.isTourLaunch(arguments) {
                 tour = true
                 archive = nil
-                state = personalTour ? .personalExample : .example
+                if personalTour {
+                    state = .personalExample
+                } else {
+                    state = arguments.contains("--perf-500") ? .performanceExample : .example
+                }
                 if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
                     deviceData = StaticDeviceData.fictional
                 }
@@ -653,6 +669,13 @@ final class Store: ObservableObject {
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
         do {
+            #if DEBUG
+                if testingDrafts, arguments.contains("--perf-500-archive"),
+                    !FileManager.default.fileExists(atPath: folder.appending(path: "workspace.json").path)
+                {
+                    try disk.save(.performanceExample)
+                }
+            #endif
             let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
             state = loaded.workspace
             if let preferred = state.preferredModel {
@@ -1077,7 +1100,9 @@ final class Store: ObservableObject {
         set {
             let i = resolvedSelectedIndex()
             guard state.channels[i].draft != newValue else { return }
+            editingDraft = true
             state.channels[i].draft = newValue
+            editingDraft = false
             scheduleSave()
         }
     }
@@ -2719,6 +2744,34 @@ final class Store: ObservableObject {
             workspace.channels += [lisbon, family, health]
             workspace.open(lisbon.id)
             return workspace
+        }
+
+        static var performanceExample: Workspace {
+            let start = Date(timeIntervalSince1970: 1_767_000_000)
+            var channel = Channel(name: "Performance fixture")
+            channel.turns = (1...500).map { number in
+                let date = start.addingTimeInterval(Double(number) * 60)
+                let prompt = "Review change \(number) and summarize the rollout evidence."
+                let workers = ["Release review", "Independent check"].map { title in
+                    var worker = Worker(title: title, instructions: [prompt])
+                    worker.phase = .finished
+                    worker.updated = date
+                    worker.answer = """
+                        The checks for change \(number) passed. The simulated rollout matched the expected behavior,
+                        and the release notes record the verification steps. Review the linked sources before deciding
+                        whether to proceed.
+                        """
+                    worker.evidence = (1...3).map { source in
+                        let key = "\(number)-\(source)"
+                        return Evidence(
+                            id: key, title: "Fixture verification record \(key)",
+                            url: URL(string: "https://example.invalid/verification/\(key)")!, committed: date)
+                    }
+                    return worker
+                }
+                return Turn(date: date, prompt: prompt, workers: workers)
+            }
+            return Workspace(channel)
         }
 
         static var example: Workspace {
