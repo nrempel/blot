@@ -236,7 +236,7 @@ private struct ComputerCard: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("computer-try-again")
             } else if task.state == .paused && task.note.contains("API key") {
-                Button("Reconnect") { computers.request(task.prompt, in: channel) }
+                Button("Reconnect") { computers.reconnectKey(for: task.id, in: channel) }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("computer-reconnect")
             }
@@ -465,7 +465,23 @@ struct ComputerSetupSheet: View {
     }
 
     var body: some View {
-        if setup.isKeepGoing {
+        if case .replaceKey(let taskID) = setup.mode {
+            NavigationStack {
+                Form {
+                    ComputerKeyEntry(computers: computers) {
+                        dismiss()
+                        Task { await computers.check(taskID) }
+                    }
+                }
+                .navigationTitle("Replace API key")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+        } else if setup.isKeepGoing {
             keepGoingSheet
         } else {
             computerSheet

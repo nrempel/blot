@@ -45,6 +45,7 @@ struct ComputerSetup: Identifiable, Equatable {
         case repeatOnce
         case keepGoingNew
         case keepGoingHandoff(turn: UUID, worker: UUID)
+        case replaceKey(task: UUID)
     }
     let id = UUID()
     var prompt: String
@@ -53,7 +54,11 @@ struct ComputerSetup: Identifiable, Equatable {
     var transcript: String? = nil
     var fromRetry = false
 
-    var isKeepGoing: Bool { mode != .computer && mode != .repeatOnce }
+    var isKeepGoing: Bool {
+        if case .keepGoingNew = mode { return true }
+        if case .keepGoingHandoff = mode { return true }
+        return false
+    }
 }
 
 /// Owns hosted computer work for one local account. Chat never reads the
@@ -240,6 +245,13 @@ struct ComputerSetup: Identifiable, Equatable {
         } else {
             setup = ComputerSetup(prompt: text, channel: channel, fromRetry: true)
         }
+    }
+
+    /// Opens the API key replacement flow for a paused hosted run and re-checks it after saving.
+    func reconnectKey(for taskID: UUID, in channel: UUID) {
+        guard store != nil else { return }
+        load()
+        setup = ComputerSetup(prompt: "", channel: channel, mode: .replaceKey(task: taskID))
     }
 
     /// Opt-in per-task handoff for a running local worker. Hidden and ignored without a saved API key.
