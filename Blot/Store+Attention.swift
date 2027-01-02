@@ -43,17 +43,28 @@ extension Store {
 
     func markAllSeen(_ displayed: Attention, at now: Date = .now) {
         guard !locked, !identityMismatch else { return }
-        let current = Set(Attention(state, at: now).sinceYouLeft.map(\.id))
-        let seen = Set(displayed.sinceYouLeft.map(\.id)).intersection(current)
-        guard !seen.isEmpty else { return }
+        let displayedByTarget = Dictionary(grouping: displayed.sinceYouLeft, by: \.id)
+        let seen = Attention(state, at: now).sinceYouLeft.filter { item in
+            displayedByTarget[item.id]?.contains { $0.date == item.date } == true
+        }
+        let byChannel = Dictionary(grouping: seen, by: \.id.channelID)
+        guard !byChannel.isEmpty else { return }
         var next = state
         for index in next.channels.indices {
             let channel = next.channels[index]
-            guard seen.contains(where: { $0.channelID == channel.id }) else { continue }
+            guard let items = byChannel[channel.id] else { continue }
+            let targets = Set(items.map(\.id))
             let answers = channel.changes.filter { change in
-                !change.needsAttention && seen.contains(.active(change.route, generation: change.generation))
+                !change.needsAttention
+                    && targets.contains(.active(change.route, generation: change.generation))
             }
             next.channels[index].acknowledge(answers)
+            let notices = Set(items.compactMap(AttentionNoticeReceipt.init))
+            if !notices.isEmpty {
+                let current = channel.attentionNoticeReceipts(owner: state.owner, at: now)
+                next.channels[index].seenAttentionNotices = (channel.seenAttentionNotices ?? [])
+                    .intersection(current).union(notices)
+            }
         }
         if checkpointState(next) { state = next }
     }

@@ -131,7 +131,11 @@ struct Attention {
             let showsUpdates = channel.muteResults != true && channel.archived != true
             for item in channel.sourceAttention(owner: workspace.owner, now: now, includingNotices: true) {
                 if channel.isAttentionNotice(item) {
-                    if showsUpdates { sinceYouLeft.append(item) }
+                    if showsUpdates, let receipt = AttentionNoticeReceipt(item),
+                        channel.seenAttentionNotices?.contains(receipt) != true
+                    {
+                        sinceYouLeft.append(item)
+                    }
                 } else if item.date <= now {
                     needsYou.append(item)
                 }
@@ -182,6 +186,24 @@ struct Attention {
         return Self(
             needsYou: needsYou.filter { $0.matches(term) },
             sinceYouLeft: sinceYouLeft.filter { $0.matches(term) })
+    }
+}
+
+enum AttentionNoticeReceipt: Codable, Hashable {
+    case browser(UUID, Date)
+    case page(UUID, Date)
+    case docs(UUID, Date)
+    case repository(UUID, RepositoryCheck.Stage, UUID?, Date)
+
+    init?(_ item: AttentionItem) {
+        switch item.id {
+        case .browser(_, let id): self = .browser(id, item.date)
+        case .page(_, let id, let confirmed): self = .page(id, confirmed)
+        case .docs(_, let id, let attempted): self = .docs(id, attempted)
+        case .repository(_, let id, let stage, let permission):
+            self = .repository(id, stage, permission, item.date)
+        default: return nil
+        }
     }
 }
 
@@ -566,6 +588,12 @@ extension Channel {
         default:
             return item.kind == .ready
         }
+    }
+
+    func attentionNoticeReceipts(owner: UUID?, at now: Date) -> Set<AttentionNoticeReceipt> {
+        Set(
+            sourceAttention(owner: owner, now: now, includingNotices: true).filter(isAttentionNotice)
+                .compactMap(AttentionNoticeReceipt.init))
     }
 
     fileprivate func workerAttention(_ worker: Worker, in turn: Turn) -> AttentionItem? {

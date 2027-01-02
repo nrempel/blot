@@ -349,14 +349,27 @@ private func checkGroupedAttention() throws {
     store.channel.turns = [turn]
     store.channel.recordUpdate(decision.id)
     store.channel.recordUpdate(answer.id)
+    let excerpt = try Documentation.Review(
+        title: "Tools", url: URL(string: "https://developers.openai.com/api/docs/guides/tools")!,
+        text: "Documentation excerpt"
+    ).excerpts[0]
+    var watch = DocsWatch(excerpt, channel: home, owner: store.state.owner, now: now - 10)!
+    watch.outcome = .failed
+    store.channel.docsWatch = watch
     let displayed = Attention(store.state, at: now)
-    assert(displayed.sinceYouLeft.count == 1)
+    assert(displayed.sinceYouLeft.count == 2)
     store.channel.recordUpdate(newer.id)
     store.readThread(WorkerRoute(channel: home, turn: turn.id, worker: decision.id))
     store.markAllSeen(displayed, at: now)
     let fresh = Attention(Store(localFolder: root).state, at: now)
     assert(fresh.needsYou.map(\.id) == displayed.needsYou.map(\.id))
     assert(fresh.sinceYouLeft.map(\.detail) == [newer.answer])
+    store.channel.docsWatch?.attempted = now
+    store.markAllSeen(displayed, at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.count == 2)
+    store.markAllSeen(Attention(store.state, at: now), at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.isEmpty)
+    assert(store.channel.docsWatch?.outcome == .failed)
     print("Needs you preserves unrelated drafts, checks stale items and saves local follow-up actions")
 }
 
