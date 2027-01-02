@@ -501,20 +501,21 @@ struct EvidenceSources: View {
     let tour: Bool
     var showExample: (() -> Void)? = nil
 
-    private func windowLabel(_ window: DateInterval) -> String {
+    private func windowLabel(_ window: DateInterval) -> String? {
         let zone = TimeZone.current
         let formatter = DateIntervalFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         formatter.timeZone = zone
-        return formatter.string(from: window) + " · " + zone.identifier
+        guard let label = formatter.string(from: window) else { return nil }
+        return label + " · " + zone.identifier
     }
 
     var body: some View {
         let cited = tour ? [] : worker.citations(in: worker.answer).destinations
         VStack(alignment: .leading, spacing: 8) {
-            if let window = worker.sourceWindow {
-                Text(windowLabel(window)).foregroundStyle(.secondary)
+            if let window = worker.sourceWindow, let label = windowLabel(window) {
+                Text(label).foregroundStyle(.secondary)
             } else if !worker.coverage.isEmpty {
                 Text(worker.coverage).foregroundStyle(.secondary)
             }
