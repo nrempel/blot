@@ -464,10 +464,7 @@ struct Conversation: View {
             .onChange(of: intents.openNeedsYou, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
-                dismissChannelPresentations(keepingChannels: true)
-                channelsPresentation = UUID()
-                channelsNeeds = true
-                router.present(.channels)
+                showNeedsYou()
             }
             .onChange(of: intents.openedChannel, initial: true) { _, opened in
                 guard opened else { return }
@@ -479,6 +476,9 @@ struct Conversation: View {
                     router.dismiss { if case .voice = $0 { true } else { false } }
                     focused = true
                 }
+            }
+            .onOpenURL { url in
+                if let link = BlotLink(url: url) { openLink(link) }
             }
             .onChange(of: store.state.planRetryAfter) { _, _ in
                 if store.state.waitingToResume { resume = false }
@@ -572,6 +572,67 @@ struct Conversation: View {
             store.direction == nil, store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
         return id
+    }
+
+    private func showNeedsYou() {
+        dismissChannelPresentations(keepingChannels: true)
+        router.dismiss { if case .accounts = $0 { true } else { false } }
+        channelsPresentation = UUID()
+        channelsNeeds = true
+        router.present(.channels)
+    }
+
+    private func openLink(_ link: BlotLink) {
+        guard UIApplication.shared.isProtectedDataAvailable else { return }
+        let channelID: UUID
+        var turnID: UUID?
+        var route: WorkerRoute?
+        var itemID: UUID?
+        switch link {
+        case .needsYou:
+            if IntentRouting.apply(.whatNeedsMe, to: store) { showNeedsYou() }
+            return
+        case .channel(let id), .repository(let id):
+            channelID = id
+        case .turn(let channel, let turn):
+            channelID = channel
+            turnID = turn
+        case .worker(let channel, let turn, let worker):
+            channelID = channel
+            turnID = turn
+            route = WorkerRoute(channel: channel, turn: turn, worker: worker)
+        case .followUp(let channel, let item):
+            channelID = channel
+            itemID = item
+        }
+        guard let origin = store.state.channels.first(where: { $0.id == channelID }),
+            turnID.map({ id in origin.turns.contains { $0.id == id } }) ?? true,
+            route.map({ $0.resolve(in: origin) != nil }) ?? true,
+            itemID.map({ id in origin.brief.contains { $0.id == id } }) ?? true
+        else { return }
+        if case .repository = link {
+            guard origin.repositoryAttention(owner: store.state.owner) != nil else { return }
+            guard !store.identityMismatch else {
+                store.issue = "Check the account for this channel before reviewing its source."
+                return
+            }
+        }
+
+        guard IntentRouting.apply(.openChannel(channelID), to: store, includingArchived: true) else { return }
+        dismissChannelPresentations(keepingChannels: false)
+        router.dismiss { if case .accounts = $0 { true } else { false } }
+        router.path = route.map { [.worker($0)] } ?? []
+        if let turnID {
+            expanded.insert(turnID)
+            store.channel.anchor = turnID
+            destination = turnID
+        }
+        if let itemID {
+            router.present(.brief(item: itemID))
+        }
+        if case .repository = link {
+            router.present(.source())
+        }
     }
 
     private func openReminder(_ tap: ReminderTap) {
