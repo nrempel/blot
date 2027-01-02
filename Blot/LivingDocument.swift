@@ -444,7 +444,7 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
         var found = [DocumentCitation]()
         var seen = Set<URL>()
         func add(_ label: String, _ address: Substring) {
-            let trimmed = address.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?\"'"))
+            let trimmed = address.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?\"'*`"))
             guard trimmed.utf8.count <= 2_000, let url = URL(string: trimmed),
                 let citation = DocumentCitation(label: label, url: url, retrieved: now),
                 seen.insert(url).inserted, found.count < 20

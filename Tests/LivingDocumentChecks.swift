@@ -50,6 +50,10 @@ struct LivingDocumentChecks {
 
         let bold = LivingDocument.parse("**The flight now leaves at 9.**", now: start).sections
         assert(bold.map(\.heading) == [""] && bold.map(\.body) == ["**The flight now leaves at 9.**"])
+        assert(
+            LivingDocument.citations(in: "**See https://example.com/a.**", now: start).map(
+                \.url.absoluteString)
+                == ["https://example.com/a"])
         let mixed = LivingDocument.parse("**Flights**\nTAP 9:00\n\n**Book soon.**", now: start).sections
         assert(mixed.map(\.heading) == ["Flights"] && mixed[0].body == "TAP 9:00\n\n**Book soon.**")
 
