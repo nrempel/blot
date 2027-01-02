@@ -1203,8 +1203,8 @@ struct Conversation: View {
                 of: TimelineCount(channel: channelID, count: turns.count, hasDraft: !channel.draft.isEmpty)
             ) { old, new in
                 guard old.channel == new.channel, old.count != new.count else { return }
-                transcriptWindow.update(from: old.count, in: turns)
                 let sentDraft = old.hasDraft && !new.hasDraft
+                transcriptWindow.update(from: old.count, in: turns, sentDraft: sentDraft)
                 if new.count > old.count && (endIsVisible || sentDraft) {
                     pausedFollowing.remove(new.channel)
                     followNewTurn = channel.turns.last?.id

@@ -25,6 +25,12 @@ func checkTranscriptWindow() {
     window.update(from: turns.count, in: appended)
     assert(window.range(in: appended) == 461..<501)
 
+    window = TranscriptWindow(turns, around: turns[100].id)
+    window.update(from: turns.count, in: appended)
+    assert(window.range(in: appended) == 80..<120)
+    window.update(from: turns.count, in: appended, sentDraft: true)
+    assert(window.range(in: appended) == 461..<501)
+
     window = TranscriptWindow(turns)
     window.expandEarlier()
     var shortened = turns
