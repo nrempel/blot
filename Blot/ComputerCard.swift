@@ -75,7 +75,7 @@ private struct ComputerCard: View {
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
                 if !runningOnOpenAI {
-                    Text(task.sourceLabel).font(.footnote).foregroundStyle(.secondary)
+                    Text(task.sourceLabel).font(.footnote).foregroundStyle(ReviewDetailStyle())
                         .accessibilityIdentifier("computer-source")
                 }
                 if let cost {
@@ -123,7 +123,7 @@ private struct ComputerCard: View {
             if !task.answer.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(task.answerLabel)
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(ReviewDetailStyle())
                     ResultText(text: task.answer).accessibilityIdentifier("computer-answer")
                 }
             }
@@ -261,7 +261,7 @@ private struct ComputerCard: View {
                     Text(
                         "Removing the card also removes its saved files from this iPhone. It doesn’t delete the task from OpenAI."
                     )
-                    .font(.footnote).foregroundStyle(.secondary)
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
                 }
             }
         }
@@ -321,14 +321,15 @@ private struct ComputerRequest: View {
                 Text(action.origin ?? "").font(.body.monospaced()).textSelection(.enabled)
                     .accessibilityIdentifier("computer-origin")
                 if let reason = action.reason {
-                    Text("Agent’s reason (untrusted): " + reason).font(.footnote).foregroundStyle(.secondary)
+                    Text("Agent’s reason (untrusted): " + reason).font(.footnote)
+                        .foregroundStyle(ReviewDetailStyle())
                 }
                 if !action.validOrigin {
                     Text("This isn’t a plain website address, so it can only be denied.").font(.footnote)
                 }
                 Text(
                     "Access lasts for this task, not just one click. Blot asks the browser only to read. OpenAI doesn’t check each click with Blot, so Blot can’t block a form, purchase or post on this site."
-                ).font(.footnote).foregroundStyle(.secondary)
+                ).font(.footnote).foregroundStyle(ReviewDetailStyle())
                 VStack(alignment: .leading, spacing: 8) {
                     if action.validOrigin {
                         Button("Allow for this task") { reply(.origin(approve: true)) }

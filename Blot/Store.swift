@@ -317,6 +317,8 @@ final class Store: ObservableObject {
     var suspended: Bool { state.requestPause != nil }
     @Published var identityMismatch = false
     @Published var loading = false
+    var startedForegroundAccountLoad = false
+    var localAccountIssue: String?
     let account: Account
     let tour: Bool
     #if DEBUG
@@ -644,9 +646,9 @@ final class Store: ObservableObject {
                 if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
                     deviceData = StaticDeviceData.fictional
                 }
-                if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
+                if arguments.contains("--plan-limit-tour") || arguments.contains("--plan-access-tour") {
                     // Synthetic pause for visual checks. No account or request exists.
-                    state.planPause = .limit
+                    state.planPause = arguments.contains("--plan-access-tour") ? .ineligible : .limit
                     accountStatus = .enabled("Tour")
                 }
                 return
@@ -2467,12 +2469,13 @@ final class Store: ObservableObject {
                 let checkDate = Date()
                 inference.deviceChecks = checks?.requested
                 inference.mayRetryStream = { [weak self] in self?.away == false }
+                let provider: any WebSearchProvider = inference
                 if worker.isWebSearch {
                     #if DEBUG && targetEnvironment(simulator)
                         guard testServerMode || !StreamFixture.enabled else { throw Problem.invalid }
                     #endif
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
-                    let result = try await inference.lookup(
+                    let result = try await provider.lookup(
                         model: selectedModel, question: worker.instructions[0])
                     try Task.checkCancellation()
                     change {
@@ -2488,7 +2491,7 @@ final class Store: ObservableObject {
                     let google = calendar?.joined(gmail) ?? gmail
                     let connectors = outlook?.joined(google) ?? google
                     try Task.checkCancellation()
-                    try await inference.stream(
+                    try await provider.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
                         image: requestWorker.passage?.cameraImage, connectors: connectors,
@@ -2863,6 +2866,7 @@ final class Store: ObservableObject {
         }
 
         static var example: Workspace {
+            if let voice = VoiceTour.workspace { return voice }
             #if os(iOS)
                 if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {
                     return investigationExample

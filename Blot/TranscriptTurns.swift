@@ -66,6 +66,8 @@ struct TranscriptTurns: View, Equatable {
         }
     }
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
         stack {
             if hiddenBefore > 0 { loadMore("Show earlier messages", action: expandEarlier) }
@@ -107,7 +109,10 @@ struct TranscriptTurns: View, Equatable {
                 .padding(.horizontal, 20)
                 .id(item.id.cardID)
             }
-            Color.clear.frame(height: 16)
+            // The trailing spacer and stack spacing can displace consent above a short keyboard viewport.
+            if !typeSize.isAccessibilitySize || turns.last?.needsDecision?.pendingTool?.query == nil {
+                Color.clear.frame(height: 16)
+            }
         }.padding(.top, 16)
     }
 }

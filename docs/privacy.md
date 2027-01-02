@@ -2,7 +2,7 @@
 
 ## Voice conversations
 
-Blot asks for microphone access when you tap **Start voice**. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
+Blot asks for microphone access when you tap the waveform beside the composer. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
 
 ## Shortcuts and iPhone Search
 
@@ -12,7 +12,7 @@ Shortcuts can show channel names for selection. **What Needs Me** returns counts
 
 ## Suggestions on this iPhone
 
-When you ask for a channel name and summary, Blot gives the role text you typed to Apple’s on-device language model (`SystemLanguageModel`). Blot makes no network request for this, does not use Apple’s Private Cloud Compute model and does not send the text to ChatGPT or any other service. The suggestion is treated as untrusted text: Blot trims it, drops anything too long or already used as a channel name, and changes nothing until you tap it.
+Blot uses simple rules on your iPhone to suggest a name and icon as you describe a new channel. No model or network request is involved. Creating a channel saves its purpose; if **Use in replies** is enabled on the channel page, OpenAI receives it with later requests in that channel.
 
 ## Optional simulator web search
 

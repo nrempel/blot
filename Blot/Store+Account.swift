@@ -154,7 +154,7 @@ extension Store {
 
     func retryKeychain(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard accountStatus == .signedOut, !loading else { return }
@@ -175,7 +175,10 @@ extension Store {
 
     func validateOwner() async throws {
         guard !testServerMode else { return }
-        let owner = try await account.owner()
+        try validateWorkspaceOwner(await account.owner())
+    }
+
+    private func validateWorkspaceOwner(_ owner: UUID?) throws {
         guard state.owner == nil || state.owner == owner else {
             identityMismatch = true
             throw Problem(
@@ -189,13 +192,45 @@ extension Store {
         identityMismatch = false
     }
 
+    private var canRestoreLocalAccount: Bool {
+        historyAvailable && !usesFictionalIntentWorkspace && !sourceTour
+            && !startedForegroundAccountLoad && !loading && accountStatus == .signedOut
+    }
+
+    func restoreLocalAccount() async {
+        guard canRestoreLocalAccount else { return }
+        do {
+            guard let local = try await account.localStatus(),
+                !Task.isCancelled, canRestoreLocalAccount
+            else { return }
+            // The foreground path assigns legacy registrations a local owner before opening history.
+            guard local.status == .signedOut || local.owner != nil else { return }
+            try validateWorkspaceOwner(local.owner)
+            accountStatus = local.status
+        } catch {
+            guard !Task.isCancelled, canRestoreLocalAccount else { return }
+            let message = accountRestoreMessage(error)
+            localAccountIssue = message
+            issue = message
+        }
+    }
+
+    private func accountRestoreMessage(_ error: Error) -> String {
+        let message = (error as? Problem)?.message
+        return AccountNotice.isKeychainIssue(message)
+            ? AccountNotice.keychainIssue : message ?? AccountNotice.keychainIssue
+    }
+
     func loadAccount(
         afterSignIn signedInHere: Bool = false,
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
+        startedForegroundAccountLoad = true
+        if let localAccountIssue, issue == localAccountIssue { issue = nil }
+        localAccountIssue = nil
         #if DEBUG
             if testServerMode {
                 guard testServer != nil else {
@@ -234,17 +269,14 @@ extension Store {
             loading = false
             models = []
             accountStatus = .signedOut
-            let message = (error as? Problem)?.message
-            issue =
-                AccountNotice.isKeychainIssue(message)
-                ? AccountNotice.keychainIssue : message ?? AccountNotice.keychainIssue
+            issue = accountRestoreMessage(error)
         }
     }
 
     /// User initiated only. Loading models cannot verify remaining plan usage.
     func resumePlan(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
@@ -287,7 +319,7 @@ extension Store {
 
     func discover(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard !loading, !away, !locked, !suspended, renewalDeadline == nil, !identityMismatch, label != nil
@@ -321,7 +353,7 @@ extension Store {
                 let list: [Model]
                 #if DEBUG
                     if let testServer {
-                        list = try await Inference(testServer: testServer).catalog()
+                        list = try await (Inference(testServer: testServer) as any ChatProvider).models()
                     } else {
                         guard !testServerMode else { throw Problem.invalid }
                         list = try await loadModels(account)
@@ -425,6 +457,7 @@ extension Store {
     }
 
     func disconnect() {
+        startedForegroundAccountLoad = true
         waitForRenewal(until: nil)
         dueAlertSession = UUID()
         let running = Set(

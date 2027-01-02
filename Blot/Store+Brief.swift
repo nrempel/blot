@@ -254,12 +254,27 @@ extension Store {
         guard !identityMismatch, !locked, pendingReview == nil, state.availableName(draft.title),
             !state.channels.contains(where: { $0.id == draft.id })
         else { return false }
-        var created = Channel(id: draft.id, name: draft.title)
+        var created = Channel(id: draft.id, name: draft.title, icon: draft.resolvedIcon)
         if !draft.role.isEmpty {
             guard created.keep(BriefItem(kind: .remit, text: draft.role, shared: draft.useInReplies))
             else { return false }
         }
         return insertChannel(created, into: state)
+    }
+
+    func setChannelIcon(_ icon: String, in id: UUID) -> Bool {
+        guard !identityMismatch, !locked, state.selected == id,
+            let icon = ChannelPresets.validatedIcon(icon),
+            let index = state.channels.firstIndex(where: { $0.id == id })
+        else { return false }
+        var next = state
+        next.channels[index].icon = icon
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        return true
     }
 
     /// Move only the exact reviewed text, atomically with selecting the new channel.
@@ -382,7 +397,7 @@ extension Store {
         case .clear:
             removed = original.turns
             next.channels[index] = Channel(
-                id: original.id, name: original.name,
+                id: original.id, name: original.name, icon: original.icon,
                 pinned: original.pinned, recentMessages: original.recentMessages, archived: original.archived,
                 muteResults: original.muteResults)
         case .delete:

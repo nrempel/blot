@@ -2597,7 +2597,7 @@ Retested `main` at `e81c64e` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (accou
 - **Accessibility audits (`BlotUITests/AccessibilityTests`, #60/#61):** **Pass** — 2/2 tests (`testAuditMainTourScreens`, `testAuditSignInAndEmptyConversation`) passed with 0 failures.
 - **First-run flow (#56):** **Pass** — clean signed-out launch displayed the ink drop mark, `What’s on your mind?`, `Continue with ChatGPT`, and the composer voice button. (Note: unsigned `CODE_SIGNING_ALLOWED=NO` Debug launch shows `Unlock Keychain and try again.` when Keychain entitlements are absent.)
 - **Write-review tour (`--tour --write-tour`):** **Pass** — rendered the inline **Open a pull request** approval card (`Needs your decision. Nothing has been sent.`, repository/branch/account/title/description/changes/effect, and Open PR / Edit / Decline actions).
-- **Voice conversation (#58, Simulator):** **Pass (graceful Simulator fallback)** — tapping the composer voice button opened the `Talk with Blot` consent sheet, prompted for microphone permission, and after granting permission paused cleanly with `Paused — On-device speech is unavailable in this language.` (`Resume` / `Done`), with no crash. Real microphone speech recognition and audio playback still require a physical iPhone.
+- **Voice conversation (#58, Simulator):** **Pass (graceful Simulator fallback on the earlier sheet)** — the microphone prompt and unsupported-language pause worked without a crash. The [full-screen redesign](#full-screen-voice) supersedes that sheet. Real microphone speech recognition and audio playback still require a physical iPhone.
 - **Camera attachment (#59, Simulator):** **Pass (graceful fallback + photo picker)** — **Camera** reported `Camera isn’t available on this device.` without crashing, and **Text from photo** opened the native `PhotosPicker` cleanly. Real camera capture and Vision OCR still require a physical iPhone.
 - **MCP OAuth discovery (#46, live public server):** **Pass (metadata discovery & read/write separation)** — entered `https://mcp.linear.app/mcp` under **Connections · Remote servers → Your servers → Add a server**. Blot discovered the live OAuth metadata (`Signs in at: mcp.linear.app`), separated `read` from `write`, kept `Allow access that can make changes` toggled off by default, and showed `Blot will use: Read-only tools only`. Full end-to-end OAuth token exchange and tool invocation against a signed-in MCP account remain to be tested on device.
 
@@ -3149,6 +3149,16 @@ On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light,
 
 **Simulator-only · Results after a retry.** On an iPhone SE (3rd generation, iOS 26.5), checking Reminders hid the Calendar result under **Earlier answer**. With fictional data, both results now fit above the open keyboard at default text size. On iPhone 17, checked light, dark and the largest accessibility text size, where the results scroll together without a disclosure. Portable tests check both source orders, an intervening failed attempt and unchanged retry context. No physical phone, real EventKit data or live account was used.
 
+## Full-screen voice
+
+The composer waveform opens a full-screen conversation and starts listening after any system microphone prompt. The ink orb follows microphone input or rendered speech output and stays static with Reduce Motion. Live captions show both sides of the conversation, with End and Mute in reach at large text sizes. A decision pauses voice and can only be reviewed in chat. Voice turns still use the ChatGPT plan and land in the current channel.
+
+The Debug Simulator-only voice tour is synthetic: it does not check the real mic, speech synthesis, haptics, VoiceOver audio or the live ChatGPT plan path. Use `--tour --voice-tour --voice-state listening|thinking|speaking|paused` for screenshots, optionally adding `--voice-first-use`, `--dark-tour` or `--voice-reduce-motion`. On a physical iPhone still check microphone permission, real-time orb response to both audio directions, interruption, mute and playback, and VoiceOver.
+
+Simulator review covers iPhone 17 and iPhone SE (3rd generation) on iOS 26.5: listening, thinking, speaking and paused in light and dark, plus approval, Reduce Motion and AX5 with scrollable captions. The bottom controls remain available while scrolling.
+
+The review follow-up gives AX5 a smaller orb, an icon-only **Show chat** button and a separate caption area that follows the newest text. **Audio stays on iPhone · Details** opens the first-use notice. The orb breathes while idle, scales and glows with sound, and shimmers while thinking; Reduce Motion keeps it still.
+
 ## 2027-01-02 · One citation per opened page
 
 The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
@@ -3162,3 +3172,11 @@ The [second live review](research/product-pass-live-r2-2027-01-02.md) found a pa
 **Simulator-only.** On an iPhone SE (3rd generation, iOS 26.5), the light **What is sent** heading rose from 3.29:1 to 8.18:1. The billing note and retry scope rose from 4.00:1 to 8.59:1. Across 12 sampled headings, notes, footers and values, minimum contrast was 8.18:1 in light and 7.67:1 in dark. With Increase Contrast on, the minimums were 15.08:1 and 10.11:1 respectively. Ratios use the WCAG relative luminance of solid text and adjacent backgrounds in default-size Simulator captures.
 
 The sign-in accessibility audit now reads the recipient in context as “Recipient: OpenAI.” The audit and interrupted-response retry through a fictional local server passed in all four configurations. Physical devices and VoiceOver audio remain unverified.
+
+## 2027-01-02 · One-tap channels and starter cards
+
+**Simulator-only.** Compared New channel and the General opening before and after on iPhone 17 in light mode and iPhone SE (3rd generation) in dark mode, including the largest accessibility text size on SE. The description opens with the keyboard, and preset cards scroll above it. At the largest text size, channel and General starters scroll above the composer and fill a draft without sending. The starter screenshots use a fictional local test server.
+
+Checked one-tap creation, Return submission, changing an icon and relaunching. Physical haptics, VoiceOver audio and live account sign-in were not verified.
+
+**Simulator-only follow-up.** The New channel suggestions now scroll horizontally beneath the focused field. Checked that Trip is visible and tappable above the open keyboard on iPhone 17 in light mode and iPhone SE in dark mode at default text size and AX5. At default text size on both phones, checked the live name and icon preview, changing the icon, and Return to create.
