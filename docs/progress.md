@@ -3045,3 +3045,9 @@ Still unverified: everything listed under the earlier passes, plus notification 
 An authenticated request returned HTTP 400 `unknown_parameter` for `target.spend_control` (see [provider contract](providers.md)). A temporary Debug harness on the signed-in Simulator exercised the app’s schedule start path with an existing read-only example.com title result and a daily 9 AM draft. The app returned the specific per-run limit explanation, kept the draft and saved no job. The optional key was removed, ChatGPT stayed signed in and OpenAI listed zero sessions, automations and vaults.
 
 The portable test checks one capped attempt and no fallback. The updated sheet was not visually verified. Live creation, Run now, receipts and alerts remain blocked; no physical device was tested.
+
+## Household approval in the personal tour
+
+**Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
+
+Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.

@@ -2705,7 +2705,6 @@ final class Store: ObservableObject {
             ]
             lisbon.anchor = lisbon.turns.first?.id
 
-            let renewalQuestion = "Renew the annual bike-share pass?"
             var home = Channel(name: "Home")
             home.savedItems = [
                 BriefItem(
@@ -2717,13 +2716,22 @@ final class Store: ObservableObject {
                 ),
                 BriefItem(kind: .decision, text: "Ask me before renewing anything.", shared: true),
             ]
-            home.turns = [
-                Turn(
-                    prompt: renewalQuestion,
-                    workers: [
-                        Worker(
-                            title: "Bike-share renewal", instructions: [renewalQuestion], phase: .blocked,
-                            note: "Renew the bike-share pass, or switch to pay-as-you-go?")
+            let boilerQuestion = "Is the boiler service booked? Put it on the Family calendar if it is."
+            let boiler = Turn(
+                prompt: boilerQuestion,
+                workers: [
+                    Worker(
+                        title: "Email check", instructions: [boilerQuestion], phase: .finished,
+                        answer: "Northside Heating confirmed Tuesday at 9:00. Someone needs to be home.")
+                ])
+            home.turns = [boiler]
+            home.writes = [
+                WriteProposal(
+                    channel: home.id, origin: boiler.id, adapter: TourCalendarEvent().id,
+                    identity: WriteProposal.Identity(account: UUID(), provider: "iCloud", login: "Demo"),
+                    target: ["calendar": "Family", "when": "Tue 9:00–10:00 AM"],
+                    content: [
+                        "title": "Boiler service", "notes": "Northside Heating. Someone needs to be home.",
                     ])
             ]
 
