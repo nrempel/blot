@@ -47,7 +47,7 @@ From a non-technical person's perspective, however, **live use still feels fragi
 ### P0-3. Stopping a normal answer prints `Couldn't check` and duplicates the stop notice
 - **Screen:** Conversation (`Lisbon trip`) after tapping Stop mid-stream
 - **Screenshot:** `docs/research/product-pass-live/09-stopped-answer.jpg`
-- **What is wrong:** Stopping a normal personal-assistant answer (`We have four days in Lisbon in April with our 7-year-old…`) shows `Stopped · Stopped receiving on this iPhone. Usage may still count. · just now` in the header, and then immediately below the partial text prints: `Couldn't check · We have four days in Lisbon in April with our 7-: Stopped receiving on this iPhone. Usage may still count.` A non-technical person reads `Couldn't check` as an error, not a cancellation they just requested.
+- **What is wrong:** Stopping a normal personal-assistant answer shows `Stopped · Stopped receiving on this iPhone. Usage may still count. · just now` in the header, and then immediately below the partial text prints: `Couldn't check · <truncated prompt>-: Stopped receiving on this iPhone. Usage may still count.` A non-technical person reads `Couldn't check` as an error, not a cancellation they just requested.
 - **Exact copy or layout change:** Remove the `Couldn't check · <prompt>:` error block for user-initiated stops. Keep a single calm status line in the header: `Stopped` (with `Usage may still count` inside `How this was made` or a quiet one-line footer).
 
 ---
@@ -122,7 +122,7 @@ From a non-technical person's perspective, however, **live use still feels fragi
 - **Clean remote deletion with explicit confirmation (`Stopped. OpenAI's session is deleted. Partial results kept.`):** Deleting the hosted task actually deleted the session on OpenAI (verified `0` sessions via API) while honestly keeping the local partial result.
 - **Saved-key `Remove key` flow (`04-settings-key-saved.jpg`):** Tapping `Remove key` shows a clear inline explanation (`This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere.`) and cleanly removes the key from Keychain without touching the ChatGPT sign-in.
 - **Alerts with real sign-in (`05-alerts-saved.jpg`):** Unlike the first pass's test-server run, selecting `When it needs me` saved cleanly with a live ChatGPT sign-in, with clear quiet-hours controls (`10:00 PM` to `8:00 AM`).
-- **ChatGPT plan vs. API key separation:** Entering and deleting the OpenAI API key never disturbed Nick's ChatGPT sign-in or ordinary chat.
+- **ChatGPT plan vs. API key separation:** Entering and deleting the OpenAI API key never disturbed the existing ChatGPT sign-in or ordinary chat.
 
 ---
 
@@ -134,7 +134,7 @@ From a non-technical person's perspective, however, **live use still feels fragi
   - `GET /v1/agents/automations` → `200`, `count = 0`
   - `GET /v1/agents/vaults` → `404` (none created)
 - **Local Keychain cleanup verified in UI:** Removed API key via Settings → Connections → `Remove key` → `Delete key`; confirmed `Add API key` returned.
-- **ChatGPT sign-in preserved:** `Blot Sign-In` remains signed in with Nick's ChatGPT account intact.
+- **ChatGPT sign-in preserved:** `Blot Sign-In` remains signed in with the existing ChatGPT session intact.
 
 ## Not judged / Simulator-only boundaries
 
