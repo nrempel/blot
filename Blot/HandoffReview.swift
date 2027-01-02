@@ -76,6 +76,7 @@ private struct HandoffComposer: View {
                 problem = "Blot couldn’t save this. Nothing was sent."
                 return
             }
+            store.recordWriteDecision(proposal.id)
             added()
         } catch {
             problem = (error as? WriteProblem)?.message ?? "Blot couldn’t prepare this."

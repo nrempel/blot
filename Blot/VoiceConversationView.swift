@@ -667,15 +667,13 @@
                     AccessibilityNotification.Announcement(status).post()
                 }
             }
-            .sensoryFeedback(trigger: state) { _, next in
+            .inkHaptic(.voiceActivity, trigger: state) { _, next in
                 switch next {
-                case .listening, .thinking, .speaking, .paused: .impact(weight: .light, intensity: 0.55)
-                default: nil
+                case .listening, .thinking, .speaking, .paused: true
+                default: false
                 }
             }
-            .sensoryFeedback(trigger: audio.muted) { _, _ in
-                state == .idle ? nil : .selection
-            }
+            .inkHaptic(.selection, trigger: audio.muted) { _, _ in state != .idle }
             .onReceive(
                 NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
                     .receive(on: RunLoop.main)
@@ -924,6 +922,7 @@
         }
 
         private func close() {
+            if state != .idle || audio.preparing { store.voiceStopFeedback += 1 }
             audio.end()
             dismiss()
         }

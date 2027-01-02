@@ -53,6 +53,7 @@ struct Conversation: View {
     @Environment(\.dynamicTypeSize) var typeSize: DynamicTypeSize
     @Environment(\.inkReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     var channel: Channel { store.channel }
@@ -110,7 +111,7 @@ struct Conversation: View {
                         }
                     }
                     .environment(\.workStatusTick, now)
-                    .sensoryFeedback(trigger: landedChannel) { _, landed in landed == nil ? nil : .success }
+                    .inkHaptic(.created, trigger: landedChannel) { _, landed in landed != nil }
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }
@@ -466,7 +467,13 @@ struct Conversation: View {
     var body: some View {
         let content = presentations.inkConversationFeedback(
             sent: store.acceptedTurn, created: store.creationFeedback,
-            channel: signedOut ? nil : store.state.selected)
+            channel: signedOut ? nil : store.state.selected, landed: landedChannel
+        )
+        .inkHaptic(.needsYou, trigger: store.decisionFeedback) { _, _ in scenePhase == .active }
+        .inkHaptic(.stopConfirmed, trigger: store.voiceStopFeedback)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            store.decisionFeedbackActive = phase == .active
+        }
         return
             content
             .onChange(of: needsYouRequested, initial: true) { _, show in

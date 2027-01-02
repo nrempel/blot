@@ -261,7 +261,31 @@ final class Store: ObservableObject {
     @Published var issue: String?
     @Published var acceptedTurn: UUID?
     @Published var creationFeedback = 0
+    @Published var voiceStopFeedback = 0
+    @Published private(set) var decisionFeedback = 0
+    var decisionFeedbackActive = false
+    private var reportedDecisions = Set<UUID>()
     private var liftedTurn: UUID?
+
+    func recordDecisionArrival(_ attempt: Worker, in channelID: UUID) {
+        guard attempt.phase == .running,
+            let origin = state.channels.first(where: { $0.id == channelID }),
+            let worker = origin.liveTurns.lazy.flatMap(\.workers).first(where: { $0.id == attempt.id }),
+            worker.generation == attempt.generation,
+            worker.phase == .blocked || worker.phase == .paused
+        else { return }
+        reportDecision(worker.generation)
+    }
+
+    func recordWriteDecision(_ id: UUID) {
+        guard state.write(id)?.needsDecision == true else { return }
+        reportDecision(id)
+    }
+
+    private func reportDecision(_ id: UUID) {
+        guard reportedDecisions.insert(id).inserted, decisionFeedbackActive, !away else { return }
+        decisionFeedback += 1
+    }
 
     func takeMessageLift(_ id: UUID) -> Bool {
         guard acceptedTurn == id, liftedTurn != id else { return false }
@@ -2699,6 +2723,7 @@ final class Store: ObservableObject {
                     state.channels[i].unread = state.selected != next.id
                 }
                 let saved = save()
+                if saved { recordDecisionArrival(worker, in: next.id) }
                 if let continued {
                     if saved, let notice = continuedNotice(worker, in: next.id) {
                         if await checkAlertAuthorization(), continued.isActive,

@@ -68,7 +68,8 @@ struct ChannelOpening: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.vertical, 24)
-        .sensoryFeedback(.selection, trigger: selections)
+        .inkEmptyState(active: !animateLanding)
+        .inkHaptic(.selection, trigger: selections)
     }
 
     private var showStarters: Bool {

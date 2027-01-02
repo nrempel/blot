@@ -145,8 +145,8 @@ extension View {
         modifier(InkEntrance(active: active, rise: 8, motion: .standard, consume: consume))
     }
 
-    func inkEmptyState() -> some View {
-        modifier(InkEntrance(active: true, rise: 6, motion: .gentle, consume: { true }))
+    func inkEmptyState(active: Bool = true) -> some View {
+        modifier(InkEntrance(active: active, rise: 6, motion: .gentle, consume: { true }))
     }
 
     func inkFirstTokenAppear(hasContent: Bool) -> some View {
