@@ -68,9 +68,14 @@ if setting 'BLOT_(ENTITLEMENTS|APP_ENTITLEMENTS|FREE_TEAM_FLAGS)(_[A-Z]+)?' >/de
 fi
 
 # Both GitHub App client IDs are optional and public. Neither is ever a client secret.
+# Each pattern matches what the app accepts for that setting.
 for key in BLOT_GITHUB_CLIENT_ID BLOT_GITHUB_WRITE_CLIENT_ID; do
     id=$(setting "$key" || :)
-    if [ -n "$id" ] && ! printf '%s\n' "$id" | grep -Eq '^[A-Za-z0-9.]{8,64}$'; then
+    case "$key" in
+        BLOT_GITHUB_CLIENT_ID) shape='^[A-Za-z0-9._-]{8,64}$' ;;
+        *) shape='^[A-Za-z0-9.]{8,64}$' ;;
+    esac
+    if [ -n "$id" ] && ! printf '%s\n' "$id" | grep -Eq "$shape"; then
         fail "$key in $config does not look like a GitHub App client ID (for example, Iv23li...). Remove it or see docs/providers.md."
     fi
 done
