@@ -11,7 +11,7 @@ These are open and block App Store review, not internal TestFlight:
 - Sign-in and live answers have not been verified on a physical iPhone. Finish the [sign-in runbook](verify-sign-in.md) first, then reread the description and remove anything that did not work.
 - GitHub Pages is not enabled yet, so the support, marketing and privacy policy URLs below return 404. Enable Pages as described in the [release checklist](release.md#before-app-store-review).
 - The [privacy policy](privacy-policy.md) is still marked as a draft, and the app has no in-app link to it.
-- **Use a computer**, the optional OpenAI API key feature, is in the composer menu but has never run a live session against OpenAI. Leave its paragraphs out until it is verified. Scheduled jobs on the key are not in the app.
+- **Use a computer**, the optional OpenAI API key feature, is in the composer menu. It is verified live in the Simulator, not yet on a physical iPhone: a [run with a real API key](progress.md#live-agents-api-verification-on-simulator-pr-63--74) asked before opening a site, stopped on request and returned a correct answer. Leave its paragraphs out until it is verified on a device. Scheduled jobs on the key are not in the app on `main`.
 
 ## Names and text
 
@@ -70,7 +70,7 @@ GOOD TO KNOW
 
 If the build enables publishing to GitHub, replace the last YOUR DATA bullet with: `• Blot asks before anything consequential. Before it publishes to GitHub, you review the exact destination and text and approve it.` If it enables Microsoft 365, add Outlook mail and calendar to the read-only bullet and a review-notes paragraph for the connection.
 
-Add this paragraph under YOUR ACCOUNT, YOUR PLAN only once Use a computer is verified against OpenAI:
+Add this paragraph under YOUR ACCOUNT, YOUR PLAN only once Use a computer is verified on a physical iPhone:
 
 ```text
 OPTIONAL: YOUR OWN OPENAI API KEY
