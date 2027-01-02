@@ -225,10 +225,15 @@ struct Assignment: View {
         worker.canRetry && store.canRequest && !store.tour
     }
 
+    private func canContinue(_ worker: Worker) -> Bool {
+        canRetry(worker) && worker.canContinueAnswer && store.channel.archived != true
+            && !store.sourceTour && store.channel.reply(to: worker.id).isEmpty
+    }
+
     private func resolveButton(_ worker: Worker) -> some View {
         Button(
             store.tour
-                ? "Use current findings" : (worker.answer.isEmpty ? "Close request" : "Keep partial work")
+                ? "Use current findings" : (worker.answer.isEmpty ? "Close request" : "Keep partial")
         ) {
             store.resolve(worker, in: turn.id)
         }
@@ -396,17 +401,21 @@ struct Assignment: View {
                         Label("Open thread", systemImage: "arrow.turn.down.right")
                     }
                     .accessibilityHint("Review the request from " + worker.title)
+                } else if worker.isPlanPaused && !canRetry(worker) {
+                    planRecoveryStep(worker)
                 } else if canRetry(worker) {
-                    retryButton(worker)
+                    recoveryButton(worker)
                 } else if worker.lostAccess != nil, worker.phase == .blocked {
                     NavigationLink(value: Route.worker(route(for: worker))) {
-                        Label("Reconnect or skip", systemImage: "arrow.turn.down.right")
+                        Label("Reconnect", systemImage: "arrow.turn.down.right")
                     }
-                    .accessibilityHint("Open " + worker.title)
+                    .accessibilityHint("Reconnect " + (worker.lostAccess ?? worker.title))
                 } else {
                     resolveButton(worker)
                 }
             }.buttonStyle(.bordered)
+        } else if let worker = turn.workers.first(where: { $0.phase == .stopped && canRetry($0) }) {
+            recoveryButton(worker).buttonStyle(.bordered)
         } else if let worker = turn.workers.first(where: { !$0.deviceGaps.isEmpty }),
             !store.tour, !store.sourceTour, store.channel.archived != true
         {
@@ -538,7 +547,51 @@ struct Assignment: View {
             Button("Read aloud", systemImage: "speaker.wave.2") { presentation = .read(spoken) }
                 .accessibilityHint("Plays this answer using iPhone speech")
         }
-        if canRetry(worker), turn.needsDecision?.id != worker.id { retryButton(worker) }
+        if canRetry(worker), turn.needsDecision?.id != worker.id, worker.phase != .stopped {
+            retryButton(worker)
+        }
+    }
+
+    @ViewBuilder private func planRecoveryStep(_ worker: Worker) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let retryAfter = store.state.planRetryAfter, retryAfter > .now {
+                TimelineView(.explicit([Date.now, retryAfter])) { context in
+                    if context.date < retryAfter {
+                        let time = retryAfter.formatted(
+                            date: Calendar.current.isDateInToday(retryAfter) ? .omitted : .abbreviated,
+                            time: .shortened)
+                        Label("Try again after " + time, systemImage: "clock")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("worker-retry-after")
+                    }
+                }
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { planRecoveryButtons(worker) }
+                VStack(alignment: .leading, spacing: 8) { planRecoveryButtons(worker) }
+            }
+        }
+    }
+
+    @ViewBuilder private func planRecoveryButtons(_ worker: Worker) -> some View {
+        if store.state.requestPause == .limit && !store.testServerMode {
+            Link("Manage usage", destination: PlanPause.usage)
+        }
+        if !worker.answer.isEmpty || store.testServerMode || store.state.requestPause != .limit {
+            resolveButton(worker)
+        }
+    }
+
+    @ViewBuilder private func recoveryButton(_ worker: Worker) -> some View {
+        if canContinue(worker) {
+            Button("Resume", systemImage: "arrow.right.circle") {
+                store.reviewContinuation(worker, at: route(for: worker))
+            }
+            .accessibilityIdentifier("resume-work")
+            .accessibilityHint("Review the partial answer before resuming " + worker.title)
+        } else {
+            retryButton(worker)
+        }
     }
 
     @ViewBuilder private func moreWorkerActions(_ worker: Worker) -> some View {
@@ -554,7 +607,8 @@ struct Assignment: View {
     }
 
     private func retryButton(_ worker: Worker) -> some View {
-        Button("Review retry", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
+        Button("Try again", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
+            .accessibilityIdentifier("try-again")
             .accessibilityHint("Review a new request for " + worker.title)
     }
 

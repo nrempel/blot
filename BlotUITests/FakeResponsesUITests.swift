@@ -480,9 +480,11 @@ final class FakeResponsesUITests: XCTestCase {
         type("Keep this unsent draft", in: draft(app))
         workingStop(in: app).tap()
         XCTAssertEqual(draft(app).value as? String, "Keep this unsent draft")
-        // A stop the person asked for is one calm line, not a failure.
+        // A stop the person asked for shows a short human cause and one clear recovery action.
         XCTAssertTrue(
-            status("Start a slow response, Stopped, just now", in: app).waitForExistence(timeout: 8))
+            status("Start a slow response, Stopped, You stopped this, just now", in: app)
+                .waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["try-again"].waitForExistence(timeout: 8))
         XCTAssertFalse(labelled("Couldn't check", in: app.staticTexts).exists)
         XCTAssertFalse(labelled("Usage may still count", in: app.staticTexts).exists)
         capture("stopped-answer", in: app)
@@ -508,9 +510,9 @@ final class FakeResponsesUITests: XCTestCase {
         let app = try launch("cancel-draft")
         send("Stop before answer", in: app)
         tap(app.buttons["working-stop"], in: app)
-        let stopped = status("Stop before answer, Stopped, By you", in: app)
+        let stopped = status("Stop before answer, Stopped, You stopped this", in: app)
         XCTAssertTrue(stopped.waitForExistence(timeout: 8))
-        let retry = app.buttons["Review retry"]
+        let retry = app.buttons["try-again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
         tap(retry, in: app)
         XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
@@ -533,8 +535,9 @@ final class FakeResponsesUITests: XCTestCase {
         app.terminate()
         app.launch()
         XCTAssertTrue(
-            status("Interrupted on this iPhone. No automatic retry.", in: app)
+            status(", Paused when Blot closed,", in: app)
                 .waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["resume-work"].waitForExistence(timeout: 8))
         XCTAssertTrue(partial.exists)
         XCTAssertEqual(draft(app).value as? String, "Keep this follow-up draft")
         capture("kill-relaunch", in: app)
@@ -545,7 +548,7 @@ final class FakeResponsesUITests: XCTestCase {
         send("Check plan allowance", in: app)
         let limit = app.staticTexts["Test server usage limit reached"]
         XCTAssertTrue(limit.waitForExistence(timeout: 12))
-        XCTAssertTrue(status(", Paused,", in: app).exists)
+        XCTAssertTrue(status(", Paused, Usage limit reached,", in: app).exists)
         XCTAssertFalse(app.buttons["send"].exists)
         capture("usage-limit", in: app)
         app.buttons["Resume requests…"].tap()
@@ -564,7 +567,7 @@ final class FakeResponsesUITests: XCTestCase {
         send("Check revoked access", in: app)
         XCTAssertTrue(app.buttons["Reconnect test server"].waitForExistence(timeout: 12))
         XCTAssertTrue(
-            status(", Needs you, Test server access was revoked.", in: app)
+            status(", Needs you, Test server access was revoked", in: app)
                 .waitForExistence(timeout: 12))
         XCTAssertFalse(app.buttons["send"].exists)
         capture("revocation", in: app)
@@ -578,16 +581,15 @@ final class FakeResponsesUITests: XCTestCase {
         send("Check retry behavior", in: app)
         XCTAssertTrue(app.staticTexts["Partial answer before disconnect."].waitForExistence(timeout: 12))
         XCTAssertTrue(status(", Paused, Connection", in: app).waitForExistence(timeout: 45))
-        let retry = app.buttons["Review retry"].firstMatch
-        XCTAssertTrue(retry.waitForExistence(timeout: 15))
-        assertAboveComposer(retry, in: app)
+        let resume = app.buttons["resume-work"].firstMatch
+        XCTAssertTrue(resume.waitForExistence(timeout: 15))
+        assertAboveComposer(resume, in: app)
         capture("retry-action", in: app)
-        retry.tap()
-        XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
-        let confirm = app.buttons["Retry this task"]
+        resume.tap()
+        XCTAssertTrue(app.navigationBars["Continue from here?"].waitForExistence(timeout: 8))
+        let confirm = app.buttons["Send and continue"]
         XCTAssertTrue(confirm.exists)
         capture("review-retry", in: app)
-        app.revealInReview(app.buttons["Read partial answer"])
         app.revealInReview(labelled("OpenAI receives the reviewed messages", in: app.staticTexts))
         capture("retry-bottom", in: app)
         confirm.tap()

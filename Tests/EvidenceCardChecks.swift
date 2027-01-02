@@ -24,9 +24,9 @@ enum EvidenceCardChecks {
         assert(waiting.age == nil)
         var requestedStop = Worker(title: prompt, instructions: [prompt], phase: .stopped)
         requestedStop.note = requestedStop.stoppedNotice
-        assert(WorkStatus(worker: requestedStop, now: now).statusLine == "Stopped · By you")
+        assert(WorkStatus(worker: requestedStop, now: now).statusLine == "Stopped · You stopped this")
         requestedStop.answer = "Partial finding"
-        assert(WorkStatus(worker: requestedStop, now: now).fact.isEmpty)
+        assert(WorkStatus(worker: requestedStop, now: now).fact == "You stopped this")
         requestedStop.note = "Connection lost"
         assert(WorkStatus(worker: requestedStop, now: now).fact == "Connection lost")
         var permission = Worker(
@@ -128,6 +128,129 @@ enum EvidenceCardChecks {
             phase: .finished, fact: "Checked all three sources", lastConfirmed: now, now: now,
             hasEvidence: true)
         assert(scheduled.statusLine == "Ready · Checked all three sources · just now")
-        print("Evidence card checks passed: five words, stop confirmation, age, coverage and source styling")
+
+        // Audit every terminal and paused worker state: each produces a short human cause
+        // and preserves partial answers with an obvious recovery path.
+        // 1. Stopped by user
+        var userStopped = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .stopped, answer: "Partial text")
+        userStopped.note = userStopped.stoppedNotice
+        assert(userStopped.stoppedOnRequest && userStopped.canRetry && userStopped.answer == "Partial text")
+        assert(
+            WorkStatus(worker: userStopped, now: now).statusLine == "Stopped · You stopped this · just now")
+
+        // 2. Stopped by follow-up (voice interruption + web pages off + replaced by correction)
+        var followUpStopped = userStopped
+        followUpStopped.voiceInterruptedContext = true
+        assert(
+            WorkStatus(worker: followUpStopped, now: now).statusLine
+                == "Stopped · Stopped by your follow-up · just now")
+        var pagesOff = Worker(
+            title: "Pages", instructions: ["Read"], updated: now, phase: .stopped,
+            note: "Web pages turned off. " + userStopped.stoppedNotice)
+        assert(WorkStatus(worker: pagesOff, now: now).fact == "Web pages turned off")
+        pagesOff.note = "Replaced by your correction. OpenAI started this response."
+        assert(WorkStatus(worker: pagesOff, now: now).fact == "Stopped by your follow-up")
+
+        // 3. App killed / relaunch
+        var relaunched = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .paused,
+            note: "Interrupted on this iPhone. No automatic retry.", answer: "Partial before kill")
+        assert(
+            relaunched.canRetry && relaunched.canContinueAnswer && relaunched.answer == "Partial before kill")
+        assert(
+            WorkStatus(worker: relaunched, now: now).statusLine
+                == "Paused · Paused when Blot closed · just now")
+        relaunched.note = "Paused when you signed out. Interrupted on this iPhone. No automatic retry."
+        assert(WorkStatus(worker: relaunched, now: now).fact == "Paused when you signed out")
+
+        // 4. iOS ended background task
+        var bgPaused = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .paused,
+            note: "Paused in background at 12:04 PM", answer: "Partial in background")
+        bgPaused.retryable = true
+        assert(bgPaused.canRetry && bgPaused.canContinueAnswer)
+        assert(WorkStatus(worker: bgPaused, now: now).fact == "Paused in background")
+        bgPaused.note = "Paused when iOS ended background time."
+        assert(WorkStatus(worker: bgPaused, now: now).fact == "Paused when iOS ended background time")
+
+        // 5. Network loss
+        var netPaused = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .paused,
+            note: "Connection lost at 12:04 PM", answer: "Partial before disconnect")
+        netPaused.networkPaused = true
+        netPaused.retryable = true
+        assert(netPaused.canRetry && netPaused.canContinueAnswer)
+        assert(WorkStatus(worker: netPaused, now: now).statusLine == "Paused · Connection lost · just now")
+        let offline = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .blocked,
+            note: Problem.transport(URLError(.notConnectedToInternet)).message)
+        assert(WorkStatus(worker: offline, now: now).fact == "You’re offline")
+
+        // 6. ChatGPT plan limit
+        var planLimited = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .paused,
+            note: Problem.limit.message, answer: "Partial before limit")
+        planLimited.planPaused = true
+        planLimited.retryable = true
+        assert(planLimited.isPlanPaused && planLimited.answer == "Partial before limit")
+        assert(
+            WorkStatus(worker: planLimited, now: now).statusLine
+                == "Paused · Usage limit reached · just now")
+
+        // 7. Revoked access
+        var revoked = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .blocked,
+            note: Problem.login.message, answer: "Partial before revoke")
+        revoked.lostAccess = "ChatGPT"
+        assert(
+            WorkStatus(worker: revoked, now: now).statusLine
+                == "Needs you · ChatGPT access revoked · just now")
+
+        // 8. Provider error
+        var providerErr = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .blocked,
+            note: "OpenAI encountered a server error. Check the request before trying again later.",
+            answer: "Partial before 500")
+        providerErr.retryable = true
+        assert(
+            providerErr.canRetry && WorkStatus(worker: providerErr, now: now).fact == "OpenAI server error")
+        providerErr.note = "OpenAI stopped this response because of a content filter."
+        providerErr.retryable = false
+        assert(
+            !providerErr.canRetry
+                && WorkStatus(worker: providerErr, now: now).fact == "Blocked by content filter")
+
+        // 9. Hosted run failure
+        var hosted = ComputerTask(prompt: "Run checks")
+        hosted.state = .stopped
+        hosted.failed = true
+        hosted.note = ComputerTask.explain("idle_timeout").note
+        assert(hosted.statusSummary == "Stopped · Timed out")
+        hosted.note = ComputerTask.explain("internal_error").note
+        assert(hosted.statusSummary == "Stopped · Hosted run failed")
+        hosted.state = .paused
+        hosted.failed = false
+        hosted.note = ComputerTask.explain("authentication_error").note
+        assert(hosted.statusSummary == "Paused · API key rejected")
+        hosted.note = ComputerTask.explain("session_budget_exceeded").note
+        assert(hosted.statusSummary == "Paused · Spend limit reached")
+
+        // 10. Withheld request
+        var withheld = Worker(
+            title: "Test", instructions: ["Test"], updated: now, phase: .paused,
+            note: "Paused before sending. No automatic retry.")
+        withheld.requestWithheld = true
+        assert(withheld.canRetry && WorkStatus(worker: withheld, now: now).fact == "Paused before sending")
+        withheld.phase = .stopped
+        withheld.note = withheld.stoppedNotice
+        assert(WorkStatus(worker: withheld, now: now).fact == "Stopped before sending")
+        withheld.phase = .blocked
+        withheld.withholdChangedContext()
+        assert(WorkStatus(worker: withheld, now: now).fact == "Held for review")
+
+        print(
+            "Evidence card checks passed: five words, stop confirmation, age, coverage, all 10 recovery states and source styling"
+        )
     }
 }

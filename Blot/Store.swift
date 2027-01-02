@@ -504,7 +504,8 @@ final class Store: ObservableObject {
             live.filter {
                 $0.phase == .running
                     && $0.readings?.contains { $0.page?.failure == nil && $0.page != nil } == true
-            })
+            },
+            notePrefix: "Web pages turned off. ")
     }
 
     func muteResults(_ muted: Bool) {
@@ -1505,7 +1506,9 @@ final class Store: ObservableObject {
         stopReceiving([worker], keepVoiceContext: true)
     }
 
-    private func stopReceiving(_ workers: [Worker], keepVoiceContext: Bool = false) {
+    private func stopReceiving(
+        _ workers: [Worker], keepVoiceContext: Bool = false, notePrefix: String? = nil
+    ) {
         var next = state
         var cancelled = [UUID]()
         for worker in workers {
@@ -1513,7 +1516,7 @@ final class Store: ObservableObject {
                 worker.id, generation: worker.generation, allowPaused: !keepVoiceContext
             ) {
                 $0.phase = .stopped
-                $0.note = $0.stoppedNotice
+                $0.note = (notePrefix ?? "") + $0.stoppedNotice
                 $0.voiceInterruptedContext = keepVoiceContext ? true : nil
             }
             if current { cancelled.append(worker.id) }

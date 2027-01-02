@@ -417,7 +417,7 @@ final class BlotUITests: XCTestCase {
                     let menu = app.buttons["assignment-menu"]
                     XCTAssertTrue(menu.waitForExistence(timeout: 12))
                     menu.tap()
-                    let keep = app.buttons["Keep partial work"]
+                    let keep = app.buttons["Keep partial"]
                     XCTAssertTrue(keep.waitForExistence(timeout: 12))
                     keep.tap()
                     let stopped = app.staticTexts.matching(

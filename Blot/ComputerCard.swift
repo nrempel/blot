@@ -60,9 +60,8 @@ private struct ComputerCard: View {
     private var statusTitle: String {
         if stopping && task.settled { return "Deleting…" }
         if stopping || (task.stopRequested == true && !task.settled) { return "Stopping…" }
-        if task.failed { return "Stopped · Failed" }
         if runningOnOpenAI { return "Working · on OpenAI · your API key" }
-        return task.state.rawValue
+        return task.statusSummary
     }
 
     var body: some View {
@@ -232,6 +231,15 @@ private struct ComputerCard: View {
 
     @ViewBuilder private var controls: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if task.state == .stopped && task.failed {
+                Button("Try again") { computers.retryTask(task, in: channel) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("computer-try-again")
+            } else if task.state == .paused && task.note.contains("API key") {
+                Button("Reconnect") { computers.reconnectKey(for: task.id, in: channel) }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("computer-reconnect")
+            }
             if task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }
                     .accessibilityIdentifier("computer-check")
@@ -457,7 +465,23 @@ struct ComputerSetupSheet: View {
     }
 
     var body: some View {
-        if setup.isKeepGoing {
+        if case .replaceKey(let taskID) = setup.mode {
+            NavigationStack {
+                Form {
+                    ComputerKeyEntry(computers: computers) {
+                        dismiss()
+                        Task { await computers.check(taskID) }
+                    }
+                }
+                .navigationTitle("Replace API key")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                }
+            }
+        } else if setup.isKeepGoing {
             keepGoingSheet
         } else {
             computerSheet

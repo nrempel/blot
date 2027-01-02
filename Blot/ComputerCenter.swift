@@ -45,14 +45,20 @@ struct ComputerSetup: Identifiable, Equatable {
         case repeatOnce
         case keepGoingNew
         case keepGoingHandoff(turn: UUID, worker: UUID)
+        case replaceKey(task: UUID)
     }
     let id = UUID()
     var prompt: String
     let channel: UUID
     var mode: Mode = .computer
     var transcript: String? = nil
+    var fromRetry = false
 
-    var isKeepGoing: Bool { mode != .computer && mode != .repeatOnce }
+    var isKeepGoing: Bool {
+        if case .keepGoingNew = mode { return true }
+        if case .keepGoingHandoff = mode { return true }
+        return false
+    }
 }
 
 /// Owns hosted computer work for one local account. Chat never reads the
@@ -223,6 +229,31 @@ struct ComputerSetup: Identifiable, Equatable {
             transcript: channelTranscript(for: channel))
     }
 
+    /// Opens a retry sheet for a failed hosted run without touching an unsent channel draft,
+    /// preserving Keep Going transcript context when applicable.
+    func retryTask(_ task: ComputerTask, in channel: UUID) {
+        guard store != nil else { return }
+        let text = task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        load()
+        if task.taskKind == .keepGoing {
+            guard hasSavedKey else { return }
+            setup = ComputerSetup(
+                prompt: text, channel: channel, mode: .keepGoingNew,
+                transcript: channelTranscript(for: channel, partialAnswer: task.answer),
+                fromRetry: true)
+        } else {
+            setup = ComputerSetup(prompt: text, channel: channel, fromRetry: true)
+        }
+    }
+
+    /// Opens the API key replacement flow for a paused hosted run and re-checks it after saving.
+    func reconnectKey(for taskID: UUID, in channel: UUID) {
+        guard store != nil else { return }
+        load()
+        setup = ComputerSetup(prompt: "", channel: channel, mode: .replaceKey(task: taskID))
+    }
+
     /// Opt-in per-task handoff for a running local worker. Hidden and ignored without a saved API key.
     func requestHandoff(worker workerID: UUID, in channel: UUID) {
         guard let store, hasSavedKey else { return }
@@ -289,6 +320,13 @@ struct ComputerSetup: Identifiable, Equatable {
             identity = found
             connected = true
             loaded = true
+            let stale = following
+            following.removeAll()
+            for active in stale.values { active.cancel() }
+            for active in stale.values { await active.value }
+            if key == candidate {
+                for id in stale.keys where task(id)?.needsReconcile == true { follow(id) }
+            }
             await findStrays()
             return nil
         } catch let failure as ComputerFailure {
@@ -398,7 +436,9 @@ struct ComputerSetup: Identifiable, Equatable {
         let task = made
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
         let draft = store.state.channels[index].draft
-        if pending.mode != .repeatOnce && draft == pending.prompt { store.state.channels[index].draft = "" }
+        if pending.mode != .repeatOnce && !pending.fromRetry && draft == pending.prompt {
+            store.state.channels[index].draft = ""
+        }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }

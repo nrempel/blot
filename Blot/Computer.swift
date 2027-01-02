@@ -716,6 +716,24 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
 
     var settled: Bool { state == .ready || state == .stopped }
 
+    /// Short human cause for terminal and paused hosted run states.
+    var statusSummary: String {
+        if failed {
+            if note.contains("timed out") { return "Stopped · Timed out" }
+            if note.contains("without an answer") { return "Stopped · No answer returned" }
+            if note.contains("Failed to start") { return "Stopped · Couldn’t start" }
+            return "Stopped · Hosted run failed"
+        }
+        if state == .paused {
+            if note.contains("spend limit") { return "Paused · Spend limit reached" }
+            if note.contains("credit balance") { return "Paused · API credits used up" }
+            if note.contains("API key") { return "Paused · API key rejected" }
+            if note.contains("is busy") { return "Paused · OpenAI is busy" }
+            if note.contains("Not started") { return "Paused · Not started" }
+        }
+        return state.rawValue
+    }
+
     /// Only a tool the person saw listed for a server chosen for this task.
     func permits(_ action: ComputerAction) -> Bool {
         guard action.kind == .tool, let server = action.server, let name = action.name else { return false }
