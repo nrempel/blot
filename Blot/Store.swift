@@ -570,6 +570,25 @@ final class Store: ObservableObject {
         clearPublicChange(channel.repositoryCheck?.id)
     }
 
+    /// The person's answer for this channel. Turning it off stops any page
+    /// still being opened before its text reaches the model.
+    func allowWebPages(_ allowed: Bool) {
+        channel.webPages = allowed
+        save()
+        guard !allowed else { return }
+        // A read in progress ends with a receipt for what it contacted.
+        // Only loaded history can hold running work.
+        let live = channel.liveTurns.flatMap(\.workers)
+        for worker in live { pageJobs[worker.id]?.cancel() }
+        // A running request resends page text it already read with every
+        // later round, so it stops here.
+        stopReceiving(
+            live.filter {
+                $0.phase == .running
+                    && $0.readings?.contains { $0.page?.failure == nil && $0.page != nil } == true
+            })
+    }
+
     func muteResults(_ muted: Bool) {
         channel.muteResults = muted
         if muted {
@@ -626,6 +645,9 @@ final class Store: ObservableObject {
 
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
+    var pages = PageReader.system
+    /// Page reads in progress, by worker, so turning pages off can end them.
+    private var pageJobs = [UUID: Task<PageOutcome, Error>]()
     @Published private(set) var responseWindow: ResponseWindow?
     @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
@@ -4516,6 +4538,32 @@ final class Store: ObservableObject {
         return WorkerRoute(channel: home.channel, turn: turn.id, worker: worker.id)
     }
 
+    /// Ask for one living-document update as an ordinary request in the open channel.
+    /// The rest of living documents is in LivingDocument.swift.
+    func startDocumentRefresh(_ id: UUID, manual: Bool, now: Date = .now) -> Bool {
+        let index = resolvedSelectedIndex()
+        guard !tour, !locked, canRequest, !state.channels[index].turnsDeferred,
+            let document = state.channels[index].document(id), document.refresh == nil
+        else { return false }
+        var worker = Worker(title: "Living document", instructions: [document.updateRequest])
+        worker.requestWithheld = true
+        let turn = Turn(prompt: "Update “" + document.title + "”", omitFromContext: true, workers: [worker])
+        var next = state
+        next.channels[index].turns.append(turn)
+        next.channels[index].changeDocument(id) {
+            $0.begin(
+                DocumentRefresh(
+                    turn: turn.id, worker: worker.id, started: now, base: document.version, manual: manual))
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        run(worker, in: next.channels[index], review: nil)
+        return true
+    }
+
     private func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
         allowSecondTool: Bool = false
@@ -4550,6 +4598,90 @@ final class Store: ObservableObject {
         for worker in workers {
             run(
                 worker, in: next, review: review, draftScope: draftScope, allowSecondTool: allowSecondTool)
+        }
+    }
+
+    /// Declined channels never see the tool. An unanswered channel sees it
+    /// so the first request can ask inline. Permission is read from the
+    /// live channel before the fetch and again before the text is used.
+    private func pageOpener(
+        for worker: Worker, in channel: Channel, input: [[String: String]], check: @escaping () throws -> Void
+    ) -> (@MainActor (String, Date) async throws -> PageOutcome)? {
+        guard channel.webPages != false else { return nil }
+        // Only addresses the person wrote or attached. Retrieved evidence
+        // such as GitHub titles is written by other people.
+        // Text left out of this request does not count either.
+        let written = Set(
+            channel.context(for: worker, includingEvidence: false).filter { $0["role"] == "user" }
+                .compactMap { $0["content"] } + [worker.passage?.modelContent].compactMap { $0 })
+        let texts = input.filter { $0["role"] == "user" }.compactMap { $0["content"] }.filter(
+            written.contains)
+        return { [weak self] address, date in
+            guard let self else { throw CancellationError() }
+            try Task.checkCancellation()
+            @MainActor func setting() -> Bool? {
+                self.state.channels.first(where: { $0.id == channel.id })?.webPages
+            }
+            // Every call leaves a receipt before its result is used.
+            @MainActor func record(_ outcome: PageOutcome) throws -> PageOutcome {
+                guard
+                    self.state.update(
+                        worker.id, generation: worker.generation,
+                        { current in
+                            current.recordTool(date, page: outcome.receipt)
+                            if let index = current.readings?.indices.last {
+                                current.readings?[index].followUpWithheld = true
+                            }
+                        })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
+                }
+                return outcome
+            }
+            guard let answer = setting() else {
+                throw PagePermission(host: PageReader.destination(address)?.host)
+            }
+            guard answer else {
+                // Turned off after this request started. Nothing is contacted.
+                return try record(
+                    PageReader.withheld(PageReceipt(host: PageReader.destination(address)?.host, url: nil)))
+            }
+            guard !self.away else {
+                throw Problem(
+                    "ChatGPT requested a web page while Blot was in the background. Nothing was opened. Keep Blot open if you retry.",
+                    recovery: .toolNeedsForeground)
+            }
+            try check()
+            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+            if self.state.update(worker.id, generation: worker.generation, { $0.note = "Opening a web page" })
+            {
+                self.scheduleSave()
+            }
+            let reader = self.pages
+            let read = Task {
+                try await reader.open(
+                    address, mentionedIn: texts, now: date, proceed: { @MainActor in setting() == true })
+            }
+            self.pageJobs[worker.id] = read
+            defer { self.pageJobs[worker.id] = nil }
+            var outcome = try await withTaskCancellationHandler {
+                try await read.value
+            } onCancel: {
+                read.cancel()
+            }
+            if Task.isCancelled {
+                // Turning pages off also stops a request that already read a
+                // page. Keep the receipt for what this read contacted.
+                _ = try? record(outcome)
+                throw CancellationError()
+            }
+            try check()
+            // Turned off while the page was read. Its text is not used.
+            if setting() != true, outcome.receipt.failure == nil {
+                outcome = PageReader.withheld(outcome.receipt)
+            }
+            return try record(outcome)
         }
     }
 
@@ -4589,6 +4721,7 @@ final class Store: ObservableObject {
                     worker.id, generation: worker.generation, reading: self.reading,
                     reviewingUpdates: self.reviewingUpdates, edit)
                 {
+                    self.state.settleDocuments(now: .now)
                     self.scheduleSave()
                 }
             }
@@ -4641,9 +4774,21 @@ final class Store: ObservableObject {
                     // Turning Calendar or Reminders off also holds a result already read.
                     let home = self.state.channels.first { $0.id == next.id }
                     let held = home?.liveTurns.lazy.flatMap(\.workers).first { $0.id == worker.id }
-                    if let kind = held?.currentReading?.data?.kind, home?.deviceData?.allowed(kind) == nil {
+                    // Every result of this request is resent with each follow-up,
+                    // not only the latest one.
+                    let sent = (held?.readings ?? []).filter {
+                        $0.instruction == (held?.instructions.count ?? 0) - 1
+                    }
+                    for kind in sent.compactMap({ $0.data?.kind })
+                    where home?.deviceData?.allowed(kind) == nil {
                         throw Problem(
                             kind.name + " was turned off for this channel. Blot did not send what it read.")
+                    }
+                    if home?.webPages != true,
+                        sent.contains(where: { $0.page != nil && $0.page?.failure == nil })
+                    {
+                        throw Problem(
+                            "Web pages were turned off for this channel. Blot did not send what it read.")
                     }
                     var sending = self.state
                     guard
@@ -4753,6 +4898,8 @@ final class Store: ObservableObject {
                             }
                             return calculation
                         },
+                        openPage: self.pageOpener(
+                            for: worker, in: next, input: input, check: { try check() }),
                         readData: { query, date in
                             try Task.checkCancellation()
                             guard !self.away else {
@@ -4802,6 +4949,7 @@ final class Store: ObservableObject {
                         })
                     change {
                         $0.completeToolResponse()
+                        $0.citePages()
                         $0.phase =
                             (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
                             ? .partial : .finished
@@ -4817,6 +4965,14 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if let request = error as? PagePermission {
+                        $0.pageRequest = request.host ?? "a web page"
+                        $0.retryable = true
+                        $0.note =
+                            "ChatGPT asked to open " + (request.host ?? "a web page")
+                            + ". Nothing was opened. Web pages are off in this channel."
+                        return
+                    }
                     if let pending = error as? PendingDeviceTool {
                         $0.pendingTool = pending
                         $0.retryable = true

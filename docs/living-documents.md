@@ -1,6 +1,6 @@
 # Living documents in Blot
 
-Status: **design specification. Nothing here is implemented yet.**
+Status: **first slice in progress.** Built and covered by portable tests: keeping a finished answer as a document, the channel page rows and pushed document page, append-only dated versions, no-change receipts, the **What changed** list, per-section and per-version source links, the person's own edits with held updates, restore, Markdown sharing, local persistence, **Update now** and the on-open routine on the ChatGPT plan. Not built: the inline suggestion beneath an answer, the compact transcript receipt (an update is an ordinary request in the conversation), sidebar attention entries, deterministic local pre-checks, per-section "Couldn't check", PDF export, CloudKit, and the Agents API scheduled route. Not yet verified on a device or with a real ChatGPT account. The model in section 10 is a sketch: documents are stored as `Channel.documents` in the existing JSON archive, not SwiftData. See [progress](progress.md#living-documents-first-slice).
 
 A **living document** is a durable, channel-scoped document — such as a trip plan, a renewal tracker, or a weekly brief — that starts from a useful Blot answer and stays current over time. It captures what people love about Claude Duet's **Make** tab ([duet research](research/duet.md)) while holding Blot's simplicity contract ([design plan](design.md), [simplicity research](research/simplicity.md)): **three places, no new tabs, no nested sheets, no rich-text editor, and never ahead of the truth.**
 

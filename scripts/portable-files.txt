@@ -1,8 +1,10 @@
 Blot/Brief.swift
+Blot/ChannelSuggestion.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
 Blot/ConnectorAuth.swift
 Blot/DeviceData.swift
+Blot/Dictation.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/GitHubConnection.swift
@@ -10,6 +12,7 @@ Blot/Identity.swift
 Blot/Inference.swift
 Blot/Ink/InkCore.swift
 Blot/IntentRouting.swift
+Blot/LivingDocument.swift
 Blot/ProactiveUpdates.swift
 Blot/Protocol.swift
 Blot/Results.swift
@@ -20,5 +23,6 @@ Blot/Storage.swift
 Blot/Store.swift
 Blot/Sync.swift
 Blot/VoiceConversation.swift
+Blot/WebPage.swift
 Blot/Workspace.swift
 Blot/WriteApproval.swift
