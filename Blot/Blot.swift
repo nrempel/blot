@@ -630,7 +630,7 @@ struct Conversation: View {
             .sheet(item: $recurringReview) { proposal in
                 ReminderSheet(
                     id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                    previewOnly: false, proposal: proposal)
+                    previewOnly: store.tour, proposal: proposal)
             }
             .sheet(item: $reminderRequest) { request in
                 ReminderSheet(
@@ -1457,7 +1457,7 @@ struct Conversation: View {
         let home: HomeRequest? = store.homeRequest.flatMap { $0 == skippedHome ? nil : $0 }
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
-        let reminder = store.recurringRevisit
+        let reminder = store.recurringRevisit ?? store.tourRoutine
         let schedule = channel.timingProposal()
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
