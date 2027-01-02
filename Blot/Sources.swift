@@ -45,6 +45,8 @@ struct SourceReview: View {
     @State private var repo: String
     @State private var dates: PublicHistory.ReviewDates
     private let suggestions: [String]
+    private let pastedRepository: String?
+    @State private var changingRepository = false
     @State private var defaultDates = false
     @State private var continuingFrom: Channel.ReviewContinuation?
     private var lastCheck: Channel.ReviewContinuation? {
@@ -106,6 +108,9 @@ struct SourceReview: View {
             ? channel.repositoryCheck : nil
         savedCheck = pending
         let links = PublicHistory.suggestedRepos(in: channel.draft)
+        pastedRepository =
+            pending == nil && channel.selection == nil && continuing == nil && links.count == 1
+            ? links.first : nil
         suggestions =
             pending == nil && channel.selection == nil && continuing == nil && links.count > 1 ? links : []
         if let pending, !pending.active {
@@ -129,7 +134,7 @@ struct SourceReview: View {
         let project = continuing.flatMap { $0 == channel.repo && channel.selection == nil ? $0 : nil }
         _continuingFrom = State(initialValue: project.flatMap { channel.nextReview(for: $0, now: .now) })
         let proposed = links.count > 1 ? nil : channel.suggestedRepo ?? channel.repo
-        _repo = State(initialValue: project ?? channel.selection?.repo ?? proposed ?? "")
+        _repo = State(initialValue: project ?? channel.selection?.repo ?? pastedRepository ?? proposed ?? "")
         let now = Date()
         if let window = channel.selection?.window {
             _dates = State(initialValue: .init(start: window.start, through: window.end))
@@ -170,7 +175,7 @@ struct SourceReview: View {
                 } else if let savedCheck, savedCheck.canRepeatWindow, !changingWindow {
                     recovery(savedCheck)
                 } else {
-                    privateAccess
+                    if pastedRepository == nil || privateAccount?.needsReconnect == true { privateAccess }
                     Section {
                         if !suggestions.isEmpty {
                             Menu("Choose a repository from your draft", systemImage: "link") {
@@ -179,10 +184,16 @@ struct SourceReview: View {
                                 }
                             }
                         }
-                        TextField("GitHub link or owner/project", text: $repo)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .focused($editing)
-                            .accessibilityIdentifier("public-repo")
+                        if pastedRepository == nil || changingRepository {
+                            TextField("GitHub link or owner/project", text: $repo)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .focused($editing)
+                                .accessibilityIdentifier("public-repo")
+                        } else {
+                            Button("Change repository") {
+                                changingRepository = true
+                            }
+                        }
                         if let lastCheck {
                             Toggle(
                                 isOn: Binding(
@@ -206,26 +217,32 @@ struct SourceReview: View {
                         }
                         if continuingFrom == nil || continuingFrom != lastCheck {
                             DatePicker(
-                                "From", selection: $dates.start, in: ...Date.now, displayedComponents: .date)
+                                "From", selection: $dates.start, in: ...Date.now, displayedComponents: .date
+                            )
+                            .accessibilityIdentifier("changes-from")
                             DatePicker(
                                 "Through", selection: $dates.through, in: ...Date.now,
-                                displayedComponents: .date)
+                                displayedComponents: .date
+                            )
+                            .accessibilityIdentifier("changes-through")
                         }
                     } header: {
                         Text(
                             (store.sourceTour ? "Fictional tour · " : "")
                                 + (privateAccount.map { "Repository · @" + $0.login } ?? "Public repository"))
                     } footer: {
-                        Text(
-                            (continuingFrom == nil || continuingFrom != lastCheck
-                                ? dateExplanation
-                                : "Time shown in " + TimeZone.current.identifier
-                                    + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
-                                + (privateAccount.map {
-                                    " GitHub receives the repository name and dates with @" + $0.login
-                                        + "’s read-only access."
-                                } ?? " GitHub receives the repository name and dates. No account is used.")
-                        )
+                        if pastedRepository == nil {
+                            Text(
+                                (continuingFrom == nil || continuingFrom != lastCheck
+                                    ? dateExplanation
+                                    : "Time shown in " + TimeZone.current.identifier
+                                        + ". Includes a one-second overlap at reviewed boundaries. A boundary commit may appear again.")
+                                    + (privateAccount.map {
+                                        " GitHub receives the repository name and dates with @" + $0.login
+                                            + "’s read-only access."
+                                    } ?? " GitHub receives the repository name and dates. No account is used.")
+                            )
+                        }
                     }.disabled(request != nil)
                     Section {
                         if request != nil {
@@ -235,7 +252,7 @@ struct SourceReview: View {
                             }
                             Button("Stop") { request = nil }
                         } else {
-                            Button("Preview commits", systemImage: "doc.text.magnifyingglass") {
+                            Button(readChangesLabel, systemImage: "doc.text.magnifyingglass") {
                                 editing = false
                                 problem = nil
                                 do {
@@ -257,9 +274,11 @@ struct SourceReview: View {
                         }
                     } footer: {
                         Text(
-                            "Read up to 40 commit titles on the default branch. Previewing stays on this iPhone. Choose what to include before sending."
+                            privateAccount.map { "Reads commits from GitHub with @" + $0.login + "." }
+                                ?? "Reads public commits from GitHub. No account used."
                         )
                     }
+                    if pastedRepository != nil && privateAccount == nil { privateAccess }
                     if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
                         privateAccount == nil, store.channel.repositoryCheck == nil,
                         store.channel.selection == nil
@@ -305,7 +324,10 @@ struct SourceReview: View {
                     }
                 }
             }
-            .navigationTitle(preview == nil ? "Public GitHub" : "Review commits")
+            .navigationTitle(
+                pastedRepository != nil
+                    ? "Review changes" : preview == nil ? "Public GitHub" : "Review commits"
+            )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -484,6 +506,13 @@ struct SourceReview: View {
             return "From midnight in " + zone + " until now."
         }
         return "Includes both dates in " + zone + "."
+    }
+
+    private var readChangesLabel: String {
+        let text = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let links = PublicHistory.suggestedRepos(in: text)
+        let destination = links.count == 1 ? (links.first ?? text) : text
+        return destination.isEmpty ? "Show changes" : "Show changes in " + destination
     }
 
     private var availableInstructions: String? {

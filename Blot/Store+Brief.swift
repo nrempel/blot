@@ -81,6 +81,7 @@ extension Store {
             guard let replacement = review.replacement else { return false }
             next.channels[index].installPreparation(replacement, for: review.current)
         }
+        next.channels[index].localProposalDraft = nil
         guard checkpointState(next) else {
             scheduleSave()
             return false

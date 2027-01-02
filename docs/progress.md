@@ -1903,6 +1903,12 @@ Local scripts/test.sh, strict lint and project checks passed. Tests covered a li
 
 Local scripts/test.sh, Swift parsing, strict lint and project checks passed. Controlled tests covered a restored alert, mixed titles, previously reviewed matches, ordering, a narrowed attachment with partial coverage, a replacement rule, wrong owner and partial results. Verify notification delivery after relaunch on iPhone and review the selection, VoiceOver order, Select all and cancellation in the next private walkthrough.
 
+## Proactive local alerts per channel
+
+Added opt-in per-channel proactive local notifications (`Blot/ProactiveUpdates.swift`, `Blot/ProactiveSettings.swift`) reusing `ReminderDelegate`, `ReminderTap`, `ReminderNavigation`, `IntentCoordinator`, and `Needs you`. Aligned with `docs/design.md` D7: each channel has one **Alerts** choice (**In Blot only** by default, **When it needs me**, or **When something changes**), with no duplicate quiet-hours UI (relying on iPhone Focus and passive/active interruption levels). Scans use `Channel.liveTurns` so deferred lazy history is never loaded from disk. Notification payloads use opaque UUIDs and fixed private text carrying no content, and request iOS notification permission only on first opt-in.
+
+Verified with `scripts/test.sh` (portable tests in `Tests/ProactiveChecks.swift` covering alert levels, turn-level bundling, deduplication, lazy history, privacy, interruption levels, permission gating, persistence, owner-scoped cancellation, and `IntentRouting` deep links), strict `swift-format lint`, and unsigned `xcodebuild build-for-testing` for iOS Simulator. Real local notification delivery on a locked physical iPhone, the system permission sheet, and tapping a delivered banner from the Lock Screen remain unverified until device testing.
+
 ## Verify a correction while both answers are arriving
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53165138152) and the [unsigned build and macOS tests](https://github.com/nrempel/blot/actions/runs/53165137803) passed on adc1344. A correction after partial text now retains the original response start time with the earlier model and answer. A private simulator session can observe steering-restored after a correction to one of two active replies. Blot compares the original sibling and replacement attempt with the same saved assignment. Local identifiers stay in memory for this check. The launcher sees only an empty marker.
@@ -2542,6 +2548,13 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D6: Composer
+
+- Send keeps its named reply target. Recognized local instructions post in the transcript with an **On this iPhone** proposal to review; a clear Stop still stops locally.
+- The composer shows one priority line. **Add** brings photo, file, source, earlier-answer and draft actions into the same sheet used for incoming shared items. A pasted GitHub link opens the change review with the date range and repository named before any read.
+- Linux: `scripts/test.sh` compiled and passed the portable composer checks for line priority, local proposals with no requests, and draft continuity. The aggregate run stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. Project surface checks and strict Swift formatter lint passed separately.
+- Native compilation, the composer UI tests, Dynamic Type, and the dictation, voice and camera interactions remain unverified.
+
 ## Live Simulator deep-link and notification follow-up (1c700a6)
 
 Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blot Sign-In` (Xcode 26.6 `17F113`, iOS 27.0 Simulator). These results are Simulator-only and were not verified on a physical device.
@@ -2556,3 +2569,10 @@ Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blo
 **Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
 
 No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
+
+## 2027-01-02 — D2 Ink and glass
+
+- Reused the type, ink, motion and haptic tokens, glass fallback, BrushLine, and previewable seal press, drying beads, count drop, receipt stamp and nap in `Blot/Ink/`. `Ink.swift` uses the shared companion haptic and writing-surface glass while retaining the solid, outlined Increase Contrast surface.
+- Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
+- `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
+- D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
