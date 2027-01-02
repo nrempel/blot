@@ -352,7 +352,7 @@ struct ReminderSheet: View {
             savedProposalID = saved.proposalID
             what = saved.what
             if proposal == nil {
-                date = saved.schedule.nextDate
+                date = saved.schedule.date
                 frequency = saved.schedule.frequency
                 zone = saved.schedule.zone
             }
