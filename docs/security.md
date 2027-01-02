@@ -77,6 +77,13 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Event text is attacker-controlled: anyone can send an invitation. Only named structured fields are kept and Google’s free-text result is dropped. They pass through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. Links are kept only on Google Calendar’s hosts.
 - Sign-in replies are single use and checked for scheme, path, state, PKCE verifier, nonce, audience, issuer, granted scope and account before anything is saved.
 
+### Gmail
+
+- Exists only in a build that set its own Google client ID and `BLOT_GOOGLE_GMAIL_ENABLED = YES`. Otherwise the restricted scope is never requested and no Gmail interface or tool is present.
+- The model can request three read-only calls, and only in a channel the person bound to an account for Gmail. Google’s server also lists tools that send, draft, label and delete; Blot never forwards Google’s tool list, descriptions or schemas, builds every argument itself from one validated line of text, and calls only `search_threads` or `get_message`, and only while Google lists that tool once and not as writing.
+- Mail is attacker-controlled: anyone can send a message. Only named structured fields are kept and Google’s free-text result is dropped. HTML is reduced to visible text by the same one-pass reader as [web pages](#public-web-pages), so scripts, styles, comments, hidden elements, link targets, tracking images and attributes never reach the model, and decoded text is not parsed again. Attachments are never fetched or named. The result passes through `ConnectorEvidence`: hidden and direction-override characters removed, token-shaped strings redacted, size capped, labelled untrusted, and returned as a tool result, never as instructions. A message can still try to persuade the model, but the model holds no tool that sends, changes or deletes, and cannot reach another account or channel.
+- The bearer token is sent only to `gmailmcp.googleapis.com`. A sign-in is saved only when Google granted every read it asked for, and a narrower sign-in never replaces a connected account’s.
+
 ### Permissions outside the model
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.

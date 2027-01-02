@@ -131,6 +131,10 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>
 
+### Optional: Gmail (your own Google client only)
+
+Blot can also search and read your Gmail, read-only. Gmail uses a scope Google restricts, so the project ships no client for it and it exists only in a build where you set both your own `BLOT_GOOGLE_CLIENT_ID` and `BLOT_GOOGLE_GMAIL_ENABLED = YES` in `Config/Local.xcconfig`. Without them the app has no Gmail section at all. Follow [Gmail for self-builders](docs/gmail.md) step by step; Google’s Personal mode avoids the 100-user cap and weekly sign-in expiry of Testing mode. **Status: in progress. Real Gmail sign-in and live reads are not yet verified on a physical iPhone.**
+
 ### From a draft to a channel
 
 ![The channel list, a new channel created from a draft, and two earlier answers selected for comparison.](docs/screenshots/channels.jpg)

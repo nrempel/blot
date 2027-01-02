@@ -47,6 +47,10 @@ Disconnecting in Blot erases the sign-in from your iPhone and asks Google to rev
 
 See the [OpenAI Privacy Policy](https://openai.com/policies/privacy-policy/) and the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how each provider handles the data it receives. Opening a source link in the browser contacts that website separately.
 
+## Gmail
+
+Blot as distributed by the project cannot read Gmail. A person who builds Blot with their own Google OAuth client can turn on read-only Gmail for their own account. In such a build, when you ask about your mail in a channel you bound to the account, Blot requests messages from Google on your behalf and sends the sender, subject, date, snippet and, for a message it opens, the text to OpenAI under your ChatGPT account so the AI can answer. Blot cannot send, change or delete mail and does not read attachments. The sign-in is stored only in your iPhone’s Keychain. Blot’s use of information received from Google APIs is limited to showing it to you and answering your request. Disconnecting erases the sign-in and asks Google to revoke it.
+
 ## What stays on your iPhone
 
 Blot keeps channel history, unsent drafts, saved notes, attachments, and reminders on your iPhone. The workspace uses iOS file protection, is excluded from device backups and does not sync unless you turn on optional iCloud sync. That setting is off by default and exists only in builds set up for iCloud. When on, it copies channels, messages, drafts and briefs to your private iCloud database through Apple; sign-in and connection credentials, attachments and reminders stay on the iPhone. Turning it off keeps your local history and can delete the iCloud copy. See [optional iCloud sync](sync.md). Channel names can appear in iPhone Search; Blot does not put message content in that index. Copies you export to Files or share with another app follow that destination’s privacy and storage settings.

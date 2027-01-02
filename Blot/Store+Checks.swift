@@ -408,7 +408,7 @@ extension Store {
         else { return }
         let owner: UUID?
         do { owner = try await account.owner() } catch { return }
-        guard !Task.isCancelled, available(), owner == state.owner, responseWindow == nil,
+        guard !Task.isCancelled, available(), owner == state.owner, !hasContinuedWork,
             repositoryJobs.isEmpty,
             let origin = refreshCandidate(at: now), origin.id == candidate.id, origin.onReturn == permission,
             let task = beginReturnCheck(origin, now: now, background: true, read: read)
