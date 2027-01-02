@@ -43,6 +43,17 @@ struct ComputerConfiguration: Equatable, Sendable {
     var environment = ComputerEnvironment.hosted
     /// US cents. OpenAI enforces the session limit on a best-effort basis.
     var spendLimit = 500
+
+    /// Shown before a task starts. One live two-page read used about 268,000 tokens.
+    var costNote: String {
+        "A short task can use a few hundred thousand tokens. Each task stops at about $"
+            + String(spendLimit / 100)
+            + ". OpenAI applies that limit on a best-effort basis and may not report what a task cost."
+    }
+
+    /// Shown with a result when OpenAI reported no amount.
+    static let unreportedCost =
+        "OpenAI didn’t report what this task cost. A short task can use a few hundred thousand tokens. Check usage in your API account."
     /// Unused seams for a later pull request: credential vaults and extra
     /// tool definitions such as MCP servers.
     var vaults = [String]()
@@ -560,6 +571,8 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var files = [ComputerFile]()
     var spent: Int?
     var stopRequested: Bool?
+    /// Requests already answered. OpenAI can list one for a moment after the answer arrives.
+    var answered: [String]?
     /// The scheduled job this run belongs to, if any.
     var schedule: UUID?
 
@@ -743,7 +756,8 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
             change(reason.paused ? .paused : .stopped, reason.note, failed: !reason.paused)
         case .budgetReached:
             change(.paused, Self.explain("session_budget_exceeded").note)
-        case .requiresAction(let list):
+        case .requiresAction(let all):
+            let list = all.filter { answered?.contains($0.id) != true }
             guard !list.isEmpty else { return }
             actions = list
             state = .needsYou
@@ -773,11 +787,16 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         }
         switch snapshot.status {
         case "requires_action":
+            let open = snapshot.actions.filter { answered?.contains($0.id) != true }
             if snapshot.actions.isEmpty {
                 change(.paused, "Paused. OpenAI is waiting for something Blot can’t show.")
+            } else if open.isEmpty {
+                // The answer was sent and OpenAI has not caught up. Don’t ask again.
+                actions = []
+                change(.working, "Working")
             } else {
                 // Keep the first time each request was seen for its expiry.
-                actions = snapshot.actions.map { action in
+                actions = open.map { action in
                     var action = action
                     if let known = actions.first(where: { $0.id == action.id }) {
                         action.received = known.received
@@ -1095,6 +1114,10 @@ typealias ComputerUpdate = @Sendable (UUID, @Sendable (inout ComputerTask) -> Vo
 
 struct ComputerRunner: Sendable {
     static let fileLimit = 25 * 1024 * 1024
+    /// Seconds between reads of a session whose stream is open, growing to 30 while nothing changes.
+    static let poll = 5
+    /// Reads of the turn after a cancel before the stop counts as unconfirmed.
+    static let stopChecks = 10
     let api: AgentsAPI
     let files: any ComputerFiles
     let update: ComputerUpdate
@@ -1256,20 +1279,46 @@ struct ComputerRunner: Sendable {
             if let session = task.session { lines = try? await api.events(session) }
             guard let now = await reconcile(id), now.needsReconcile, !Task.isCancelled else { return }
             if let lines {
-                do {
-                    for try await line in lines {
-                        let event = AgentEvent.read(line)
-                        if case .item(let item, _) = event {
-                            _ = await update(id) { $0.apply(event) }
-                            await keep([item], task: id)
-                        } else if event != .ignored {
-                            quiet = 0
-                            guard let next = await update(id, { $0.apply(event) }) else { return }
-                            if case .problem = event { break }
-                            if next.settled { break }
-                        }
+                // An open stream can carry only heartbeats while the task moves on,
+                // so the session is also read on a timer until either side ends.
+                let heard = await withTaskGroup(of: Bool.self) { group in
+                    group.addTask {
+                        var heard = false
+                        do {
+                            for try await line in lines {
+                                let event = AgentEvent.read(line)
+                                if case .item(let item, _) = event {
+                                    _ = await update(id) { $0.apply(event) }
+                                    await keep([item], task: id)
+                                } else if event != .ignored {
+                                    heard = true
+                                    guard let next = await update(id, { $0.apply(event) }) else { break }
+                                    if case .problem = event { break }
+                                    if next.settled { break }
+                                }
+                            }
+                        } catch {}
+                        return heard
                     }
-                } catch {}
+                    group.addTask {
+                        var wait = Self.poll
+                        while !Task.isCancelled {
+                            await pause(wait)
+                            guard !Task.isCancelled else { break }
+                            let before = await update(id, { _ in })
+                            guard let now = await reconcile(id), now.needsReconcile else { break }
+                            let moved = now.state != before?.state || now.steps.count != before?.steps.count
+                            wait = moved ? Self.poll : min(30, wait + Self.poll)
+                        }
+                        return false
+                    }
+                    let first = await group.next() ?? false
+                    group.cancelAll()
+                    var heard = first
+                    for await other in group where other { heard = true }
+                    return heard
+                }
+                if heard { quiet = 0 }
                 guard let after = await reconcile(id), after.needsReconcile else { return }
             }
             quiet += 1
@@ -1288,6 +1337,7 @@ struct ComputerRunner: Sendable {
             try await api.post(event, to: session, idempotency: "reply-" + action.id + "-" + reply.label)
             _ = await update(id) { task in
                 task.actions.removeAll { $0.id == action.id }
+                task.answered = Array(((task.answered ?? []) + [action.id]).suffix(100))
                 if case .origin(let approve) = reply, let origin = action.origin {
                     task.decisions.append(.init(origin: origin, approved: approve, date: .now))
                 }
@@ -1342,10 +1392,14 @@ struct ComputerRunner: Sendable {
                 {
                     $0.stopRequested = true
                     $0.actions = []
-                    $0.state = .stopped
-                    $0.failed = false
-                    $0.note =
-                        $0.session == nil ? "Stopped on this iPhone." : "Stopped. Confirming with OpenAI."
+                    if $0.session == nil && $0.creation != .sent {
+                        $0.state = .stopped
+                        $0.failed = false
+                        $0.note = "Stopped on this iPhone."
+                    } else if !$0.settled {
+                        // Not Stopped until OpenAI confirms it.
+                        $0.note = "Stopping. Confirming with OpenAI."
+                    }
                 })
         else { return nil }
         var known = task.session
@@ -1361,6 +1415,8 @@ struct ComputerRunner: Sendable {
         }
         guard let session = known, task.remote != .deleted else {
             return await update(id) {
+                $0.state = .stopped
+                $0.failed = false
                 if $0.creation == .sent {
                     $0.note =
                         "Stopped on this iPhone. If OpenAI did start a session, Blot can’t reach it. Check your API account."
@@ -1379,6 +1435,30 @@ struct ComputerRunner: Sendable {
         } catch {
             cancelled = false
             seen = false
+        }
+        if cancelled && seen {
+            // Cancel is accepted before it takes effect. Read until the turn has ended.
+            cancelled = false
+            for attempt in 0..<Self.stopChecks {
+                let turn = try? await api.latestTurn(session)
+                if let status = turn?.status, ["cancelled", "completed", "failed"].contains(status) {
+                    cancelled = true
+                    break
+                }
+                if turn == nil {
+                    do {
+                        let status = try await api.retrieve(session).status
+                        if status == "idle" || status == "failed" {
+                            cancelled = true
+                            break
+                        }
+                    } catch ComputerFailure.missing {
+                        seen = false
+                        break
+                    } catch {}
+                }
+                if attempt < Self.stopChecks - 1 { await pause(2) }
+            }
         }
         if let items = try? await api.items(session) {
             seen = true
@@ -1422,9 +1502,18 @@ struct ComputerRunner: Sendable {
                     ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
                     : confirmed
                         ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
-                        : "Stopped here. Blot couldn’t confirm OpenAI stopped. It may still run and cost money. Stop again to retry."
+                        : "Stop not confirmed. OpenAI accepted the request but still reports work in progress. It may still run and cost money. Stop again to retry."
             if unsaved > 0 { note += " " + String(unsaved) + " file(s) could not be saved." }
             task.note = note
+            guard !task.settled else { return }
+            if removed || !reached || confirmed {
+                task.state = .stopped
+                task.failed = false
+            } else {
+                // Never Stopped on an unconfirmed cancel. The task is followed again.
+                task.state = .paused
+                task.stopRequested = nil
+            }
         }
     }
 }
