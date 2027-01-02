@@ -204,6 +204,7 @@ struct PreferenceReview: Identifiable, Equatable {
     // requires reviewing the actual text and the destination channel.
     var suggestsStyle: Bool {
         guard correction.count <= 400, !correction.contains("?"),
+            WritingPreference.action(in: correction) == nil,
             !correction.contains("://"), !correction.contains("@")
         else { return false }
         let lines = correction.lowercased().split { ".!;\n".contains($0) }
@@ -374,6 +375,46 @@ final class Store: ObservableObject {
         #endif
     }
 
+    /// Set by the app from the channel's GitHub binding. Store reads are anonymous only.
+    var usesPrivateGitHub: (UUID) -> Bool = { _ in false }
+
+    /// Why a saved or scheduled check can't run in this channel, or nil when it can.
+    /// Views ask this before offering an action, so no button leads to a refusal.
+    func anonymousCheckRefusal(in id: UUID) -> String? {
+        usesPrivateGitHub(id)
+            ? "This channel reads GitHub with a connected account, and saved checks run without one. Preview the commits again from the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            : nil
+    }
+
+    /// What the composer does with a recognized check command. It is always
+    /// handled locally: a command that can't run here is explained, never sent as chat.
+    enum TimingOffer: Equatable {
+        case review(CheckTiming)
+        case unavailable(CheckTiming, reason: String)
+
+        /// The repository to preview instead. Opening the commit review with it continues
+        /// from the same reviewed boundary the refused check would have used.
+        var proposal: CheckTiming {
+            switch self {
+            case .review(let proposal), .unavailable(let proposal, _): return proposal
+            }
+        }
+
+        var continuing: String? {
+            if case .unavailable(let proposal, _) = self { return proposal.permission.repo }
+            return nil
+        }
+    }
+
+    /// A one-time check typed in the composer is anonymous too.
+    func timingOffer(_ proposal: CheckTiming?) -> TimingOffer? {
+        guard let proposal else { return nil }
+        if case .once = proposal.action, let reason = anonymousCheckRefusal(in: proposal.channel) {
+            return .unavailable(proposal, reason: reason)
+        }
+        return .review(proposal)
+    }
+
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
         #if os(iOS)
             try await ReminderDelegate.post(notice)
@@ -416,6 +457,25 @@ final class Store: ObservableObject {
         }
         state = next
         clearPublicChange(channel.repositoryCheck?.id)
+    }
+
+    /// The person's answer for this channel. Turning it off stops any page
+    /// still being opened before its text reaches the model.
+    func allowWebPages(_ allowed: Bool) {
+        channel.webPages = allowed
+        save()
+        guard !allowed else { return }
+        // A read in progress ends with a receipt for what it contacted.
+        // Only loaded history can hold running work.
+        let live = channel.liveTurns.flatMap(\.workers)
+        for worker in live { pageJobs[worker.id]?.cancel() }
+        // A running request resends page text it already read with every
+        // later round, so it stops here.
+        stopReceiving(
+            live.filter {
+                $0.phase == .running
+                    && $0.readings?.contains { $0.page?.failure == nil && $0.page != nil } == true
+            })
     }
 
     func muteResults(_ muted: Bool) {
@@ -466,6 +526,9 @@ final class Store: ObservableObject {
 
     private var repositoryJobs = [UUID: Task<Void, Never>]()
     private var jobs = [UUID: Task<Void, Never>]()
+    var pages = PageReader.system
+    /// Page reads in progress, by worker, so turning pages off can end them.
+    private var pageJobs = [UUID: Task<PageOutcome, Error>]()
     @Published private(set) var responseWindow: ResponseWindow?
     @Published private(set) var windowAlert: UUID?
     private var endWindow: (@MainActor () -> Void)?
@@ -860,6 +923,13 @@ final class Store: ObservableObject {
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
             let latest = channel.turns.last, let sample = revisit(latest.id)
         else { return nil }
+        return RecurringRevisit(sample: sample, draft: channel.draft)
+    }
+
+    /// The fictional tour shows the routine proposal without scheduling anything.
+    var tourRoutine: RecurringRevisit? {
+        guard tour, let latest = channel.turns.last else { return nil }
+        let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
@@ -2601,7 +2671,9 @@ final class Store: ObservableObject {
             guard let permission = origin.onReturn, permission.background == true,
                 permission.onAppReturn == true, permission.owner == state.owner,
                 permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
-                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true,
+                // A bound channel is never read anonymously. Skip it so the others keep their turn.
+                !usesPrivateGitHub(origin.id)
             else { return false }
             return origin.nextReview(for: permission.repo, now: now) != nil
         }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
@@ -2973,6 +3045,8 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
+        // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
+        if let refusal = anonymousCheckRefusal(in: destination) { throw Problem(refusal) }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),
@@ -4212,7 +4286,7 @@ final class Store: ObservableObject {
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
-        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+        guard !locked, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
             let correction = worker.latestCorrection,
@@ -4232,6 +4306,7 @@ final class Store: ObservableObject {
             let current = preferenceReview(review.route),
             let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
         else { throw Problem("Check the correction and reopen the channel.") }
+        if !undo, WritingPreference.action(in: value) != nil { throw Problem(WritingPreference.rejected) }
         let expected = PreferenceReview(
             route: review.route, generation: review.generation, owner: review.owner,
             identity: review.identity, name: review.name, correction: review.correction,
@@ -4242,6 +4317,27 @@ final class Store: ObservableObject {
         var next = state
         next.channels[index].setPreference(
             undo ? review.previous : value, from: undo ? review.source : review.route.turn)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
+    }
+
+    /// Update or clear the current channel's writing preference from channel details.
+    /// Applies the same action-request guard as `changePreference(_:text:undo:)`.
+    func setChannelPreference(_ text: String) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !away, !sourceTour, !identityMismatch,
+            value.isEmpty || channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Reopen the channel to update its writing preference.") }
+        if !value.isEmpty, WritingPreference.action(in: value) != nil {
+            throw Problem(WritingPreference.rejected)
+        }
+        guard value != channel.preference else { return }
+        var next = state
+        next.channels[index].setPreference(value)
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the preference. Check available storage.")
@@ -4377,6 +4473,90 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Declined channels never see the tool. An unanswered channel sees it
+    /// so the first request can ask inline. Permission is read from the
+    /// live channel before the fetch and again before the text is used.
+    private func pageOpener(
+        for worker: Worker, in channel: Channel, input: [[String: String]], check: @escaping () throws -> Void
+    ) -> (@MainActor (String, Date) async throws -> PageOutcome)? {
+        guard channel.webPages != false else { return nil }
+        // Only addresses the person wrote or attached. Retrieved evidence
+        // such as GitHub titles is written by other people.
+        // Text left out of this request does not count either.
+        let written = Set(
+            channel.context(for: worker, includingEvidence: false).filter { $0["role"] == "user" }
+                .compactMap { $0["content"] } + [worker.passage?.modelContent].compactMap { $0 })
+        let texts = input.filter { $0["role"] == "user" }.compactMap { $0["content"] }.filter(
+            written.contains)
+        return { [weak self] address, date in
+            guard let self else { throw CancellationError() }
+            try Task.checkCancellation()
+            @MainActor func setting() -> Bool? {
+                self.state.channels.first(where: { $0.id == channel.id })?.webPages
+            }
+            // Every call leaves a receipt before its result is used.
+            @MainActor func record(_ outcome: PageOutcome) throws -> PageOutcome {
+                guard
+                    self.state.update(
+                        worker.id, generation: worker.generation,
+                        { current in
+                            current.recordTool(date, page: outcome.receipt)
+                            if let index = current.readings?.indices.last {
+                                current.readings?[index].followUpWithheld = true
+                            }
+                        })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
+                }
+                return outcome
+            }
+            guard let answer = setting() else {
+                throw PagePermission(host: PageReader.destination(address)?.host)
+            }
+            guard answer else {
+                // Turned off after this request started. Nothing is contacted.
+                return try record(
+                    PageReader.withheld(PageReceipt(host: PageReader.destination(address)?.host, url: nil)))
+            }
+            guard !self.away else {
+                throw Problem(
+                    "ChatGPT requested a web page while Blot was in the background. Nothing was opened. Keep Blot open if you retry.",
+                    recovery: .toolNeedsForeground)
+            }
+            try check()
+            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+            if self.state.update(worker.id, generation: worker.generation, { $0.note = "Opening a web page" })
+            {
+                self.scheduleSave()
+            }
+            let reader = self.pages
+            let read = Task {
+                try await reader.open(
+                    address, mentionedIn: texts, now: date, proceed: { @MainActor in setting() == true })
+            }
+            self.pageJobs[worker.id] = read
+            defer { self.pageJobs[worker.id] = nil }
+            var outcome = try await withTaskCancellationHandler {
+                try await read.value
+            } onCancel: {
+                read.cancel()
+            }
+            if Task.isCancelled {
+                // Turning pages off also stops a request that already read a
+                // page. Keep the receipt for what this read contacted.
+                _ = try? record(outcome)
+                throw CancellationError()
+            }
+            try check()
+            // Turned off while the page was read. Its text is not used.
+            if setting() != true, outcome.receipt.failure == nil {
+                outcome = PageReader.withheld(outcome.receipt)
+            }
+            return try record(outcome)
+        }
+    }
+
     private func run(
         _ worker: Worker, in next: Channel, review: ReplyReview?, draftScope: Channel? = nil,
         allowSecondTool: Bool = false
@@ -4465,9 +4645,21 @@ final class Store: ObservableObject {
                     // Turning Calendar or Reminders off also holds a result already read.
                     let home = self.state.channels.first { $0.id == next.id }
                     let held = home?.liveTurns.lazy.flatMap(\.workers).first { $0.id == worker.id }
-                    if let kind = held?.currentReading?.data?.kind, home?.deviceData?.allowed(kind) == nil {
+                    // Every result of this request is resent with each follow-up,
+                    // not only the latest one.
+                    let sent = (held?.readings ?? []).filter {
+                        $0.instruction == (held?.instructions.count ?? 0) - 1
+                    }
+                    for kind in sent.compactMap({ $0.data?.kind })
+                    where home?.deviceData?.allowed(kind) == nil {
                         throw Problem(
                             kind.name + " was turned off for this channel. Blot did not send what it read.")
+                    }
+                    if home?.webPages != true,
+                        sent.contains(where: { $0.page != nil && $0.page?.failure == nil })
+                    {
+                        throw Problem(
+                            "Web pages were turned off for this channel. Blot did not send what it read.")
                     }
                     var sending = self.state
                     guard
@@ -4577,6 +4769,8 @@ final class Store: ObservableObject {
                             }
                             return calculation
                         },
+                        openPage: self.pageOpener(
+                            for: worker, in: next, input: input, check: { try check() }),
                         readData: { query, date in
                             try Task.checkCancellation()
                             guard !self.away else {
@@ -4626,6 +4820,7 @@ final class Store: ObservableObject {
                         })
                     change {
                         $0.completeToolResponse()
+                        $0.citePages()
                         $0.phase =
                             (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
                             ? .partial : .finished
@@ -4641,6 +4836,14 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if let request = error as? PagePermission {
+                        $0.pageRequest = request.host ?? "a web page"
+                        $0.retryable = true
+                        $0.note =
+                            "ChatGPT asked to open " + (request.host ?? "a web page")
+                            + ". Nothing was opened. Web pages are off in this channel."
+                        return
+                    }
                     if let pending = error as? PendingDeviceTool {
                         $0.pendingTool = pending
                         $0.retryable = true
@@ -4811,6 +5014,32 @@ final class Store: ObservableObject {
                             ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
                     }
                 }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--routine-tour") {
+                let ask = "What changed in Studio this week?"
+                let worker = Worker(
+                    title: "Weekly changes",
+                    instructions: [ask, "Only show changes customers can see. Put the screenshots first."],
+                    phase: .finished,
+                    answer: "Screenshots: the new checkout sheet and the calmer empty state.\n\n"
+                        + "• Checkout confirms the plan before payment.\n• Empty channels suggest a first question."
+                )
+                var routine = Channel(name: "Studio")
+                routine.turns = [Turn(prompt: ask, workers: [worker])]
+                routine.draft = "Do this every Friday. Only bother me if something changed."
+                let now = Date.now
+                let week = DateInterval(start: now.addingTimeInterval(-14 * 86_400), duration: 7 * 86_400)
+                routine.commitChecks = [
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: DateInterval(start: week.end, end: now),
+                        result: .failed, date: now),
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: week, result: .unchanged, date: week.end),
+                ]
+                var plan = Workspace()
+                plan.channels.append(routine)
+                plan.open(routine.id)
                 return plan
             }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {
