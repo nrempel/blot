@@ -136,8 +136,8 @@ struct Assignment: View {
             .inkHaptic(.taskResolved, trigger: turn.needsDecision?.generation) { old, new in
                 feedbackVisible && old != nil && new == nil
                     && turn.workers.contains {
-                        $0.generation == old
-                            && ($0.phase == .closed || $0.keptPartial == true || $0.phase == .running)
+                        ($0.generation == old && ($0.phase == .closed || $0.keptPartial == true))
+                            || $0.phase == .running
                     }
             }
     }
