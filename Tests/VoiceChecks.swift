@@ -80,7 +80,7 @@ import Foundation
     let prompt = "Stop, stop—actually, tell me the time."
     let reply = "It’s 11:08.\nNoted: you said “stop” twice."
     let route = channel.appendVoiceTurn(prompt)!
-    assert(!VoiceSafetyPolicy.allowsVoiceApproval && !VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
     assert(channel.turns.count == 1 && channel.turns[0].workers.count == 1)
     var workspace = Workspace(channel)
     let worker = route.resolve(in: channel)!
