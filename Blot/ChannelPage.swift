@@ -59,6 +59,15 @@ struct Details: View {
                 "No new result badges, summaries or alerts. Unmuting leaves change alerts off. Decisions and scheduled reminders still appear."
             ).font(.footnote).foregroundStyle(.secondary)
         }
+        NavigationLink {
+            ProactiveUpdatesSettings(channelID: store.channel.id)
+        } label: {
+            LabeledContent(
+                "Alerts",
+                value: (store.channel.alerts ?? .inBlotOnly).label
+            )
+        }
+        .accessibilityIdentifier("proactive-updates-link")
     }
 
     /// Appears only after the first inline request has been answered.
@@ -256,6 +265,7 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
+            GitHubWriteSection()
             if !store.tour && !store.sourceTour {
                 Section {
                     NavigationLink("Your servers") { ConnectionList() }.accessibilityIdentifier(
@@ -415,7 +425,7 @@ struct Details: View {
                     }
                 }
                 .confirmationDialog(
-                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.",
+                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them. Your OpenAI API key stays on this iPhone. Remove it under Use a computer.",
                     isPresented: $signOut,
                     titleVisibility: .visible
                 ) {

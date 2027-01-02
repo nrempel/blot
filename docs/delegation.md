@@ -213,6 +213,14 @@ A job that idles in takeover bills for the whole wait, which is why the deadline
 - No location may be the only way to use the feature if its server side is closed. A closed managed service may be an optional adapter next to an open, self-hostable one.
 - No bundled keys, project-specific account IDs or template IDs. Everything is configurable by a fork.
 
+## Maintainer decision, 2027-01-01
+
+The maintainer chose a different route from the recommendation below, which is kept as the record of the analysis. The agent’s computer, browser, long-running jobs and scheduled jobs use OpenAI’s Agents API with an optional API key from the person’s own OpenAI API organization. There is no user-owned runner, no E2B adapter and no Blot server. The model loop for these tasks runs on OpenAI under the API account, not under the ChatGPT plan, so the plan boundary above does not apply to them. Chat stays on the ChatGPT sign-in and never falls back to the key.
+
+This answers decisions 1 (the person pays OpenAI), 2 (one key step, shown only when a task needs a computer), 3 (OpenAI-hosted environment first, others by configuration), 4 (a guided Release flow for a restricted, device-local key) and 9 (no relay, reconcile on launch, foreground and background refresh). Decision 7 is narrowed: a sign-in is handed to the person per request and never saved by Blot.
+
+The first slice is one read-only browser task. See [providers](providers.md#use-a-computer-through-the-agents-api) for the exact calls, the limits and what is unverified. Writes and purchases are forbidden by instruction only. OpenAI’s origin approval does not confirm individual actions, so Blot cannot enforce read-only browsing inside an allowed site. Scheduled automations, vault credentials and self-hosted environments are later work with saved shapes or configuration seams only. A site request offers Allow once, Allow in this channel or Deny. The channel choice is saved on the iPhone for that exact origin only.
+
 ## Recommendation
 
 1. **Hosted computers execute bounded, reviewed jobs and never hold the ChatGPT grant.** The model loop stays on the iPhone for hosted locations.

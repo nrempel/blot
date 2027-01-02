@@ -96,7 +96,7 @@ struct InkCompanion: View {
         .accessibilityLabel("Blot")
         .accessibilityIdentifier("ink-companion")
         .accessibilityHint(reduceMotion ? "Make Blot wink" : "Make Blot jump")
-        .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        .inkHaptic(.companionTapped, trigger: taps)
     }
 
     private func portrait(_ pose: Pose) -> some View {
@@ -195,20 +195,17 @@ struct ComposerKey: View {
 }
 
 struct WritingSurface: ViewModifier {
-    @Environment(\.accessibilityReduceTransparency) private var opaque
-    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.inkContrast) private var contrast
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-        if opaque || contrast == .increased {
+        if contrast == .increased {
             content
-                .background(Color(uiColor: .secondarySystemBackground), in: shape)
+                .background(InkColor.surface, in: shape)
                 .overlay {
-                    if contrast == .increased {
-                        shape.stroke(Color(uiColor: .label).opacity(0.45), lineWidth: 1)
-                    }
+                    shape.stroke(InkColor.primary.opacity(0.45), lineWidth: 1)
                 }
         } else {
-            content.glassEffect(.regular, in: shape)
+            content.inkGlass(in: shape)
         }
     }
 }

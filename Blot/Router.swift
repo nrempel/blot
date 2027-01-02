@@ -62,6 +62,7 @@ enum Sheet: Identifiable {
     case brief(item: UUID? = nil)
     case briefEntry(Capture)
     case channels
+    case computer(ComputerSetup)
     case details
     case docsWatch(DocsWatch)
     case document(DocumentChoice)
@@ -86,7 +87,7 @@ enum Sheet: Identifiable {
     case revisit(Revisit)
     case role(RoleChange)
     case savedQuestion(SavedQuestionChoice)
-    case shared(SharedItem)
+    case shared(SharedItem?)
     case source(continuing: String? = nil, alert: ReminderTap? = nil)
     case voice(UUID)
     case weekly(WeeklyStart)
@@ -99,6 +100,7 @@ enum Sheet: Identifiable {
         case .brief: "brief"
         case .briefEntry(let capture): "briefEntry-" + capture.item.id.uuidString
         case .channels: "channels"
+        case .computer(let setup): "computer-" + setup.id.uuidString
         case .details: "details"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
         case .document(let choice): "document-" + choice.id.uuidString
@@ -123,7 +125,7 @@ enum Sheet: Identifiable {
         case .revisit(let proposal): "revisit-" + proposal.id.uuidString
         case .role(let change): "role-" + change.id.uuidString
         case .savedQuestion(let choice): "savedQuestion-" + choice.id.uuidString
-        case .shared(let item): "shared-" + item.id.uuidString
+        case .shared(let item): item.map { "shared-" + $0.id.uuidString } ?? "add"
         case .source: "source"
         case .voice: "voice"
         case .weekly(let proposal): "weekly-" + proposal.id.uuidString
@@ -133,7 +135,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .gmail, .google, .microsoft, .voice: true
+        case .accounts, .computer, .gmail, .google, .microsoft, .voice: true
         default: false
         }
     }

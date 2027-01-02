@@ -343,6 +343,8 @@ final class Store: ObservableObject {
         #endif
     }
 
+    var proactive = ProactiveDesk()
+
     func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
         let owner = state.owner
         func eligible() -> Bool {
@@ -487,6 +489,7 @@ final class Store: ObservableObject {
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
         }
         save()
+        Task { await reconcileProactiveUpdates() }
     }
 
     func cancelAttemptOptions(for workers: Set<UUID>) {
@@ -496,16 +499,23 @@ final class Store: ObservableObject {
     }
 
     private func checkAlert(after worker: Worker, saved: Bool) async {
-        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
-        else { return }
-        let outcome = alert.outcome(in: state)
-        guard outcome != .waiting else { return }
-        resultAlerts[alert.id] = nil
-        guard saved, case .deliver(let notice) = outcome else { return }
-        do {
-            try await postResult(notice)
-        } catch {
-            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        var suppressed = Set<UUID>()
+        if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
+            let outcome = alert.outcome(in: state)
+            if outcome != .waiting {
+                resultAlerts[alert.id] = nil
+                if saved, case .deliver(let notice) = outcome {
+                    suppressed.insert(alert.id)
+                    do {
+                        try await postResult(notice)
+                    } catch {
+                        issue = "Couldn’t deliver a result alert. Check Channels for updates."
+                    }
+                }
+            }
+        }
+        if saved {
+            await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
         }
     }
 
@@ -534,12 +544,13 @@ final class Store: ObservableObject {
     private var endWindow: (@MainActor () -> Void)?
     var away = false
     var wasInBackground: Bool { away }
-    /// Decisions about actions outside Blot. No build has a write-capable connection, so the capability stays off.
+    /// Decisions about actions outside Blot. Off unless this build has its own GitHub registration.
     private(set) lazy var writes: WriteDesk = {
         var capability: WriteCapability?
         #if DEBUG
             capability = .tour(tour)
         #endif
+        capability = capability ?? .github(demo: tour) { [weak self] in self?.publisher }
         return WriteDesk(
             capability: capability, read: { [weak self] in self?.state ?? Workspace() },
             change: { [weak self] id, change in self?.state.changeWrite(id, change) },
@@ -624,6 +635,7 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        proactive.scheduler.markExistingWorkSeen(in: state)
         #if DEBUG && targetEnvironment(simulator)
             if !testServerMode && StreamFixture.enabled {
                 accountStatus = .enabled("Synthetic stream test")
@@ -1105,6 +1117,13 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func save() -> Bool { checkpointState(state) }
+    func saveSoon() { scheduleSave() }
+
+    /// Replaced before first use by the app and by tests.
+    var computerServices: ComputerCenter.Services?
+    private(set) lazy var computers: ComputerCenter? = computerServices.map {
+        ComputerCenter(store: self, services: $0)
+    }
 
     #if targetEnvironment(simulator) || !os(iOS)
         /// The private launcher sees only a fixed flag. Verify the same active
@@ -1140,6 +1159,7 @@ final class Store: ObservableObject {
         guard !locked else { return false }
         do {
             try archive?.save(candidate)
+            scheduleProactiveReconcile()
             return true
         } catch {
             issue = "Changes couldn’t be saved. Check available storage."
@@ -1149,7 +1169,7 @@ final class Store: ObservableObject {
 
     /// The fictional tour shows the routine proposal without scheduling anything.
     var tourRoutine: RecurringRevisit? {
-        guard tour, let latest = channel.turns.last else { return nil }
+        guard tour, let latest = channel.turns.last(where: { !$0.isComposerProposal }) else { return nil }
         let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }

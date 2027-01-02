@@ -67,6 +67,13 @@ You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer**
 
 In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
 
+Optional: two GitHub features each need a GitHub App of your own with device flow, set in `Config/Local.xcconfig`. Both IDs are public, neither uses a client secret, and both paths are unverified against real GitHub.
+
+- `BLOT_GITHUB_CLIENT_ID` (and optional `BLOT_GITHUB_APP_SLUG`): read-only private GitHub. See [Private GitHub and MCP](docs/providers.md#private-github-and-mcp).
+- `BLOT_GITHUB_WRITE_CLIENT_ID` (and optional `BLOT_GITHUB_WRITE_APP_SLUG`): publishing reviewed comments and pull requests. This must be a second app, so a read sign-in can never write. Follow [Set up a fork](docs/providers.md#set-up-a-fork).
+
+Leave either unset and that feature stays off and hidden. `scripts/doctor.sh` reports which are on.
+
 ### Optional: Microsoft 365 / Outlook
 
 Blot can read your Outlook calendar and mail, read-only, straight from your iPhone. The repository ships no Microsoft app registration, so a fresh build shows **Not configured in this build** under **Connections · Microsoft 365**. To enable it, register your own public client. It is free, needs no client secret and takes a few minutes:
@@ -158,9 +165,9 @@ Blot can also search and read your Gmail, read-only. Gmail uses a scope Google r
 
 | | How it works |
 | --- | --- |
-| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
+| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. Chat never uses the optional Agents API key. |
 | **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Dictation is off until you turn it on, and your voice isn’t uploaded. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
-| **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
+| **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Choose per-channel **Alerts** (**In Blot only**, **When it needs me**, or **When something changes**) under a channel’s settings; alert text stays fixed and private and opens the exact channel and item. Reminders open a request and wait for you. |
 | **Living documents (in progress, unverified on a device)** | From a finished answer, choose **Keep this updated** to [keep a document in the channel](docs/guide.md#keep-a-document-updated). Blot updates it when you ask, or when you open Blot on a daily or weekly routine, using your ChatGPT plan. Each change is a dated version with source links and a list of what changed, and text you edited is never replaced without your choice. Updates run only while Blot is open. Scheduled updates while Blot is closed, connector pre-checks and PDF export are not built. |
 
 <details>
@@ -172,8 +179,9 @@ Blot can also search and read your Gmail, read-only. Gmail uses a scope Google r
 | **iPhone permissions** | [Dictate into a draft](docs/guide.md#dictate-a-draft) with on-device recognition. Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
+| **Use a computer (unverified)** | With an optional API key from your own OpenAI API organization, the composer menu can send one read-only browser task to a computer OpenAI hosts through the [Agents API](docs/providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for it. Blot asks the agent only to read and tells it not to submit, buy or post, but once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Each site is allowed for one task only. Its requests were checked against OpenAI once with curl. The app itself has run only against a scripted transport and a local test server, and a short task can use a few hundred thousand tokens. |
 
-Blot doesn’t ship a hosted computer, scheduled investigations while closed, a signed-in browser or live writes to connected services yet. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only and stays off until a separate write-capable connection exists. See the [roadmap](ROADMAP.md) and [product direction](PRODUCT.md) for what is in progress and planned.
+Blot runs no server, doesn’t run scheduled investigations while closed and doesn’t ship a signed-in browser yet. Chat never uses the optional API key. The [review before publishing](docs/guide.md#review-before-anything-is-published) can post a GitHub comment or open a pull request you wrote and approved, but only in a build given [its own GitHub App client ID](docs/providers.md#set-up-a-fork). It is tested against stubbed responses only and has never run against real GitHub. See the [roadmap](ROADMAP.md) and [product direction](PRODUCT.md) for what is in progress and planned, and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 

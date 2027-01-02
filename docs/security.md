@@ -88,7 +88,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
 - Authorization is rechecked at execution: account ownership, channel generation, sharing grant and evidence selection.
-- Nothing in the app writes to GitHub, Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
+- Nothing in the app writes to GitHub unless a fork [registers its own publishing app](providers.md#github-writes), and then only a reviewed comment or pull request. Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
 
 ### Channel isolation
 
@@ -102,6 +102,8 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
+- The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
+- Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
 - Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
 - Google sign-ins are stored the same way under a Google-only service, one item per Google account. Disconnect deletes the item, then asks Google to revoke the refresh token; when that is not confirmed the dialog says so and links to Google’s connections page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
@@ -129,7 +131,22 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - The host fetches only allowlisted pages, without redirects, up to 2 MB. Chromium renders the saved copy in Docker with JavaScript off, no network, a read-only filesystem, no capabilities and a non-root user.
 - Job folders are created with mode `0700`.
 
+### Hosted computer tasks
+
+- Everything a hosted session returns is untrusted: answers, step titles, request reasons, origins and file names. Hidden characters are stripped, lengths are bounded and the card labels it. Addresses in an answer are shown as what the answer cites, not as pages Blot saw.
+- An origin request shows the exact origin. Blot offers **Allow once** only for a plain `http` or `https` origin with no user name, path or query. Anything else can only be denied. The choice covers that one task. Blot saves no allowed origin for later tasks and has no “always allow”, so every task asks again.
+- A sign-in request is offered only for an origin the person already allowed in that task. Typed values go straight into one request and are cleared. They are never saved, logged or sent to a model. The task record cannot hold them.
+- The only function Blot defines is `ask_user`. Any other function call can only be declined. Replies carry the matching `turn_id` and `call_id`.
+- A session is created once. An unknown outcome is looked up by request identifier and never sent again. A reply with an unknown outcome is settled by reading the session.
+- Screenshots and downloaded files are stored with complete file protection, excluded from backup, under validated local names. File names from OpenAI never become paths.
+- The local test server is reachable only from a Debug build launched with `--computer-test-server`. Tasks from it are labelled as a test server on the card and in saved state.
+
 ## Residual risks
+
+- **The optional API key is a long-lived secret on a phone.** OpenAI’s [general key guidance](https://developers.openai.com/api/docs/guides/api-keys) says to keep API keys out of mobile apps and route requests through a backend. That advice protects a developer’s key shipped to many people’s devices. Blot ships no key and runs no backend to hold one. The key here belongs to the person, is typed in by them, pays only from their own API organization and is stored in one Keychain item marked `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` with synchronization off, so it is not in iCloud Keychain, backups restored to another device, the archive or exports. The risk that remains is real: anyone who extracts it from an unlocked, compromised phone can spend on that project until it is revoked. Create a dedicated project for Blot, give its key only `api.agents.read`, `api.agents.write` and `api.responses.write`, set a spend limit on that project, and revoke the key at platform.openai.com if the phone is lost.
+- **Read-only browsing is an instruction, not an enforced control.** Blot tells the agent not to submit, buy or post. After the person allows an origin, OpenAI’s hosted browser can click and type there without asking Blot again. Blot cannot detect or block a form submission. A hostile page can try to persuade the agent to act. Allow only sites where that is acceptable.
+- **A hosted session keeps running without the phone.** Deleting the key or losing the phone does not stop it. The per-task limit is best effort.
+- **Live Agents API behavior is unverified.** Parsing and state handling follow the documentation and a scripted transport only.
 
 - **Injected text can still mislead an answer.** Labels and stripping reduce this. They cannot prevent a model from repeating false claims from a source. Blot limits the consequence to a wrong answer the person reads.
 - **An opened page learns the phone's network address** and that someone asked for that page. Blot sends no cookies or sign-in. Pages are opened only after the channel allows it.
@@ -180,5 +197,7 @@ This file belongs to the private GitHub connection, which is under separate revi
 - Private commit and pull request titles should keep passing through `PublicHistory`'s title handling so the hidden-character and one-line rules apply to private repositories too.
 
 ## Tests
+
+`Tests/ComputerChecks.swift` covers hosted computer tasks: a single creation with an unknown outcome, malformed events, reconciliation after relaunch, the origin approval round trip, key storage and deletion, and the absence of the key and site passwords from saved state and request bodies.
 
 `Tests/SecurityChecks.swift` runs in `scripts/test.sh`. It covers hostile tool requests and loops, hidden characters in attachments and calendar copies, forged GitHub rows and links, deceptive citation hosts and automatic channel scope. Callback, share inbox, snapshot, documentation and host tests live beside their features in `Tests/` and `Host/test_*.py`.

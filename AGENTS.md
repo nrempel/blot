@@ -6,11 +6,13 @@ Build a native iPhone assistant in SwiftUI. Keep work and approvals inline in pe
 
 ## Product contract
 
-Blot is free and entirely open source. Start on iPhone with no Mac, developer account, API key, repository selection or environment setup required for ordinary chat. The user signs in with their own ChatGPT account and explicitly authorizes use of their eligible ChatGPT plan. Blot supplies the interface and agent loop. Never silently fall back to developer-funded inference, ask for pasted tokens or treat identity alone as plan consent.
+Blot is free and entirely open source. Start on iPhone with no Mac, developer account, API key, repository selection or environment setup required for ordinary chat. The user signs in with their own ChatGPT account and explicitly authorizes use of their eligible ChatGPT plan. Blot supplies the interface and agent loop. Never silently fall back to developer-funded inference, ask for pasted tokens or treat identity alone as plan consent. ChatGPT tokens are never pasted.
+
+One narrow exception: hosted computers, the browser, long-running jobs and scheduled jobs run on OpenAI’s Agents API with an optional API key from the user’s own OpenAI API organization. Ask for it only when a task needs a computer, through the guided inline setup that states who pays, the minimal key permissions and a spend limit. Keep it in Keychain on this device only, never synced, logged, exported or sent to a model. Chat never uses this key and never falls back to it. Blot runs no server and no user-owned runner for this. Deleting the key disconnects and never silently cancels work.
 
 Prove the actual sign-in path on iPhone early. Consult https://developers.openai.com/siwc/token-sharing-open-source/sign-in and https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations before implementing. Validate the documented browser callback on device, secure credential rotation in Keychain, account-specific model discovery, one streamed response, a harmless custom tool round trip and recovery from limits or revocation. If blocked, document the precise limitation and keep working on independent features. Never report a fixture or simulator-only result as a verified device login.
 
-Keep hosted computers, browser control, background execution and voice separately capability-gated. Verify documented authorization, who pays and the user's consent before enabling each. Never assume ChatGPT plan access implies API project access. Pause on exhausted allowance and preserve unfinished work. No automatic paid fallback. Keep any required service minimal and open source.
+Keep hosted computers, browser control, background execution and voice separately capability-gated. Hosted computer work is gated on the optional Agents API key above. Verify documented authorization, who pays and the user's consent before enabling each. Never assume ChatGPT plan access implies API project access. Pause on exhausted allowance and preserve unfinished work. No automatic paid fallback. Keep any required service minimal and open source.
 
 ## First usable workflow
 
@@ -35,4 +37,4 @@ Use `scripts/test.sh` for routine work. Reuse existing captures and a local simu
 
 When running a tour, update the deterministic UI tests as needed and follow docs/tours.md. Inspect every exported image at phone size for clipping, spacing, navigation and visible state changes. Diagnose failures before considering a rerun. Leave Xcode Cloud disabled until the maintainer enables it. Report revision, run link, tests and screenshots, distinguishing unverified work. No credentials on pull request runners. Never trigger distribution or publish user data.
 
-Preserve the MIT license. Verify provider capabilities against current official docs. Keep subscription authorization and hosted compute separate until proven. Never bundle developer API keys or imitate a first-party client.
+Preserve the MIT license. Verify provider capabilities against current official docs. Keep subscription authorization and hosted compute separate until proven. Never bundle developer API keys or imitate a first-party client. The user’s own optional Agents API key is theirs, not a bundled key.
