@@ -75,14 +75,17 @@ struct DeviceCoverage {
         ) != nil {
             return false
         }
-        if lead.firstMatch(of: #/\bhow many\s+(?:of my\s+)?$/#) != nil {
+        // Match the whole request, not an embedded infinitive like “what do I need to read…”.
+        let request = lead.replacing(
+            #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me),?\s+)*/#,
+            with: "")
+        if request.wholeMatch(of: #/how many\s+(?:of my\s+)?/#) != nil {
             return tail.firstMatch(of: #/^\s+(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
         }
-        if lead.firstMatch(of: #/\bhow\b/#) != nil { return false }
         let read =
-            #/\b(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have)(?: scheduled)? (?:on|in)|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*$/#
-        if lead.firstMatch(of: read) != nil { return true }
-        guard lead.wholeMatch(of: #/\s*(?:(?:what|which|my|upcoming)\s+)*/#) != nil else { return false }
+            #/(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have)(?: scheduled)? (?:on|in)|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*/#
+        if request.wholeMatch(of: read) != nil { return true }
+        guard request.wholeMatch(of: #/(?:(?:what|which|my|upcoming)\s+)*/#) != nil else { return false }
         return tail.firstMatch(of: #/\b(today|tomorrow|week|do i have|are due|are scheduled)\b/#) != nil
     }
 
