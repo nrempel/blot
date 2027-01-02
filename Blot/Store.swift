@@ -498,13 +498,17 @@ final class Store: ObservableObject {
         resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
     }
 
-    private func checkAlert(after worker: Worker, saved: Bool) async {
+    func checkAlert(after worker: Worker, saved: Bool) async {
         var suppressed = Set<UUID>()
         if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
             let outcome = alert.outcome(in: state)
             if outcome != .waiting {
                 resultAlerts[alert.id] = nil
-                if saved, case .deliver(let notice) = outcome {
+                if saved, case .deliver(let notice) = outcome,
+                    let origin = state.channels.first(where: { $0.id == alert.channel }),
+                    notice.needsReview || origin.alerts != .whenItNeedsMe,
+                    claimExplicitResultAlert(in: origin, turnID: alert.id)
+                {
                     suppressed.insert(alert.id)
                     do {
                         try await postResult(notice)
@@ -517,6 +521,14 @@ final class Store: ObservableObject {
         if saved {
             await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
         }
+    }
+
+    private func claimExplicitResultAlert(in origin: Channel, turnID: UUID) -> Bool {
+        guard origin.alerts?.isEnabled == true, let turn = origin.liveTurns.first(where: { $0.id == turnID })
+        else { return true }
+        let now = proactive.now()
+        guard !quietHours.isQuiet(at: now) else { return false }
+        return proactive.scheduler.claimAssignmentAlert(channelID: origin.id, turn: turn, now: now)
     }
 
     var returnPass: Task<Void, Never>?
@@ -536,6 +548,7 @@ final class Store: ObservableObject {
 
     var repositoryJobs = [UUID: Task<Void, Never>]()
     var jobs = [UUID: Task<Void, Never>]()
+    var investigationGenerations = Set<UUID>()
     var pages = PageReader.system
     /// Page reads in progress, by worker, so turning pages off can end them.
     private var pageJobs = [UUID: Task<PageOutcome, Error>]()
@@ -574,10 +587,11 @@ final class Store: ObservableObject {
 
     init(
         localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false,
-        microsoft: MicrosoftAccounts = .device
+        microsoft: MicrosoftAccounts = .device, google: GoogleAccounts = .device
     ) {
         self.account = account
         self.microsoft = microsoft
+        self.google = google
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             let testID = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:))
@@ -642,6 +656,7 @@ final class Store: ObservableObject {
             }
         #endif
         Task { await refreshMicrosoft() }
+        Task { await refreshGoogle() }
     }
 
     // Microsoft 365. Tokens stay in Keychain. The workspace keeps only
@@ -773,6 +788,229 @@ final class Store: ObservableObject {
             },
             bound: { [weak self] in
                 gate.isOpen && self?.state.channels.first { $0.id == channel }?.microsoft == account
+            },
+            record: { [weak self] receipt, _ in
+                guard let self else { throw CancellationError() }
+                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+                guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
+                }
+            })
+    }
+
+    // Google Calendar. Tokens stay in Keychain. The workspace keeps only
+    // which local account identifier a channel may read.
+    let google: GoogleAccounts
+    @Published private(set) var googleAccounts = [GoogleAccount]()
+    @Published private(set) var googleBusy = false
+    private struct GoogleGate {
+        let account: UUID
+        let channel: UUID
+        /// Gmail and Calendar are bound apart, so each read ends with its own binding.
+        var mail = false
+        /// Held by the request’s connector, so it ends with the request.
+        weak var gate: ConnectorGate?
+    }
+    private var googleGates = [GoogleGate]()
+    var googleConfigured: Bool { google.client != nil }
+    var googleTestServer: Bool { google.testServer != nil }
+
+    /// The connected account this channel is bound to, if any.
+    func googleAccount(for channel: Channel) -> GoogleAccount? {
+        googleAccounts.first { $0.id == channel.google && $0.connected && $0.calendar }
+    }
+
+    /// True while the draft names Google Calendar and this channel reads
+    /// no Google account. False for ordinary chat.
+    var googleOffer: Bool {
+        googleConfigured && !tour && state.owner != nil && channel.googleDeclined != true
+            && googleAccount(for: channel) == nil && GoogleOffer.matches(channel.draft)
+    }
+
+    func declineGoogleOffer() { channel.googleDeclined = true }
+
+    func refreshGoogle() async {
+        let owner = state.owner
+        let saved = (try? await google.accounts(owner: owner)) ?? []
+        guard state.owner == owner else { return }
+        googleAccounts = saved
+    }
+
+    /// Signs in through `open`, the system browser sheet, and binds a new
+    /// account to `channel`. Returns what to tell the person on failure.
+    func connectGoogle(
+        reconnecting: UUID? = nil, channel: UUID?, mail: Bool? = nil,
+        open: (URL, String) async throws -> String
+    ) async -> String? {
+        guard !googleBusy else { return nil }
+        googleBusy = true
+        defer { googleBusy = false }
+        // Sign-ins belong to one ChatGPT workspace. Without one there is nowhere to keep them.
+        guard let owner = state.owner else { return GoogleFailure.unavailable.localizedDescription }
+        do {
+            let attempt = try await google.begin(reconnecting: reconnecting, owner: owner, mail: mail)
+            let callback: String
+            do { callback = try await open(attempt.url, attempt.client.scheme) } catch {
+                await google.abandon(attempt)
+                throw GoogleFailure.denied
+            }
+            let account = try await google.finish(attempt, callback: callback, owner: owner)
+            await refreshGoogle()
+            if let channel, state.owner == owner {
+                if mail == true {
+                    bindGmail(account.id, to: channel)
+                } else {
+                    bindGoogle(account.id, to: channel)
+                }
+            }
+            return nil
+        } catch {
+            await refreshGoogle()
+            return (error as? GoogleFailure)?.localizedDescription
+                ?? GoogleFailure.unavailable.localizedDescription
+        }
+    }
+
+    /// Chooses which account this channel reads. Nil turns reads off here.
+    func bindGoogle(_ account: UUID?, to channel: UUID) {
+        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
+            account == nil || googleAccounts.contains(where: { $0.id == account })
+        else { return }
+        closeGoogleGates { $0.channel == channel && $0.account != account && !$0.mail }
+        state.channels[index].google = account
+        if account != nil { state.channels[index].googleDeclined = nil }
+        save()
+    }
+
+    /// Stops reads in progress, unbinds every channel, erases the sign-in
+    /// from Keychain and then asks Google to revoke it.
+    func disconnectGoogle(_ account: UUID) async -> String? {
+        closeGoogleGates { $0.account == account }
+        for index in state.channels.indices {
+            if state.channels[index].google == account { state.channels[index].google = nil }
+            if state.channels[index].gmail == account { state.channels[index].gmail = nil }
+        }
+        save()
+        var failure: String?
+        do {
+            if try await !google.disconnect(account) {
+                failure =
+                    "Removed from this iPhone. Google didn’t confirm that access ended, so remove Blot in your Google Account."
+            }
+        } catch {
+            failure = "Couldn’t remove the sign-in from Keychain. Try again."
+        }
+        await refreshGoogle()
+        return failure
+    }
+
+    private func closeGoogleGates(where match: (GoogleGate) -> Bool) {
+        for entry in googleGates where match(entry) { entry.gate?.close() }
+        googleGates.removeAll { $0.gate?.isOpen != true }
+    }
+
+    /// The reads one request may use: only the account bound to its channel.
+    private func googleToolbox(
+        for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
+    ) async -> ConnectorToolbox? {
+        guard let account = state.channels.first(where: { $0.id == channel })?.google,
+            let saved = try? await google.account(account, owner: state.owner), saved.connected,
+            saved.calendar
+        else { return nil }
+        let gate = ConnectorGate()
+        googleGates.removeAll { $0.gate == nil }
+        googleGates.append(GoogleGate(account: account, channel: channel, gate: gate))
+        let zone = TimeZone.current
+        let connector = Connector(
+            entry: .google,
+            server: GoogleCalendar(
+                account: account, accounts: google, send: google.calendar, zone: zone,
+                allowed: { gate.isOpen }),
+            allowed: { gate.isOpen })
+        return await ConnectorToolbox.google(
+            connector, today: ConnectorToolbox.today(Date(), in: zone), zone: zone.identifier,
+            ready: { [weak self] in
+                guard let self else { throw CancellationError() }
+                guard !self.away else {
+                    throw Problem(
+                        "ChatGPT requested Google Calendar while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
+                        recovery: .toolNeedsForeground)
+                }
+                try check()
+            },
+            bound: { [weak self] in
+                gate.isOpen && self?.state.channels.first { $0.id == channel }?.google == account
+            },
+            record: { [weak self] receipt, _ in
+                guard let self else { throw CancellationError() }
+                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+                guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
+                }
+            })
+    }
+
+    // Gmail, only in a build whose own Google client turned it on. It
+    // shares the Google sign-in and is bound to a channel on its own.
+    var gmailConfigured: Bool { google.client?.mail == true }
+
+    /// The connected account whose Gmail this channel may read, if any.
+    func gmailAccount(for channel: Channel) -> GoogleAccount? {
+        guard gmailConfigured else { return nil }
+        return googleAccounts.first { $0.id == channel.gmail && $0.connected && $0.mail }
+    }
+
+    /// True while the draft names Gmail and this channel reads none.
+    var gmailOffer: Bool {
+        gmailConfigured && !tour && state.owner != nil && channel.gmailDeclined != true
+            && gmailAccount(for: channel) == nil && GmailOffer.matches(channel.draft)
+    }
+
+    func declineGmailOffer() { channel.gmailDeclined = true }
+
+    /// Chooses whose Gmail this channel reads. Nil turns Gmail off here.
+    func bindGmail(_ account: UUID?, to channel: UUID) {
+        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
+            account == nil || googleAccounts.contains(where: { $0.id == account && $0.mail })
+        else { return }
+        closeGoogleGates { $0.channel == channel && $0.account != account && $0.mail }
+        state.channels[index].gmail = account
+        if account != nil { state.channels[index].gmailDeclined = nil }
+        save()
+    }
+
+    /// The Gmail reads one request may use: only the account bound to its channel.
+    private func gmailToolbox(
+        for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
+    ) async -> ConnectorToolbox? {
+        guard gmailConfigured, let account = state.channels.first(where: { $0.id == channel })?.gmail,
+            let saved = try? await google.account(account, owner: state.owner), saved.connected, saved.mail
+        else { return nil }
+        let gate = ConnectorGate()
+        googleGates.removeAll { $0.gate == nil }
+        googleGates.append(GoogleGate(account: account, channel: channel, mail: true, gate: gate))
+        let connector = Connector(
+            entry: .gmail,
+            server: Gmail(
+                account: account, accounts: google, send: google.calendar, allowed: { gate.isOpen }),
+            allowed: { gate.isOpen })
+        return await ConnectorToolbox.gmail(
+            connector,
+            ready: { [weak self] in
+                guard let self else { throw CancellationError() }
+                guard !self.away else {
+                    throw Problem(
+                        "ChatGPT requested Gmail while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
+                        recovery: .toolNeedsForeground)
+                }
+                try check()
+            },
+            bound: { [weak self] in
+                gate.isOpen && self?.state.channels.first { $0.id == channel }?.gmail == account
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
@@ -1039,7 +1277,8 @@ final class Store: ObservableObject {
             let origin = state.channels.first(where: { $0.id == window.route.channel }),
             origin.muteResults != true, origin.archived != true,
             let result = window.route.resolve(in: origin), result.generation == window.generation,
-            [.finished, .partial, .blocked].contains(result.phase)
+            [.finished, .partial, .blocked].contains(result.phase),
+            claimExplicitResultAlert(in: origin, turnID: window.route.turn)
         else { return }
         windowAlert = nil
         do {
@@ -1401,6 +1640,10 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest else { return }
+        if current.phase == .running, investigationGenerations.contains(current.generation) {
+            steerInvestigation(current, at: route)
+            return
+        }
         let prior = current.answer.isEmpty ? current.priorContextAnswer?.text : current.answer
         if current.passage != nil || current.repo != nil || current.reference != nil
             || current.webGeneration != nil || prior?.dropFirst(6000).isEmpty == false
@@ -2022,6 +2265,7 @@ final class Store: ObservableObject {
                         account: CheckedGrant(account: plan, check: check),
                         allowSecondTool: allowSecondTool, effort: choice.effort, beforeOpen: beforeOpen)
                 #endif
+                inference.allowTools = worker.investigation == nil
                 inference.mayRetryStream = { [weak self] in self?.away == false }
                 if worker.isWebSearch {
                     #if DEBUG && targetEnvironment(simulator)
@@ -2038,7 +2282,11 @@ final class Store: ObservableObject {
                         $0.phase = .finished
                     }
                 } else {
-                    let connectors = await self.microsoftToolbox(for: worker, in: next.id) { try check() }
+                    let outlook = await self.microsoftToolbox(for: worker, in: next.id) { try check() }
+                    let calendar = await self.googleToolbox(for: worker, in: next.id) { try check() }
+                    let gmail = await self.gmailToolbox(for: worker, in: next.id) { try check() }
+                    let google = calendar?.joined(gmail) ?? gmail
+                    let connectors = outlook?.joined(google) ?? google
                     try Task.checkCancellation()
                     try await inference.stream(
                         model: selectedModel, input: input,
@@ -2137,9 +2385,18 @@ final class Store: ObservableObject {
                     change {
                         $0.completeToolResponse()
                         $0.citePages()
-                        $0.phase =
-                            (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
-                            ? .partial : .finished
+                        if var info = $0.investigation {
+                            info.modelPending = false
+                            $0.investigation = info
+                            $0.coverage = info.coverage(for: $0.evidence)
+                            $0.limitedCoverage =
+                                ReadOnlyInvestigation.report(for: $0, metadata: info).isPartial
+                            $0.phase = $0.limitedCoverage == true ? .partial : .finished
+                        } else {
+                            $0.phase =
+                                (worker.limitedCoverage ?? worker.coverage.contains("Partial"))
+                                ? .partial : .finished
+                        }
                         $0.note = self.away ? selectedModel + " · Finished while away" : selectedModel
                     }
                 }
@@ -2152,6 +2409,11 @@ final class Store: ObservableObject {
                 }
                 change {
                     $0.phase = .blocked
+                    if var info = $0.investigation {
+                        info.modelRetryDenied = problem?.retryDenied == true
+                        $0.investigation = info
+                        $0.coverage = info.coverage(for: $0.evidence)
+                    }
                     if let request = error as? PagePermission {
                         $0.pageRequest = request.host ?? "a web page"
                         $0.retryable = true
@@ -2263,6 +2525,11 @@ final class Store: ObservableObject {
 #if DEBUG
     extension Workspace {
         static var example: Workspace {
+            #if os(iOS)
+                if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {
+                    return investigationExample
+                }
+            #endif
             if ProcessInfo.processInfo.arguments.contains("--stream-tour") { return Workspace() }
             let prompt = "Why are fewer people starting trials? Just investigate."
             let review = Worker(title: "Checkout review", instructions: [prompt], note: "Reading iOS changes")
@@ -2319,6 +2586,7 @@ final class Store: ObservableObject {
                 return result
             }
             if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }
+            if ProcessInfo.processInfo.arguments.contains("--handoff-tour") { return .handoffExample }
             if ProcessInfo.processInfo.arguments.contains("--comparison-tour") {
                 var plan = Workspace()
                 plan.channels[0].draft = "Where do these plans overlap?"

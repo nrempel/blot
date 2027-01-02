@@ -39,6 +39,8 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
+# The invitation scanner is Debug-only, so the Release text must not mention it.
+assert not any("invitation" in line for line in camera if "name = Release;" in line)
 share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
 assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
 share = share_info["NSExtension"]
@@ -95,7 +97,8 @@ assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
 # OpenAI Docs searches carry no account or identifier, so only they are unlinked.
 assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
         for row in privacy["NSPrivacyCollectedDataTypes"]} == {
-    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypePhotosorVideos": True,
+    "NSPrivacyCollectedDataTypeDeviceID": True,
     "NSPrivacyCollectedDataTypeSearchHistory": False}
 for row in privacy["NSPrivacyCollectedDataTypes"]:
     assert row["NSPrivacyCollectedDataTypeTracking"] is False
@@ -135,10 +138,16 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change.
+# The Release launch check runs on main pushes and manual dispatches, not pull requests.
 native = Path(".github/workflows/native.yml").read_text()
 native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "push", "workflow_dispatch"]
+assert "  push:\n    branches: [main]\n" in native_events
+compile_job, release_launch_job = native.split("\n  release-launch:\n", 1)
+assert "  compile:\n    if: github.event_name != 'push'\n" in compile_job
+assert "(github.event_name == 'push' && github.ref == 'refs/heads/main')" in release_launch_job
+assert "(github.event_name == 'workflow_dispatch' && inputs.checks_only != true)" in release_launch_job
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
@@ -166,10 +175,10 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 30),
-    "alerts": (r"\.alert\(", 48),
-    "confirmation dialogs": (r"\.confirmationDialog\(", 26),
-    "toggles": (r"\bToggle\(", 40),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
+    "alerts": (r"\.alert\(", 43),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 27),
+    "toggles": (r"\bToggle\(", 37),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -180,6 +189,26 @@ conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
 assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# Budget leading-dot modifier continuations in each launch-time Conversation chain.
+conversation_source = app[Path("Blot/Conversation.swift")]
+for member, budgets in (
+    ("body", {12: 11}),
+    ("presentations", {12: 7}),
+    ("conversationNavigation", {8: 2, 16: 7}),
+    ("timeline", {8: 16}),
+):
+    declaration = re.search(
+        rf"^    (?:private )?(?:var {member}: some View|func {member}\b[^\n]*? -> some View) \{{\n(.*?)^    \}}",
+        conversation_source, re.MULTILINE | re.DOTALL,
+    )
+    assert declaration, f"Update the Conversation modifier budget for {member}"
+    for indent, budget in budgets.items():
+        count = len(re.findall(rf"^ {{{indent}}}\.\w+\s*[(\{{]", declaration[1], re.MULTILINE))
+        assert count <= budget, (
+            f"Conversation.{member} has {count} modifier continuations at indent {indent} (budget: {budget}). "
+            "Keep Router presentations consolidated and split long SwiftUI chains to protect launch stack depth."
+        )
+print("Conversation modifier-chain depth guard passed")
 # The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
 assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
     "Link to worker threads with Route.worker"
@@ -229,7 +258,8 @@ handoff = Path(".github/workflows/sign-in.yml").read_text()
 assert "github.ref == 'refs/heads/main'" in handoff
 assert "if existing or not create:" in handoff and '["create", *create]' in handoff
 assert "secrets." not in handoff and "upload-artifact" not in handoff
-assert "-configuration Release" in handoff and "SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK" in handoff
+assert "-configuration Release" in handoff
+assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK'" in handoff
 assert "SWIFT_OPTIMIZATION_LEVEL=-Onone" in handoff and "timeout-minutes: 14" in handoff
 assert handoff.index("build-for-testing") < handoff.index("simctl bootstatus") < handoff.index("test-without-building")
 assert '["boot", phone]' not in handoff and "timeout-minutes: 8" in handoff

@@ -347,6 +347,20 @@ struct WeeklyCheck: Codable, Equatable {
             matchingPolicy: .nextTime, repeatedTimePolicy: .first)
     }
 
+    init?(startingAt date: Date, zone: TimeZone) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: date)
+        guard let start = calendar.dateInterval(of: .minute, for: date)?.start,
+            let weekday = parts.weekday, let hour = parts.hour, let minute = parts.minute
+        else { return nil }
+        self.weekday = weekday
+        self.hour = hour
+        self.minute = minute
+        self.zone = zone.identifier
+        first = start
+    }
+
     func next(after attempt: Date?) -> Date {
         guard let zone = TimeZone(identifier: zone), (1...7).contains(weekday),
             (0...23).contains(hour), (0...59).contains(minute)
@@ -374,9 +388,9 @@ struct WeeklyStart: Identifiable, Equatable {
         else { return nil }
         var text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let qualifier = ". only bother me if something changed"
-        let conditional = text.hasSuffix(qualifier)
-        if conditional { text.removeLast(qualifier.count) }
+        let instruction = RoutineSummary.stripChangeQualifier(from: text)
+        let conditional = instruction != text
+        text = instruction
         if text.hasPrefix("check every ") {
             text.removeFirst("check ".count)
             self.sample = nil
@@ -470,10 +484,14 @@ struct CheckAlert: Codable, Equatable {
     let phrase: String
     // Missing on existing rules. Permission for a matching title never
     // implies permission to interrupt for an unsuccessful check.
-    let includeProblems: Bool?
+    private(set) var includeProblems: Bool?
     let fileUnmatched: Bool?
+    private(set) var notifyChanges: Bool?
 
-    init?(_ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false) {
+    init?(
+        _ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false,
+        notifyChanges: Bool? = nil
+    ) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= 80, !text.contains(where: { $0.isNewline }),
             input.isEmpty || !text.isEmpty, !fileUnmatched || !text.isEmpty
@@ -482,6 +500,18 @@ struct CheckAlert: Codable, Equatable {
         phrase = text
         self.includeProblems = includeProblems ? true : nil
         self.fileUnmatched = fileUnmatched ? true : nil
+        self.notifyChanges = notifyChanges
+    }
+
+    static func forChannel(_ alerts: ChannelAlerts, preserving old: CheckAlert? = nil) -> CheckAlert? {
+        let changes = alerts.allows(kind: .changeDetected)
+        let problems = alerts.allows(kind: .checkFailed)
+        guard var rule = old else {
+            return problems ? CheckAlert("", includeProblems: true, notifyChanges: changes) : nil
+        }
+        rule.includeProblems = problems ? true : nil
+        rule.notifyChanges = changes
+        return rule
     }
 
     struct Notice: Equatable {
@@ -515,8 +545,9 @@ extension Channel {
 
     func publicNotice(owner: UUID?) -> CheckAlert.Notice? {
         guard muteResults != true, archived != true, let permission = onReturn,
-            permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,
-            let alert = permission.alert, let check = repositoryCheck,
+            permission.owner == owner, permission.repo == repo, let alert = permission.alert,
+            permission.onAppReturn == true || alert.notifyChanges != nil,
+            let check = repositoryCheck,
             check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo
         else { return nil }
         let outcome: CheckAlert.Notice.Outcome
@@ -525,7 +556,8 @@ extension Channel {
         case .ready where check.partial:
             guard alert.includeProblems == true else { return nil }
             outcome = .partial
-        case .ready where check.rows?.contains(where: alert.matches) == true: outcome = .changes
+        case .ready where alert.notifyChanges != false && check.rows?.contains(where: alert.matches) == true:
+            outcome = .changes
         default: return nil
         }
         return CheckAlert.Notice(check: check.id, rule: alert.id, outcome: outcome)
@@ -627,6 +659,19 @@ struct CommitCheck: Codable, Equatable, Identifiable {
     let date: Date
     var commits: [Evidence]?
     var filterID: UUID?
+
+    var receipt: RoutineReceipt {
+        let outcome: RoutineReceipt.Outcome
+        switch result {
+        case .reviewed: outcome = .reviewed
+        case .unchanged: outcome = .unchanged
+        case .filtered: outcome = .filtered
+        case .incomplete: outcome = .incomplete
+        case .failed: outcome = .failed
+        }
+        return RoutineReceipt(
+            id: id, date: date, outcome: outcome, summary: result.record, detail: result.recordDetail)
+    }
 }
 
 extension Channel {

@@ -8,11 +8,17 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 | --- | --- | --- |
 | Give Blot a job from my phone | Local drafts survive relaunch. The [live Simulator baseline](#live-chatgpt-sign-in-and-agent-loop-on-simulator) verified the browser callback and plan consent. The follow-up bench run (`b5cb221`, iOS 27.0, Xcode 26.6) verified sign-in survival across rebuild/reinstall, session renewal, model discovery, a streamed answer and a local clock tool round trip (within 2s of `date -u`). | [Signed iPhone verification](verify-sign-in.md#part-b-physical-iphone) of the Safari IPv4 loopback callback, plan consent, model discovery, streaming, a tool result, Keychain persistence across force-quit/reboot and revocation. |
 | Change direction without losing other work | [Two controlled streams](#preserve-model-and-delivery-history-when-steering) exercised a correction, sibling completion and interruption recovery. The live Simulator bench (`b5cb221`) verified mid-answer Stop via the pinned composer button (`Stopped locally`) and targeted **Reply** steering across two workers (`revision-restored`). | Review retry on a live plan, auto-resume after a mid-stream network drop (skipped on the remote Mac) and usage-limit recovery. |
-| Get an answer I can check | [Anonymous GitHub reads](#keep-the-question-with-a-public-investigation) returned real commits and pull request associations. A [signed-out review](#start-return-checks-without-a-model-response) saved real commits, preserved a draft and found later changes. The live Simulator bench (`b5cb221`) saw `GitHub allows more checks at 2:58 PM.` and `Use pasted changes instead` on the rate-limited shared IP. | Verify a live cited answer with working commit/PR links, no invented items and honest partial-vs-empty labeling. Private account connections remain separate. |
+| Get an answer I can check | [Anonymous GitHub reads](#keep-the-question-with-a-public-investigation) returned real commits and pull request associations. [The offline public investigation](#delegate-a-public-github-investigation) exercised the ChatGPT response stream, steering, citations and targeted recovery. A [signed-out review](#start-return-checks-without-a-model-response) saved real commits, preserved a draft and found later changes. The live Simulator bench (`b5cb221`) saw `GitHub allows more checks at 2:58 PM.` and `Use pasted changes instead` on the rate-limited shared IP. | Verify a live cited answer with working commit/PR links, no invented items and honest partial-vs-empty labeling. Private account connections remain separate. |
 | Leave a responsibility with Blot | Channel briefs, local follow-ups and [public checks on return](#opt-in-return-checks) are implemented. A [private browser experiment](#recover-two-isolated-browsers-after-the-listener-process-exits) recovers isolated snapshots and supports [manual scrolling](#choose-a-screen-in-a-paused-browser). A [background refresh handler](#ask-ios-for-a-public-history-refresh) fetched real public commits on Linux. Two [independent public reads](#recover-two-results-without-the-original-containers) saved evidence after the Swift clients and host listener exited. | Verify on a real private network and iPhone. Interactive computers, signed-in browser handoff, unattended AI work, approved remote writes and private sync remain open. |
 | Rely on the interface every day | [Reviewed captures](../README.md) and local state tests cover selected flows. | [Accessibility and continuity](device-checks.md#local-behavior) on device, plus one batched review of outstanding visual changes. |
 
 The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
+
+## Delegate a public GitHub investigation
+
+An authorized ChatGPT plan enables **Investigate and answer** for a dated question in a channel with a saved public repository. The bounded, foreground-only worker sends commit and linked pull request evidence through the existing ChatGPT response stream. The answer records the reviewed dates, public scope and coverage gaps, and links only to reviewed identifiers. The local evidence-only option still works without ChatGPT.
+
+The portable suite exercises this flow with stubbed GitHub HTTP and a stubbed model stream. It covers a correction during the read, **Since you left**, an isolated Travel draft, citation matching, empty results and retries for the second commit page, missing pull request associations and model synthesis. A simulated connected adapter verifies that the public adapter cannot replace another scope on retry. The unsigned iPhone Simulator build and fictional `--tour --investigation-tour` check cover the return summary, cited partial answer and expanded evidence. Live ChatGPT inference, real private GitHub access and physical iPhone behavior remain unverified.
 
 ## Baseline c4f9f0a
 
@@ -490,6 +496,32 @@ Known limits: read-only browsing is an instruction, since OpenAI does not confir
 
 Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
 
+## Let a hosted job read from a connected server through an OpenAI vault
+
+Stacked on the browser task above. Each account under **Your servers** has a **Background jobs** section with one row, **Use in background jobs**, off by default. It appears once an API key is connected. Opening it pushes a consent screen that names the server, the account, where the sign-in is stored, who refreshes it, the exact read-only tools a job may call, and what Blot cannot check. Then the browser opens for a second sign-in. That sign-in goes to a new [vault](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) in the person’s own OpenAI API project as one `mcp_oauth` credential (`static_bearer` when the server issues a token with no refresh and no expiry). Nothing is used until the person switches the server on for one task in the **Use a computer** sheet, which is also off by default. The session then carries `vault_ids` and one `mcp` tool with `allowed_tools`, `credential_id`, `connection_origin: "service"` and `required: true`. It never carries a token.
+
+One deliberate difference from the brief, which said the login is copied. Blot signs in a second time instead of copying the tokens already on the iPhone. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) has public clients’ refresh tokens rotated, so two holders of one refresh token would cancel each other the first time either refreshed. Two sign-ins also let **Turn off** revoke OpenAI’s copy without signing the iPhone out.
+
+- **Create:** `POST /v1/vaults`, then `POST /v1/vaults/{id}/credentials`. The reply must name the same server and type or Blot removes it.
+- **Update:** **Sign in again for background jobs** sends `POST /v1/vaults/{id}/credentials/{id}` with the new tokens when the type, token endpoint and client are unchanged, then revokes the sign-in it replaced. Otherwise the vault is deleted and made again.
+- **Delete and revoke:** turning it off, disconnecting the account or deleting the API key sends `DELETE /v1/vaults/{id}`, then asks the server to revoke the sign-in Blot handed over (RFC 7009). If OpenAI does not confirm, the vault stays listed under **Your servers** with **Try removing again** and **Forget on this iPhone**, and a key deletion is refused.
+- **Where a sign-in may go:** only to `https://api.openai.com/v1/vaults/…`. Any other endpoint, including the Debug test server, is refused before a request is built. The transport follows no redirects.
+- **MCP approval requests** (`mcp_approval_request`) show the server, tool and arguments. **Allow once** is offered only for a tool on the list the person saw for a server chosen for that task.
+- Also fixed two timing races in `Tests/ComputerChecks.swift` from the browser task (“step evidence” and “ready notice”), which failed some runs on Linux.
+
+Checked with portable tests over a scripted transport and an in-memory authorization server (`Tests/VaultChecks.swift`): the exact create, update and delete requests; that the iPhone’s own tokens never appear in any request to OpenAI; that no token appears in the link, the task, the archive or the session request; refusal without a key, without tools, for another endpoint and for the test server; a refused, a lost and a wrongly bound credential; recovery of a vault whose creation reply was lost; removal without a key; replacement by a different kind of sign-in; per-task choice; a server turned off between the sheet and the start; key deletion; MCP approval parsing and replies; ownership that fails closed for an unknown organization, another project, another key and another local account slot; a lost creation reply with an empty lookup kept as a leftover and deleted on a later try; a disconnect during setup. `scripts/test.sh` and strict `swift format lint` passed on Linux. The unsigned iOS build and lint run on the pull request in GitHub Actions.
+
+Unverified, all of it needing a real API key and a real server:
+
+- Every live vault call, including whether `api.vaults.read` and `api.vaults.write` are the only extra permissions and whether attaching a vault to a session needs one of them.
+- That OpenAI refreshes the `mcp_oauth` credential with `token_endpoint_auth: none` and a `resource` parameter, and that `allowed_tools`, `credential_id` and `required` behave as documented.
+- Whether a given server keeps the iPhone’s sign-in valid after a second one for the same client. If one does not, the account will show **Sign in again**.
+- When OpenAI sends an MCP approval request. The documentation defines its shape but not when it is raised. The `mcp` tool has no documented `require_approval` field, so none is sent and the default is unknown.
+- Whether OpenAI reports a project for a key. Without one, a vault is used only with the very key that made it, so replacing the key leaves the old vault listed to forget.
+- The new screens. They compile in CI but were never run in a simulator, because the local test server is refused on purpose and no live key was available. Still to check on a phone: the consent screen at large Dynamic Type and in dark mode, the **Background jobs** section states, the leftover rows and the per-task choices. The consent screen is pushed, turning off is confirmed inline and the choices are checkmark rows, so the PR adds no sheet, dialog or toggle to the [surface budget](design.md#the-count).
+
+Known limits: OpenAI connects to the server itself, so Blot sees neither the calls nor the server’s own tool descriptions, and cannot recheck a tool’s inputs as it does on the phone. After OpenAI refreshes the sign-in, the server’s answer to a revocation covers only what Blot still holds. Deleting a vault does not stop a session that is already running. Other keys in the same OpenAI project can attach the vault. A hosted task that can both read a connected server and browse could be tricked by a page into repeating what it read, which is why the per-task switch is off by default.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
@@ -735,6 +767,28 @@ Phase 1 of the [connector plan](connectors-plan.md). `Blot/Microsoft.swift` adds
 Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered PKCE and state, forged and duplicate callbacks, a swapped verifier and nonce, two accounts, wrong-account reconnect, expiry with shared renewal and rotation, `invalid_grant`, throttled renewal, 401, 403, 404, 429 with `Retry-After`, the two-page cap, partial against empty, a next-page link leaving Graph, hostile mail text, rejected arguments, a failed Keychain write, disconnect during a read and a sign-in finishing after disconnect. A worker check covered the model round trip, per-channel binding, receipts and that no token or code reaches a request, the archive or a receipt.
 
 Unverified: a real Entra registration, Microsoft’s sign-in sheet and consent, Keychain storage on a device, any live Graph read and the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in all four states, the consent sheet, the inline offer above the keyboard and the disconnect dialog.
+
+## Google Calendar, read-only (in progress)
+
+Phase 2 of the [connector plan](connectors-plan.md), built on the Microsoft 365 work. `Blot/Google.swift` adds Google’s installed-app sign-in with PKCE and no client secret, per-account token storage, renewal and revocation, and two reads through Google’s Calendar MCP server behind the existing `Connector` and `ConnectorEvidence`. `Blot/GoogleDevice.swift` adds the Keychain vault, a **Connections · Google Calendar** section in channel settings, a consent sheet and an inline offer when a draft asks about a Google calendar. A channel reads only the account chosen for it, and a channel bound to both providers offers both sets of reads. The client ID comes from `BLOT_GOOGLE_CLIENT_ID`, empty by default, so a fresh build shows **Not configured in this build**. See the [provider notes](providers.md#google-calendar).
+
+Checked against Google’s current documentation: the authorization, token and revocation endpoints, PKCE for iOS clients without a secret, the reversed-client-ID redirect, `calendar.readonly` as an accepted scope of the Calendar MCP server and a sensitive (not restricted) scope, the `/mcp/v1self` endpoint, the agent-client setting, and Testing-mode limits (100 test users, 7-day refresh tokens). Without credentials, the live server answered `initialize` and `tools/list` and refused `tools/call` with a bearer challenge; its `list_events` and `search_events` are marked read-only.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered empty and malformed client IDs, PKCE and state, forged, repeated and refused callbacks, a declined calendar permission, two accounts, workspace isolation, wrong-account reconnect, shared renewal, `invalid_grant`, throttled renewal, a failed Keychain write, revocation and unconfirmed revocation, local-day ranges across a clock change with an explicit time zone, the two-page cap, partial against empty, repeated and invalid page tokens, 401, 403, 429 and a failed later page, hostile event text, foreign links, rejected arguments, write tools never offered or called, a read Google relabels as writing, and unbinding during a read. A worker check covered the model round trip with both providers bound, receipts, disconnect mid-read and that no token or code reaches a request, the archive or a receipt.
+
+Unverified: everything against real Google. No Google Cloud client was created, so Google’s sign-in sheet, the redirect, token issuance for the MCP endpoint with this scope, live result shapes, any approval Google may ask for, revocation, Keychain storage on a device and a live read are untested. Also unverified: the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in its states, the consent sheet, the inline offer above the keyboard (alone and with the Microsoft offer) and the disconnect dialog.
+
+## Gmail for self-builders, read-only (in progress)
+
+**Real Gmail sign-in is unverified.** No Google Cloud client was created and no real account signed in, so Google’s sign-in sheet, a token for the Gmail MCP server, the live result shapes and any live read on an iPhone remain unproven. The interface says so in the Gmail section footer.
+
+Gmail shares the Google Calendar sign-in, Keychain storage and revocation, and is built only when `Config/Local.xcconfig` sets both the builder’s own `BLOT_GOOGLE_CLIENT_ID` and `BLOT_GOOGLE_GMAIL_ENABLED = YES`. Any other build has no Gmail section, offer, consent or tool and never requests `gmail.readonly`. Three reads go through Google’s Gmail MCP server: search with Gmail syntax, recent threads under a label, and one message as plain text. Each channel is bound to an account for Gmail apart from Calendar, after a consent screen naming the account, scope, what is sent to OpenAI and the purpose. Setup is in [docs/gmail.md](gmail.md).
+
+Checked against Google’s current documentation on 2027-01-01: `gmail.readonly` is restricted; Personal mode is limited to the project’s creator and has no user cap, 7-day expiry or unverified-app screen; Testing allows 100 listed test users and ends each authorization after 7 days; the Gmail MCP server’s `/mcp/v1self` endpoint offers `search_threads` and `get_message` as read-only tools with the fields used here; AI agents must use the MCP servers from 2027-02-01.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered the build flag, a build without it never asking for Gmail, scopes per consent screen, an unticked Gmail permission, adding Calendar to a Gmail account without losing either, a narrower sign-in refused, the two-page cap, partial against empty, a throttled first and later page, repeated and invalid page tokens, label listing, rejected arguments, write tools never offered or called, a read Google relabels as writing, HTML stripping, a cut body, attachments counted and not named, hostile subjects and bodies, redacted tokens, foreign links, a mismatched message, an expired token renewed once, a revoked grant, two accounts without fallback, workspace isolation, disconnect with revocation and unconfirmed revocation, and the toolbox stopping once the channel is unbound.
+
+Visual checks still to do on a Mac: the Gmail section, offer bar and consent sheet at phone size in light, dark and large type; that none of them appear without the flag.
 
 ## Curated remote MCP directory research
 
@@ -2347,6 +2401,14 @@ On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, a
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
 
+## App Store listing material
+
+Added the [App Store listing](app-store.md): name, subtitle, promotional text, description, keywords, URLs, age rating answers, privacy answers by destination, export compliance, review notes, TestFlight text and a shot list mapped to the UI test tour. Nothing was entered in App Store Connect or published.
+
+Reading the source for the privacy answers found two gaps. Camera photos attached to a message reach OpenAI, so the privacy manifest and the answers now declare Photos or Videos. The Release camera text mentioned the Debug-only invitation scanner and no longer does. The microphone, Calendar and Reminders texts were accurate. Speech recognition, Photos and local network need no text: Blot uses on-device transcribers, the system photo picker and a `127.0.0.1` listener. The listing covers the default build; it marks what to change when a build enables Microsoft 365 or publishing to GitHub, and holds the Use a computer text back until that feature, verified live in the Simulator, is verified on a physical iPhone.
+
+`python3 Tests/Project.py` passed on Linux. No Swift source changed. Still unverified: the changed camera prompt in a Release build on a device, that the on-device transcribers never raise a speech recognition prompt on a physical iPhone, and every listing claim against a live sign-in. The Pages URLs in the listing return 404 until Pages is enabled.
+
 ## Review a write before it is sent (gated, stubbed only)
 
 Added a generic decision record for actions outside Blot, an inline card and two GitHub adapters: open a pull request and post an issue or pull request comment. The capability is off in every build. No write-capable connection, registration or credential exists, nothing in the app creates a decision, and investigations remain read-only. A Debug-only stand-in behind `--tour --write-tour` answers from memory for review. Its completed card says nothing was created and offers no link.
@@ -2354,6 +2416,13 @@ Added a generic decision record for actions outside Blot, an inline card and two
 - Verified with `scripts/test.sh` against stubbed HTTP: approve, decline, edit then approve with the stale approval ignored, access revoked between approval and the request, another account or repository offered instead, a timeout followed by reconciliation that finds the result or confirms its absence without a second `POST`, three simultaneous taps plus one during flight, relaunch after approval and relaunch during flight from the saved archive, a failed save before sending, refusals, ambiguous success answers, a correction withdrawing its decision, the gate being off and the credential staying out of the saved workspace.
 - Verified locally in the iPhone 17 Simulator with Xcode’s unsigned build, signed out, fictional data: `xcodebuild build-for-testing`, and `testWriteApproval`, `testUnconfirmedWriteIsChecked`, `testWriteIsOffWithoutConnection` and `testWriteApprovalAtLargestTextSize`, which reaches all three actions at the largest accessibility size. Looked at the card pending, edited, completed, unconfirmed and gated off in light mode, pending in dark mode and at the largest accessibility size. No hosted tour.
 - Unverified: any real GitHub request or response, real authorization, revocation and organization policy, Keychain storage for a write grant, two devices acting on one decision, VoiceOver focus order on a device, Reduce Motion and Increase Contrast. Nothing yet proposes a decision from a model response. That needs its own tool definition and review.
+
+## Hand off to a coding agent (gated, stubbed only)
+
+Researched the documented ways to give a repository task to an agent the person already uses and recorded them in [coding-handoff.md](research/coding-handoff.md). GitHub’s agent tasks API for Copilot cloud agent is the only documented path that works from the phone with a user token. Codex cloud tasks have no documented start interface for another app. Added that API as a third write adapter with read-only status and pull request evidence, an entry on the channel page and a composer. It is off in every build: the default capability excludes the adapter and no write-capable connection exists. A Debug-only stand-in behind `--tour --handoff-tour` answers from memory and says nothing was sent.
+
+- Verified with `scripts/test.sh` and strict swift-format on Linux, stubbed HTTP only: exact request and single send, repeated and stale approval, access lost before sending and before a check, access for another repository, all eight task states, one read per unfinished hand-off when Blot comes to the foreground with settled, unsent, unconfirmed and archived ones left alone, failure and missing evidence never Ready, evidence only from the approved repository, unsafe branch names never requested, timeout then reconciliation without a second `POST`, refusals, gates and the credential staying out of the saved workspace.
+- Unverified: any real GitHub request, the preview API’s actual shapes, plan and organization policy, a real authorization or Keychain grant, revocation, background checks, VoiceOver on a device. The two new UI tests (`testCodingHandoff`, `testCodingHandoffIsOffWithoutConnection`) were written on Linux and have not been run, and the composer and card have not been looked at in the simulator.
 
 ## Accessibility pass on main screens
 
@@ -2542,6 +2611,20 @@ Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChe
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
 
+## 2027-01-02 — D7: Routines, receipts and channel alerts
+
+- Return checks, weekly public GitHub checks, docs checks, and result reminders project into one Routine model. Shortcut and hosted job triggers and runners round-trip through the same model without enabling either capability. Receipts distinguish no change from failure.
+- The **Remind me** sheet and follow-up editor use What, When, and Repeat. Weekly review offers **Start**, **Change time**, and **Try once**. Each channel has one alert choice, and quiet hours remain. Assignment notification plans share one identifier and use fixed, content-free wording.
+- On Linux, `scripts/test.sh` compiled the portable suite and passed the D7 `RoutineChecks`: permission migration, private notification planning and deduplication, quiet-hour boundaries, receipt and attention persistence after notification denial, resolved links, and the Friday change-only proposal. The run then stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. `python3 Tests/Project.py` and strict Swift lint passed.
+- No iOS SDK build, Simulator run, device test, or visual verification was performed. The proposal card is in weekly review, not inline in the conversation; the resolved-link tests exercise the Store resolver, not notification-tap dispatch.
+
+## 2027-01-02 — D8 Settings and consent
+
+- Settings opens from the sidebar and keeps ChatGPT account, model, usage, connections, privacy and about together. Connections separates GitHub, the existing connector list and the optional OpenAI API key home. API-key entry and paid execution are not enabled by D8.
+- Plan authorization, GitHub and web search reuse one consent design. Cancelling sends nothing. The sign-in browser mechanism is unchanged. Account and limit notices are available for D6, and Keychain recovery offers **Try again**.
+- On Ubuntu, Swift parsing, strict swift-format lint, the D8 portable checks, and the standalone project, device-runbook, delegation, fake-response and job checks passed. The full `scripts/test.sh` run stopped after the D8 checks at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`.
+- The macOS compile, Simulator UI tests, default-size screen fit and physical-device sign-in are not verified by this run.
+
 ## Live Simulator daily-driver pass (187ddad)
 
 Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. These results are Simulator-only; none were verified on a physical device.
@@ -2624,6 +2707,34 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
 
+## Full Simulator end-to-end pass (540b254)
+
+Retested `main` at `540b254` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `540b254`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | Pass, 8 of 8 |
+| `BlotUITests/AccessibilityTests` | | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | | 29 of 32. `testSwitchUnsentDraftsAfterRelaunch` fails every run (bug 2), `testUnconfirmedWriteIsChecked` fails 3 of 3 (bug 3), `testDraftSurvivesConsentCancellationAndRelaunch` fails 2 of 3 (bug 2) |
+| Router (#67): sidebar, new channel, channel page, options, voice, documents and routines sheets | real UI | Pass. No stuck or overlapping sheet |
+| Home Screen widget (#22): `--widget-preview`, empty state, dark mode, tap-through | real UI, preview content | Pass |
+| Live Activity (#22) | preview content | Pass for the preview on the lock screen and Dynamic Island. A populated activity from non-preview work was not confirmed |
+| Continue with ChatGPT: browser sheet, cancel twice, draft kept | real UI | Pass to `auth.openai.com`. No login |
+| Reviewed GitHub writes (#69): edit, decline, timeout | fixture | Pass. **Check GitHub** after a timeout never confirms in the tour (bug 3). Nothing was sent again |
+| GitHub write setup | real UI | Absent in the default build, as designed. Real authorization and publishing not tested |
+| Write review in dark mode | fixture | **Fixed.** Open PR and Post comment labels are readable |
+| Living documents: restore | real UI, fixture content | Content and history correct; **What changed** still stale (bug 1) |
+| Shortcuts: Run a Blot Routine, New Task, draft intent | real Shortcuts, signed-out app | Pass |
+| Scheduled jobs, hosted computer UI, API key entry | | Not on main at `540b254` |
+
+Bugs:
+
+1. **What changed is still stale after restoring a living document.** Same steps as the `187ddad` pass. `Blot/LivingDocumentView.swift` lines 117 to 160: `changes` is set on open and after an update from Blot, not after a restore or manual edit. Screenshot: `.build/pass3/manual/16-v3-stale-diff.png`.
+2. **The Connections and context menu still opens with New channel from draft out of view.** Type a draft, relaunch, open **Connections and context**; the item needs a drag to reach and the action works. `testDraftSurvivesConsentCancellationAndRelaunch` (`BlotUITests/ComposerTests.swift:38`) fails on some runs for this reason. `testSwitchUnsentDraftsAfterRelaunch` (`BlotUITests/ChannelPageTests.swift:45`) fails every run looking up `set-aside` by identifier although **Set draft aside** is visible and works by hand. Likely `Blot/Composer.swift` lines 18 and 113 (the menu) and the two tests. Screenshots: `.build/pass3/manual/02-menu-no-scroll.png`, `.build/pass3/manual/19-menu-after-scroll.png`.
+3. **Check GitHub never confirms in the write tour.** Launch `--tour --write-tour --write-timeout`, approve the pull request card, wait for `Not confirmed. It may have gone through.`, tap **Check GitHub**. The card shows `GitHub couldn’t be checked right now. Nothing was sent again.` and never reaches the demo receipt, so `testUnconfirmedWriteIsChecked` fails at `BlotUITests/BlotUITests.swift:403`. Likely `Blot/WriteApproval.swift`: `rows` (lines 643 to 652) requires a `Date` response header, and the fictional `TourWriteWire` (lines 946 to 974) answers with no headers. This is a fixture and test problem; GitHub sends `Date`, but the real check was not run. Screenshot: `.build/pass3/manual/12-check-no-replay.png`.
+
+Still unverified: everything listed under the earlier passes, plus a Live Activity driven by real work, a widget showing live signed-in state, and any real GitHub write authorization, publish or check.
+
 ## Live Simulator regression pass — redesign batch 1 (261861a)
 
 Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
@@ -2638,5 +2749,5 @@ Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 c
 
 ## Release launch smoke check
 
-- The parallel `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` on a fresh iPhone Simulator without credentials.
-- Both signed-out Release and populated workspace Release with `DEBUG` enabled passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator. The pre-D1 revision (`1c700a6~1`) also passed: a larger Simulator main-thread stack may explain why the device overflow did not reproduce, but that was not verified. A temporary fatal error at launch triggered a failed UI test; the crash injection was removed.
+- The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
+- This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.

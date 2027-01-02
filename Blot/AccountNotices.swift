@@ -1,5 +1,53 @@
 import SwiftUI
 
+struct AccountNoticeLine: View {
+    @EnvironmentObject private var store: Store
+    let connect: () -> Void
+    let resume: () -> Void
+
+    var body: some View {
+        let now = Date.now
+        let update = store.accountNotice(at: now)?.retryAfter
+        TimelineView(.explicit([now] + (update.map { [$0] } ?? []))) { context in
+            if let notice = store.accountNotice(at: max(context.date, .now)) {
+                HStack(spacing: 8) {
+                    Text(summary(notice)).foregroundStyle(.secondary)
+                    if let title = notice.actionTitle {
+                        if notice.kind == .limit && notice.includesResetTime && !store.testServerMode {
+                            Link(title, destination: PlanPause.usage)
+                        } else if !(notice.kind == .limit && notice.includesResetTime) {
+                            Button(title) { act(on: notice.kind) }
+                                .disabled(
+                                    store.loading
+                                        || (store.state.waitingToResume && notice.kind != .keychainLocked))
+                        }
+                    }
+                }
+                .font(.subheadline)
+                .lineLimit(1)
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private func summary(_ notice: AccountNotice) -> String {
+        guard let deadline = notice.retryAfter else { return notice.message }
+        let time = deadline.formatted(
+            date: Calendar.current.isDateInToday(deadline) ? .omitted : .abbreviated, time: .shortened)
+        return notice.message + " Try after " + time + "."
+    }
+
+    private func act(on kind: AccountNotice.Kind) {
+        switch kind {
+        case .keychainLocked: Task { await store.retryKeychain() }
+        case .planOff: connect()
+        case .ineligible, .limit, .access, .unavailable: resume()
+        case .modelCheck: store.discover()
+        case .renewalDelayed: break
+        }
+    }
+}
+
 struct ModelCheckProgress: View {
     @EnvironmentObject private var store: Store
 

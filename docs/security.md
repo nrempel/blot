@@ -41,7 +41,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Tool calls
 
-- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. A fourth, `open_page`, is described under [Public web pages](#public-web-pages). There is no tool that writes, sends, submits a form, reads a file or reaches a connection. Tools on a remote server the person signed in to are listed on its screen and are not offered to the model.
+- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. A fourth, `open_page`, is described under [Public web pages](#public-web-pages). There is no tool that writes, sends, submits a form, reads a file or reaches a connection. Tools on a remote server the person signed in to are listed on its screen and are not offered to the model in conversations. A hosted computer task can call them only under [the vault rules below](#sign-ins-in-openais-vault).
 - `DeviceCall` accepts exactly one `function_call` in namespace `blot` with a bounded identifier and bounded JSON object arguments. Anything else stops the response with nothing executed. Other tool families in a completion are rejected by `StreamCompletion`.
 - Calculator inputs are bounded decimal strings or references to earlier steps. There is no expression evaluation.
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
@@ -70,6 +70,20 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - **Limits.** Five pages for each request, one at a time, separate from the clock and calculator budget. A call identifier runs once.
 - **Receipts and citation.** Each call is saved before its result is sent, and appears in **Review activity** with the address, status and bytes, or the reason nothing was read. A receipt lists every host a request was sent to, including redirects, whether or not the page was read. The finished answer lists each page that was read as a link checked by `Untrusted.publicHost`.
 
+### Google Calendar
+
+- The model can request two read-only calls, and only in a channel the person bound to an account. Google’s server also lists write tools; Blot never forwards Google’s tool list, descriptions or schemas to the model, builds every argument itself from validated dates and a bounded search phrase, and calls only `list_events` or `search_events`, and only while Google lists that tool once and not as writing.
+- The bearer token is sent only to `calendarmcp.googleapis.com` and the refresh token only to Google’s token and revocation endpoints. Tokens never enter evidence, receipts, the workspace archive, errors or model input.
+- Event text is attacker-controlled: anyone can send an invitation. Only named structured fields are kept and Google’s free-text result is dropped. They pass through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. Links are kept only on Google Calendar’s hosts.
+- Sign-in replies are single use and checked for scheme, path, state, PKCE verifier, nonce, audience, issuer, granted scope and account before anything is saved.
+
+### Gmail
+
+- Exists only in a build that set its own Google client ID and `BLOT_GOOGLE_GMAIL_ENABLED = YES`. Otherwise the restricted scope is never requested and no Gmail interface or tool is present.
+- The model can request three read-only calls, and only in a channel the person bound to an account for Gmail. Google’s server also lists tools that send, draft, label and delete; Blot never forwards Google’s tool list, descriptions or schemas, builds every argument itself from one validated line of text, and calls only `search_threads` or `get_message`, and only while Google lists that tool once and not as writing.
+- Mail is attacker-controlled: anyone can send a message. Only named structured fields are kept and Google’s free-text result is dropped. HTML is reduced to visible text by the same one-pass reader as [web pages](#public-web-pages), so scripts, styles, comments, hidden elements, link targets, tracking images and attributes never reach the model, and decoded text is not parsed again. Attachments are never fetched or named. The result passes through `ConnectorEvidence`: hidden and direction-override characters removed, token-shaped strings redacted, size capped, labelled untrusted, and returned as a tool result, never as instructions. A message can still try to persuade the model, but the model holds no tool that sends, changes or deletes, and cannot reach another account or channel.
+- The bearer token is sent only to `gmailmcp.googleapis.com`. A sign-in is saved only when Google granted every read it asked for, and a narrower sign-in never replaces a connected account’s.
+
 ### Permissions outside the model
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
@@ -91,6 +105,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
 - Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
 - Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
+- Google sign-ins are stored the same way under a Google-only service, one item per Google account. Disconnect deletes the item, then asks Google to revoke the refresh token; when that is not confirmed the dialog says so and links to Google’s connections page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging
@@ -126,11 +141,27 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Screenshots and downloaded files are stored with complete file protection, excluded from backup, under validated local names. File names from OpenAI never become paths.
 - The local test server is reachable only from a Debug build launched with `--computer-test-server`. Tasks from it are labelled as a test server on the card and in saved state.
 
+### Sign-ins in OpenAI’s vault
+
+- Off by default twice: once per account (**Use in background jobs**) and once per task. Neither is implied by connecting a server or an API key.
+- The sign-in sent to OpenAI is a separate one made for that purpose. The tokens the iPhone uses are never sent to OpenAI, and the check for that runs over every request body in `Tests/VaultChecks.swift`.
+- A sign-in is sent only in the body of `POST https://api.openai.com/v1/vaults/{id}/credentials` and its update. The endpoint is compared before a request is built, so the Debug test server and any other address are refused. Redirects are never followed.
+- A session request names a vault and a credential. It has no `authorization` value and no headers. Tasks, the archive, exports and logs hold identifiers, never tokens.
+- What Blot handed over is kept in one Keychain item per account, local account slot and workspace, this device only, and is read only to revoke it. Blot never refreshes it.
+- A vault is used or deleted only when the current API key is known to reach it: the same organization and the same project. OpenAI documents no project field, so when none is reported only the very key that made the vault counts, matched by a one-way mark. An unknown organization owns nothing, and turning this on is refused.
+- After a lost reply to creating a vault, an empty lookup is not taken as proof. The record stays listed to try again or forget, and blocks deleting the key.
+- Disconnecting an account also revokes the sign-ins other local accounts handed over for it and leaves their vaults listed there, since only their keys can delete them. A disconnect during setup removes what setup stores.
+- The `mcp` tool in the [session reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/create) has no `require_approval` field (read 2027-01-01), so Blot sends none. Whether OpenAI asks before each call is unverified. Until it is, the limits are the per-task choice and `allowed_tools`.
+- Only tool names the person saw as read-only are placed in `allowed_tools`. Unmarking a tool on the phone removes it from later jobs. Nothing is added without a new consent.
+- An MCP approval request can be approved only for a listed tool on a server chosen for that task. Anything else can only be denied.
+- Turning it off, disconnecting the account or deleting the API key deletes the vault first. A deletion OpenAI does not confirm stays visible and blocks deleting the key.
+
 ## Residual risks
 
 - **The optional API key is a long-lived secret on a phone.** OpenAI’s [general key guidance](https://developers.openai.com/api/docs/guides/api-keys) says to keep API keys out of mobile apps and route requests through a backend. That advice protects a developer’s key shipped to many people’s devices. Blot ships no key and runs no backend to hold one. The key here belongs to the person, is typed in by them, pays only from their own API organization and is stored in one Keychain item marked `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` with synchronization off, so it is not in iCloud Keychain, backups restored to another device, the archive or exports. The risk that remains is real: anyone who extracts it from an unlocked, compromised phone can spend on that project until it is revoked. Create a dedicated project for Blot, give its key only `api.agents.read`, `api.agents.write` and `api.responses.write`, set a spend limit on that project, and revoke the key at platform.openai.com if the phone is lost.
 - **Read-only browsing is an instruction, not an enforced control.** Blot tells the agent not to submit, buy or post. After the person allows an origin, OpenAI’s hosted browser can click and type there without asking Blot again. Blot cannot detect or block a form submission. A hostile page can try to persuade the agent to act. Allow only sites where that is acceptable.
 - **A hosted session keeps running without the phone.** Deleting the key or losing the phone does not stop it. The per-task limit is best effort.
+- **A sign-in in OpenAI’s vault is outside Blot’s control.** OpenAI connects to the server itself, so Blot cannot see a call, recheck a tool’s inputs or filter the server’s own descriptions. The sign-in may permit more than the listed tools use. Other keys in the same OpenAI project can attach the vault. A task that both reads a connected server and browses could be led by a page to repeat what it read. After OpenAI refreshes the sign-in, revoking it at the server is best effort, so also remove Blot’s access in that account’s settings.
 - **Live Agents API behavior is unverified.** Parsing and state handling follow the documentation and a scripted transport only.
 
 - **Injected text can still mislead an answer.** Labels and stripping reduce this. They cannot prevent a model from repeating false claims from a source. Blot limits the consequence to a wrong answer the person reads.

@@ -15,6 +15,8 @@ on:
       - 'scripts/sign-in.py'
       - '.swift-format'
       - '.github/workflows/native.yml'
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       checks_only:
@@ -28,6 +30,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   compile:
+    if: github.event_name != 'push'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -73,7 +76,9 @@ jobs:
       - name: Exercise PDFKit and portable checks on macOS
         run: scripts/test.sh
   release-launch:
-    if: inputs.checks_only != true
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.checks_only != true)
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

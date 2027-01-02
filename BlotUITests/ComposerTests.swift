@@ -62,8 +62,7 @@ extension BlotUITests {
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         if !search.isHittable { app.swipeUp() }
         search.tap()
-        XCTAssertTrue(app.alerts["Search the web?"].waitForExistence(timeout: 5))
-        let cancel = app.alerts.buttons["Cancel"]
+        let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
         XCTAssertEqual(draft.value as? String, "Review the launch")
@@ -110,10 +109,10 @@ extension BlotUITests {
         app.launch()
         assertSignedOutGate(app)
         app.buttons["signin"].tap()
-        let consent = app.alerts["Use your ChatGPT plan?"]
-        XCTAssertTrue(consent.waitForExistence(timeout: 5))
-        XCTAssertTrue(consent.buttons["Continue"].exists)
-        consent.buttons["Cancel"].tap()
+        let cancel = app.buttons["consent-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["consent-continue"].exists)
+        cancel.tap()
         assertSignedOutGate(app)
         app.terminate()
         app.launch()

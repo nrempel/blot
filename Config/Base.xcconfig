@@ -28,6 +28,14 @@ BLOT_GITHUB_WRITE_APP_SLUG =
 // Empty here on purpose: Microsoft 365 shows "Not configured in this build".
 // Set your own in Local.xcconfig. It is not a secret, and no client secret exists.
 BLOT_MS_CLIENT_ID =
+// Client ID of a Google OAuth client of type iOS. Empty here on purpose:
+// Google Calendar shows "Not configured in this build". Set your own in
+// Local.xcconfig. It is not a secret, and iOS clients have no client secret.
+BLOT_GOOGLE_CLIENT_ID =
+// Gmail is a scope Google restricts, so it stays off unless a self-builder
+// sets YES beside their own BLOT_GOOGLE_CLIENT_ID in Local.xcconfig. Empty
+// here on purpose: Gmail is then absent from the app. See docs/gmail.md.
+BLOT_GOOGLE_GMAIL_ENABLED =
 
 // Private GitHub is off until a fork supplies its own GitHub App registration.
 // The client ID is public. Device flow uses no client secret.
