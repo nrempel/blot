@@ -210,45 +210,43 @@ struct WritingSurface: ViewModifier {
     }
 }
 
-/// The same channel leaves the same imperfect impression after a rename.
-/// The character is a monogram, never an inferred role or status.
 struct ChannelSeal: View {
     let id: UUID
     let name: String
     var size: CGFloat = 36
+    var icon: String?
 
     var body: some View {
-        let seed = id.uuid
-        ZStack {
-            Impression(lobes: 4 + Int(seed.0 % 6), depth: 0.065 + Double(seed.1 % 8) / 90)
-                .rotationEffect(.degrees(Double(seed.2 % 90)))
-            Text(String(name.prefix(1)).uppercased())
-                .font(.system(size: size * 0.47, weight: .bold, design: .rounded))
-                .lineLimit(1).minimumScaleFactor(0.5).frame(width: size * 0.64)
-                .rotationEffect(.degrees(Double(seed.3 % 15) - 7))
-                .blendMode(.destinationOut)
-                .accessibilityHidden(true)
-        }
-        .frame(width: size, height: size).compositingGroup()
-        .accessibilityElement(children: .ignore).accessibilityHidden(true)
+        ChannelSymbol(
+            symbol: ChannelPresets.validatedIcon(icon) ?? ChannelPresets.derive(from: name).icon, size: size)
     }
+}
 
-    private struct Impression: Shape {
-        let lobes: Int
-        let depth: Double
-        func path(in rect: CGRect) -> Path {
-            let count = 96
-            var path = Path()
-            for i in 0..<count {
-                let angle = Double(i) * (2 * Double.pi / Double(count))
-                let wave = depth * sin(angle * Double(lobes)) + 0.048 * cos(3 * angle)
-                let r = min(rect.width, rect.height) * 0.414 * CGFloat(1 + wave)
-                let point = CGPoint(
-                    x: rect.midX + r * CGFloat(cos(angle)), y: rect.midY + r * CGFloat(sin(angle)))
-                if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+struct ChannelSymbol: View {
+    let symbol: String
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.48, weight: .semibold))
+            .symbolRenderingMode(.monochrome)
+            .frame(width: size, height: size)
+            .modifier(ChannelWash(shape: Circle()))
+            .accessibilityHidden(true)
+    }
+}
+
+struct ChannelWash<S: InsettableShape>: ViewModifier {
+    let shape: S
+    @Environment(\.inkContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(InkColor.primary)
+            .background(InkColor.wash(contrast: contrast), in: shape)
+            .overlay {
+                if contrast == .increased {
+                    shape.strokeBorder(InkColor.secondary, lineWidth: 1).allowsHitTesting(false)
+                }
             }
-            path.closeSubpath()
-            return path
-        }
     }
 }

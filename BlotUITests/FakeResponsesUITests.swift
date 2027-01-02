@@ -390,19 +390,36 @@ final class FakeResponsesUITests: XCTestCase {
     }
 
     @MainActor func testStartersInGeneralAndANewChannel() throws {
-        let app = try launch("streamed-answer")
+        try verifyStarters()
+    }
+
+    @MainActor func testStartersInGeneralAndANewChannelAtAX5() throws {
+        try verifyStarters(ax5: true)
+    }
+
+    @MainActor private func verifyStarters(ax5: Bool = false) throws {
+        let launchArguments =
+            ax5 ? ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] : []
+        let app = try launch("streamed-answer", extra: launchArguments)
         for title in ["Plan a trip", "Sort out this week", "Read a letter or bill for me"] {
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
         }
         XCTAssertFalse(app.buttons["Options"].exists)
         XCTAssertEqual(
             app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Channels'")).count, 1)
-        capture("general-starters", in: app)
+        let suffix = ax5 ? "-ax5" : ""
+        let sort = app.buttons["Sort out this week"]
+        revealStarter(sort, in: app)
+        capture("general-starters" + suffix, in: app)
+        sort.tap()
+        XCTAssertEqual(draft(app).value as? String, "Help me sort out this week. ")
+        XCTAssertFalse(app.buttons["Plan a trip"].exists)
         app.buttons["channels"].tap()
         app.buttons["New channel"].tap()
         let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
         type("Keep track of the house.", in: role)
         let name = app.textFields["new-channel-name"]
+        app.revealInReview(name)
         name.tap()
         name.typeText("Home")
         app.buttons["Create"].tap()
@@ -411,10 +428,26 @@ final class FakeResponsesUITests: XCTestCase {
         for title in ["What’s due this week?", "Remind me about…", "Help me plan…"] {
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
         }
-        capture("channel-starters", in: app)
-        app.buttons["Remind me about…"].tap()
+        let reminder = app.buttons["Remind me about…"]
+        revealStarter(reminder, in: app)
+        capture("channel-starters" + suffix, in: app)
+        reminder.tap()
         XCTAssertEqual(draft(app).value as? String, "Remind me about ")
         XCTAssertFalse(app.buttons["Help me plan…"].exists)
+    }
+
+    @MainActor private func revealStarter(_ starter: XCUIElement, in app: XCUIApplication) {
+        let transcript = app.scrollViews["conversation-transcript"]
+        let composer = draft(app)
+        func isVisible() -> Bool {
+            starter.isHittable && starter.frame.midY < composer.frame.minY
+        }
+        for _ in 0..<6 where !isVisible() {
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            let end = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(isVisible(), "Could not reveal \(starter)")
     }
 
     @MainActor func testCancelPreservesDraftOnRelaunch() async throws {

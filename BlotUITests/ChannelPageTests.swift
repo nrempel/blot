@@ -1,6 +1,97 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testCustomChannelCreatesOnReturn() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        app.buttons["New channel"].tap()
+        let create = app.buttons["Create"]
+        let role = app.textFields["new-channel-role"]
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(create.isEnabled)
+        XCTAssertFalse(app.textFields["new-channel-name"].exists)
+        role.tap()
+        role.typeText("Plan a trip to Japan")
+        XCTAssertTrue(create.isEnabled)
+        let icon = app.buttons["new-channel-icon"]
+        XCTAssertEqual(icon.value as? String, "Trip")
+        icon.tap()
+        let camera = app.buttons["channel-icon-camera.fill"]
+        app.revealInReview(camera)
+        camera.tap()
+        XCTAssertEqual(icon.value as? String, "Photos")
+        role.tap()
+        role.typeText("\n")
+        XCTAssertTrue(app.staticTexts["channel-role"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["details"].label.contains("Trip to Japan"))
+        app.buttons["details"].tap()
+        XCTAssertEqual(app.buttons["edit-channel-icon"].value as? String, "Photos")
+    }
+
+    @MainActor func testOneTapChannelPresetAndIconEdit() {
+        verifyChannelPreset()
+    }
+
+    @MainActor func testOneTapChannelPresetAtAX5() {
+        verifyChannelPreset(ax5: true)
+    }
+
+    @MainActor private func verifyChannelPreset(ax5: Bool = false) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if ax5 {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+        }
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        for name in ["Trip", "Trip 2"] {
+            channels.tap()
+            app.buttons["New channel"].tap()
+            let role = app.textFields["new-channel-role"]
+            XCTAssertTrue(role.waitForExistence(timeout: 5))
+            if name == "Trip" {
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+                keep("new-channel-\(ax5 ? "ax5" : "default")", after: role)
+            }
+            let choice = app.buttons["channel-preset-airplane"]
+            app.revealInReview(choice)
+            if name == "Trip" { keep("new-channel-cards-\(ax5 ? "ax5" : "default")", after: choice) }
+            choice.tap()
+            let purpose = app.staticTexts["channel-role"]
+            XCTAssertTrue(purpose.waitForExistence(timeout: 8))
+            XCTAssertEqual(purpose.label, "Bookings, packing, and plans")
+            XCTAssertTrue(app.buttons["details"].label.contains(name))
+        }
+        app.buttons["details"].tap()
+        let icon = app.buttons["edit-channel-icon"]
+        XCTAssertTrue(icon.waitForExistence(timeout: 8))
+        XCTAssertEqual(icon.value as? String, "Trip")
+        icon.tap()
+        let home = app.buttons["channel-icon-house.fill"]
+        app.revealInReview(home)
+        home.tap()
+        XCTAssertEqual(icon.value as? String, "Home")
+        app.terminate()
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+        XCTAssertTrue(icon.waitForExistence(timeout: 8))
+        XCTAssertEqual(icon.value as? String, "Home")
+    }
+
     @MainActor func testEmptyRemindersStartsDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -133,13 +133,17 @@ import Foundation
 
         // A conversation moved to a new channel moves on the other device too.
         let moved = a.state.channels[0].turns.remove(at: 0)
-        var side = Channel(name: "Launch")
+        var side = Channel(name: "Launch", icon: "briefcase.fill")
         side.turns = [moved]
         a.state.channels.append(side)
         await settle(a, b)
         assert(b.state.channels[onB(home)].turns.map(\.id) == [a.state.channels[0].turns[0].id])
         assert(b.state.channels[onB(side.id)].turns.map(\.id) == [moved.id])
         assert(b.state.channels[onB(side.id)].turns[0].workers[0].answer == "Launch plan")
+        assert(b.state.channels[onB(side.id)].icon == "briefcase.fill")
+        b.state.channels[onB(side.id)].icon = "checklist"
+        await settle(a, b)
+        assert(a.channel("Launch")?.icon == "checklist")
         var probe = b.state
         try probe.restore()
 
@@ -509,7 +513,7 @@ import Foundation
                 && !journal.contains("\"account\":\"account\""))
         // Every field a record may carry is declared, so a new one fails here first.
         let declared = SyncFields.keys.values.reduce(0) { $0 + $1.count }
-        assert(declared == 42)
+        assert(declared == 43)
         print("Records carry only declared conversation fields and no credentials, grants or attachments")
     }
 

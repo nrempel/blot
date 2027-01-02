@@ -31,6 +31,18 @@ enum ChannelPageChecks {
         assert(entries.followUps.map(\.text) == ["Soon", "Later"])
         assert(entries.completed.count == 1 && entries.completed[0].shared)
 
+        let trip = ChannelPresets.derive(from: "  Plan a trip to Japan!  ")
+        assert(trip.name == "Trip to Japan" && trip.icon == "airplane")
+        let dinner = ChannelPresets.derive(from: "Please collect dinner recipes.")
+        assert(dinner.name == "Collect dinner recipes" && dinner.icon == "fork.knife")
+        let blank = ChannelPresets.derive(from: "   ... ")
+        assert(blank.name.isEmpty && blank.icon == ChannelPresets.fallbackIcon)
+        assert(ChannelPresets.derive(from: String(repeating: "a", count: 60)).name.count == 40)
+        assert(ChannelPresets.derive(from: "Carpet samples").icon == ChannelPresets.fallbackIcon)
+        assert(NewChannelDraft(responsibility: "??").title == "New channel")
+        let older = try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(Channel(name: "Home")))
+        assert(older.icon == nil && ChannelPresets.derive(from: older.name).icon == "house.fill")
+
         let draft = NewChannelDraft(responsibility: "  Track local bird sightings.  ")
         assert(draft.useInReplies && draft.title == "Track local bird sightings")
         assert(NewChannelDraft(name: "My channel", responsibility: draft.role).title == "My channel")
@@ -39,6 +51,15 @@ enum ChannelPageChecks {
         let worker = Worker(title: "Review", instructions: ["What changed?"])
         let input = try created.state.input(for: worker, in: created.channel)
         assert(created.channel.id == draft.id && created.channel.sharedBrief.count == 1)
+        assert(created.channel.icon == ChannelPresets.fallbackIcon)
+        assert(!created.setChannelIcon("invalid.symbol", in: draft.id))
+        assert(!created.setChannelIcon("leaf.fill", in: originalID))
+        assert(created.setChannelIcon("leaf.fill", in: draft.id))
+        assert(Store(localFolder: folder).channel.icon == "leaf.fill")
+        assert(
+            created.state.nextAvailableChannelName(draft.title.uppercased()) == draft.title.uppercased()
+                + " 2")
+        assert(created.state.nextAvailableChannelName("") == "")
         assert(input.first?["content"]?.contains(draft.role) == true)
         let old = created.state.channels.first { $0.id == originalID }!
         let previousInput = try created.state.input(for: worker, in: old)
@@ -57,5 +78,6 @@ enum ChannelPageChecks {
         let empty = Store(localFolder: folder)
         assert(empty.channel.id == originalID && empty.channel.brief.isEmpty)
         print("Channel page keeps saved sharing, uses newly written roles, and retains every brief group")
+        print("Channel defaults, name collisions, invalid icon edits, and icon persistence passed")
     }
 }

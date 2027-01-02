@@ -133,6 +133,7 @@ actor InMemorySyncBackend: SyncBackend {
 enum SyncFields {
     struct ChannelFields: Codable, Equatable {
         var name: String
+        var icon: String?
         var pinned: Bool
         var archived: Bool
         var archivedAt: Int64?
@@ -195,7 +196,7 @@ enum SyncFields {
     }
 
     static let keys: [SyncRecord.Kind: Set<String>] = [
-        .channel: ["name", "pinned", "archived", "archivedAt", "archivedBy", "recentMessages"],
+        .channel: ["name", "icon", "pinned", "archived", "archivedAt", "archivedBy", "recentMessages"],
         .draft: ["text"],
         .savedDraft: ["saved", "text", "position"],
         .turn: ["date", "prompt", "suggestedDate", "omitFromContext", "workers"],
@@ -283,7 +284,8 @@ struct SyncProjection {
 
     static func fields(_ channel: Channel) -> SyncFields.ChannelFields {
         .init(
-            name: channel.name, pinned: channel.pinned, archived: channel.archived == true,
+            name: channel.name, icon: channel.icon, pinned: channel.pinned,
+            archived: channel.archived == true,
             recentMessages: channel.recentMessages)
     }
 
@@ -865,11 +867,13 @@ struct SyncJournal: Codable {
                 if let i = index(record.id) {
                     let optedOut = contested && state.channels[i].recentMessages == false
                     state.channels[i].name = fields.name
+                    state.channels[i].icon = fields.icon
                     state.channels[i].pinned = fields.pinned
                     state.channels[i].archived = fields.archived ? true : nil
                     state.channels[i].recentMessages = optedOut ? false : fields.recentMessages
                 } else {
-                    var channel = Channel(id: record.id, name: fields.name, pinned: fields.pinned)
+                    var channel = Channel(
+                        id: record.id, name: fields.name, icon: fields.icon, pinned: fields.pinned)
                     channel.archived = fields.archived ? true : nil
                     channel.recentMessages = fields.recentMessages
                     state.channels.append(channel)
@@ -1185,7 +1189,7 @@ struct SyncJournal: Codable {
 /// docs/sync.md both use these lines.
 enum SyncDisclosure {
     static let synced = [
-        "Channel names, pins, archive state and whether a channel uses earlier messages",
+        "Channel names, icons, pins, archive state and whether a channel uses earlier messages",
         "Messages: your requests, answers, task notes and source links",
         "The unsent draft in each channel and saved drafts",
         "Channel briefs, including decisions and follow-ups",

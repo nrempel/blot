@@ -12,6 +12,7 @@ struct Conversation: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @State private var sidebarPath: [Channels.Destination] = []
+    @State private var landedChannel: UUID?
     @State private var attentionTarget: AttentionItem.Target?
     @State private var hasAlternateAccount = false
     @State var timing: CheckTiming?
@@ -87,7 +88,7 @@ struct Conversation: View {
                     let sidebar = NavigationStack(path: $sidebarPath) {
                         Channels(
                             path: $sidebarPath, attention: attention, now: now, openChannel: openChannel,
-                            openAttention: openAttention)
+                            openAttention: openAttention, channelCreated: channelCreated)
                     }
                     Group {
                         if horizontalSizeClass == .regular {
@@ -107,6 +108,7 @@ struct Conversation: View {
                         }
                     }
                     .environment(\.workStatusTick, now)
+                    .sensoryFeedback(trigger: landedChannel) { _, landed in landed == nil ? nil : .success }
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }
@@ -175,7 +177,8 @@ struct Conversation: View {
                         } label: {
                             HStack(spacing: 5) {
                                 if channel.id != store.state.channels.first?.id {
-                                    ChannelSeal(id: channel.id, name: channel.name, size: 25)
+                                    ChannelSeal(
+                                        id: channel.id, name: channel.name, size: 25, icon: channel.icon)
                                 }
                                 Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
                                     .headline
@@ -580,9 +583,15 @@ struct Conversation: View {
 
     private func openChannel(_ id: UUID) {
         focused = false
+        landedChannel = nil
         router.path = []
         if id != channel.id { store.open(id) }
         showConversation()
+    }
+
+    private func channelCreated(_ id: UUID) {
+        openChannel(id)
+        landedChannel = id
     }
 
     private func dismissChannelPresentations() {
@@ -899,53 +908,6 @@ struct Conversation: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var isGeneral: Bool { channel.id == store.state.channels.first?.id }
-
-    private var opening: some View {
-        let role = channel.openingRole
-        let next = channel.upcoming.first
-        return VStack(alignment: .leading, spacing: 12) {
-            if isGeneral {
-                InkCompanion(writing: focused, upcoming: next != nil)
-                Text("What’s on your *mind?*")
-                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if store.accountStatus.identity != nil, channel.emptyComposer {
-                    Button("Plan a trip") { start("Help me plan a trip to ") }
-                    Button("Sort out this week") { start("Help me sort out this week. ") }
-                    Button("Read a letter or bill for me") { start("Read this letter or bill for me. ") }
-                }
-            } else if let role {
-                Text(role.text).font(.inkRole).accessibilityIdentifier("channel-role")
-                if let next {
-                    Text(openingFact(next)).foregroundStyle(.secondary)
-                } else if !role.shared {
-                    Text("This role stays on this iPhone.").foregroundStyle(.secondary)
-                }
-                channelStarters
-            } else {
-                Text(channel.name).font(.inkRole)
-                if let next { Text(openingFact(next)).foregroundStyle(.secondary) }
-                channelStarters
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 26).padding(.vertical, 32)
-    }
-
-    @ViewBuilder private var channelStarters: some View {
-        if store.accountStatus.identity != nil, channel.emptyComposer, channel.archived != true {
-            Button("What’s due this week?") { start("What’s due this week?") }
-            Button("Remind me about…") { start("Remind me about ") }
-            Button("Help me plan…") { start("Help me plan ") }
-        }
-    }
-
-    private func openingFact(_ item: BriefItem) -> String {
-        guard let due = item.due else { return item.text }
-        return due.formatted(.relative(presentation: .named)) + " · " + item.text
-    }
-
     private func start(_ draft: String) {
         guard channel.emptyComposer else { return }
         store.draft = draft
@@ -1023,6 +985,11 @@ struct Conversation: View {
         let hasDraft: Bool
     }
 
+    private func showsOpening(turns: [Turn], writes: [WriteProposal]) -> Bool {
+        turns.isEmpty && writes.isEmpty
+            && channel.computerTasks?.isEmpty != false && channel.computerSchedules?.isEmpty != false
+    }
+
     @ViewBuilder private func transcriptContent(
         _ attention: Attention, turns: [Turn], range: Range<Int>, writes: [WriteProposal]
     ) -> some View {
@@ -1034,10 +1001,12 @@ struct Conversation: View {
                 if case .active(let route, _) = item.id { return route.turn }
                 return nil
             })
-        if turns.isEmpty, writes.isEmpty,
-            channel.computerTasks?.isEmpty != false && channel.computerSchedules?.isEmpty != false
-        {
-            opening
+        if showsOpening(turns: turns, writes: writes) {
+            ChannelOpening(
+                channel: channel, general: channel.id == store.state.channels.first?.id, writing: focused,
+                signedIn: store.accountStatus.identity != nil, animateLanding: landedChannel == channel.id,
+                start: start
+            ).id(channel.id)
         }
         if !turns.isEmpty || !writes.isEmpty || !sources.isEmpty {
             TranscriptTurns(
@@ -1118,7 +1087,7 @@ struct Conversation: View {
         }
         .accessibilityIdentifier("conversation-transcript")
         .scrollDismissesKeyboard(.interactively)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        .defaultScrollAnchor(showsOpening(turns: turns, writes: writes) ? .top : .bottom, for: .initialOffset)
     }
 
     private func timeline(_ attention: Attention) -> some View {
@@ -1168,7 +1137,7 @@ struct Conversation: View {
                 {
                     scrollToTranscript(turn.id, anchor: .bottom)
                 } else {
-                    position.scrollTo(edge: .bottom)
+                    position.scrollTo(edge: showsOpening(turns: turns, writes: writes) ? .top : .bottom)
                 }
             }
             .onChange(of: destination) { _, id in
