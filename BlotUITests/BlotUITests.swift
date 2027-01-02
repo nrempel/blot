@@ -213,6 +213,7 @@ final class BlotUITests: XCTestCase {
             let app = openVoice()
             XCTAssertTrue(app.staticTexts["Synthetic voice test"].waitForExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Start voice"].exists)
+            XCTAssertFalse(app.buttons["voice-privacy"].exists)
             let status = app.staticTexts["voice-status"]
             XCTAssertEqual(status.label, "Listening")
             app.buttons["Mute"].tap()
@@ -234,7 +235,7 @@ final class BlotUITests: XCTestCase {
                 app.staticTexts["Test transcript: What should I review today?"].waitForExistence(timeout: 5))
             app.buttons["voice-mode"].tap()
             XCTAssertEqual(status.label, "Listening")
-            app.buttons["Show chat"].tap()
+            app.buttons["voice-show-chat"].tap()
             XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
         }
 
@@ -273,11 +274,24 @@ final class BlotUITests: XCTestCase {
                     XCTAssertTrue(app.buttons["Interrupt"].isHittable)
                 }
                 keep("voice-" + name, after: status)
+                if name == "listening-light" {
+                    let privacy = app.buttons["voice-privacy"]
+                    XCTAssertTrue(privacy.isHittable)
+                    privacy.tap()
+                    keep("voice-privacy-details", after: app.staticTexts["voice-privacy-details"])
+                    privacy.tap()
+                    XCTAssertFalse(app.staticTexts["voice-privacy-details"].exists)
+                }
                 if name == "ax5" {
-                    let interrupt = app.buttons["Interrupt"]
-                    for _ in 0..<5 where !interrupt.isHittable { app.swipeUp() }
-                    XCTAssertTrue(interrupt.isHittable)
-                    keep("voice-ax5-captions", after: interrupt)
+                    let captions = app.scrollViews["voice-captions"]
+                    let showChat = app.buttons["voice-show-chat"]
+                    XCTAssertTrue(showChat.isHittable)
+                    XCTAssertEqual(showChat.label, "Show chat")
+                    XCTAssertTrue(app.buttons["Interrupt"].isHittable)
+                    XCTAssertLessThanOrEqual(captions.frame.maxY, app.buttons["End"].frame.minY)
+                    let reply = app.staticTexts["voice-reply"]
+                    XCTAssertTrue(reply.isHittable)
+                    keep("voice-ax5-captions", after: reply)
                 }
                 if state == "paused" {
                     app.buttons["Resume"].tap()

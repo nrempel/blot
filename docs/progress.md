@@ -3157,6 +3157,8 @@ The Debug Simulator-only voice tour is synthetic: it does not check the real mic
 
 Simulator review covers iPhone 17 and iPhone SE (3rd generation) on iOS 26.5: listening, thinking, speaking and paused in light and dark, plus approval, Reduce Motion and AX5 with scrollable captions. The bottom controls remain available while scrolling.
 
+The review follow-up gives AX5 a smaller orb, an icon-only **Show chat** button and a separate caption area that follows the newest text. **Audio stays on iPhone · Details** opens the first-use notice. The orb breathes while idle, scales and glows with sound, and shimmers while thinking; Reduce Motion keeps it still.
+
 ## 2027-01-02 · One citation per opened page
 
 The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.

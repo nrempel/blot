@@ -548,6 +548,8 @@
         @AppStorage("hasSeenVoicePrivacy") private var hasSeenPrivacy = false
         @StateObject private var audio = VoiceAudioController()
         @State private var showsPrivacy = false
+        @State private var showsPrivacyDetails = false
+        @State private var captionsScrolled = false
 
         static var synthetic: Bool { VoiceTour.enabled }
 
@@ -579,37 +581,33 @@
                     let diameter = max(
                         0,
                         min(
-                            typeSize.isAccessibilitySize ? 156 : 286,
-                            geometry.size.width - 48, max(150, geometry.size.height - 350)))
-                    ScrollView {
-                        VStack(spacing: 16) {
-                            header
-                            Spacer(minLength: 4)
-                            VoiceOrb(
-                                mode: orbMode, reduceMotion: stillOrb,
-                                highContrast: contrast == .increased, level: audio.level(at:)
-                            )
-                            .frame(width: diameter, height: diameter)
-                            .contentShape(Circle())
-                            .onTapGesture {
-                                if canInterrupt {
-                                    audio.interruptSpeech()
-                                } else if canResume {
-                                    audio.start()
-                                }
+                            typeSize.isAccessibilitySize ? 88 : 286,
+                            geometry.size.width - 48, max(64, geometry.size.height - 356)))
+                    VStack(spacing: 6) {
+                        header
+                        VoiceOrb(
+                            mode: orbMode, reduceMotion: stillOrb,
+                            highContrast: contrast == .increased, level: audio.level(at:)
+                        )
+                        .frame(width: diameter, height: diameter)
+                        .contentShape(Circle())
+                        .onTapGesture {
+                            if canInterrupt {
+                                audio.interruptSpeech()
+                            } else if canResume {
+                                audio.start()
                             }
-                            .accessibilityHidden(true)
-                            status
-                            captions
-                            Spacer(minLength: 4)
                         }
-                        .frame(maxWidth: 540)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
-                        .frame(minHeight: geometry.size.height)
-                        .frame(maxWidth: .infinity)
+                        .accessibilityHidden(true)
+                        status
+                        if showsPrivacy { privacy }
+                        captions
+                            .frame(minHeight: 0, maxHeight: .infinity)
+                        captionAction
                     }
-                    .clipped()
+                    .frame(maxWidth: 540)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity)
                 }
                 controls
             }
@@ -675,18 +673,43 @@
         }
 
         private var header: some View {
-            let layout =
-                typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout())
-            return layout {
+            HStack {
                 Text(store.channel.name).font(.inkStatus).foregroundStyle(InkColor.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .center : .leading)
-                Button("Show chat") { close() }.font(.inkStatus).foregroundStyle(InkColor.primary)
-                    .padding(.horizontal, 4)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: close) {
+                    Group {
+                        if typeSize.isAccessibilitySize {
+                            Image(systemName: "text.bubble")
+                                .font(.system(size: 20, weight: .medium))
+                        } else {
+                            Text("Show chat").font(.inkStatus)
+                        }
+                    }
                     .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .foregroundStyle(InkColor.primary)
+                .accessibilityLabel("Show chat")
+                .accessibilityIdentifier("voice-show-chat")
             }
-            .padding(.top, 4)
+        }
+
+        private var privacy: some View {
+            Button {
+                showsPrivacyDetails.toggle()
+            } label: {
+                Text("Audio stays on iPhone · Details")
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(InkColor.secondary)
+            .accessibilityIdentifier("voice-privacy")
+            .accessibilityValue(showsPrivacyDetails ? "Expanded" : "Collapsed")
         }
 
         private var status: some View {
@@ -707,10 +730,11 @@
 
         private var orbMode: VoiceOrb.Mode {
             switch state {
-            case .thinking, .idle, .consent: .thinking
+            case .idle, .consent: .idle
+            case .thinking: .thinking
             case .listening: audio.muted ? .still : .listening
             case .speaking: .speaking
-            case .paused: audio.preparing ? .thinking : .still
+            case .paused: audio.preparing ? .idle : .still
             }
         }
 
@@ -722,19 +746,58 @@
             return false
         }
 
+        private var utterance: String {
+            let voice = audio.conversation
+            return voice.partialTranscript.isEmpty ? voice.latestUtterance : voice.partialTranscript
+        }
+
         private var captions: some View {
-            VStack(spacing: 12) {
-                if Self.synthetic {
-                    Text("Synthetic voice test").font(.inkMeta).foregroundStyle(InkColor.secondary)
+            ScrollViewReader { position in
+                ScrollView {
+                    captionContent
+                        .id("voice-latest")
                 }
-                if showsPrivacy {
-                    DisclosureGroup {
-                        Text("No recordings are saved. Transcripts stay in this channel.")
-                    } label: {
-                        Text("Audio stays here. Text uses your ChatGPT plan.")
+                .defaultScrollAnchor(.bottom)
+                .defaultScrollAnchor(.top, for: .alignment)
+                .clipped()
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) {
+                        if captionsScrolled {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 36)
+                        }
+                        Rectangle()
                     }
-                    .font(.footnote).foregroundStyle(InkColor.secondary)
                 }
+                .onScrollGeometryChange(for: Bool.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top > 1
+                } action: { _, scrolled in
+                    captionsScrolled = scrolled
+                }
+                .accessibilityIdentifier("voice-captions")
+                .onChange(of: utterance) { position.scrollTo("voice-latest", anchor: .bottom) }
+                .onChange(of: audio.conversation.latestReply) {
+                    position.scrollTo("voice-latest", anchor: .bottom)
+                }
+                .onChange(of: showsPrivacyDetails) { _, expanded in
+                    position.scrollTo("voice-latest", anchor: expanded ? .top : .bottom)
+                }
+            }
+        }
+
+        private var captionContent: some View {
+            VStack(spacing: 12) {
+                if showsPrivacyDetails {
+                    Text("No recordings are saved. Text uses your ChatGPT plan and stays in this channel.")
+                        .font(.footnote)
+                        .foregroundStyle(InkColor.secondary)
+                        .accessibilityIdentifier("voice-privacy-details")
+                }
+                #if DEBUG && targetEnvironment(simulator)
+                    if Self.synthetic {
+                        Text("Synthetic voice test").font(.inkMeta).foregroundStyle(InkColor.secondary)
+                    }
+                #endif
                 if case .paused(let pause) = state {
                     Text(pause.message).font(.inkBody)
                     if pause == .reviewRequired, reason == .reviewRequired {
@@ -747,22 +810,28 @@
                         .frame(minHeight: 44)
                     }
                 }
-                let voice = audio.conversation
-                let utterance =
-                    voice.partialTranscript.isEmpty ? voice.latestUtterance : voice.partialTranscript
                 if !utterance.isEmpty { caption("You", text: utterance, mutedInk: true) }
-                if !voice.latestReply.isEmpty { caption("Blot", text: voice.latestReply, mutedInk: false) }
-                if canInterrupt {
-                    Button("Interrupt") { audio.interruptSpeech() }
-                        .font(.inkStatus).frame(minHeight: 44)
-                } else if Self.synthetic, state == .listening, !audio.muted {
-                    Button("Send sample utterance") { audio.sample() }
-                        .font(.inkStatus).frame(minHeight: 44)
+                if !audio.conversation.latestReply.isEmpty {
+                    caption("Blot", text: audio.conversation.latestReply, mutedInk: false)
                 }
             }
             .multilineTextAlignment(.center)
             .tint(InkColor.primary)
             .frame(maxWidth: 420)
+            .frame(maxWidth: .infinity)
+        }
+
+        @ViewBuilder private var captionAction: some View {
+            if canInterrupt {
+                Button("Interrupt") { audio.interruptSpeech() }
+                    .font(.inkStatus).frame(minHeight: 44)
+            }
+            #if DEBUG && targetEnvironment(simulator)
+                if Self.synthetic, state == .listening, !audio.muted {
+                    Button("Send sample utterance") { audio.sample() }
+                        .font(.inkStatus).frame(minHeight: 44)
+                }
+            #endif
         }
 
         private func caption(_ speaker: String, text: String, mutedInk: Bool) -> some View {
@@ -771,6 +840,7 @@
                 Text(text).font(.inkBody).foregroundStyle(mutedInk ? InkColor.secondary : InkColor.primary)
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier(speaker == "Blot" ? "voice-reply" : "voice-utterance")
         }
 
         private var controls: some View {
@@ -835,12 +905,12 @@
 
     private struct VoiceOrb: View {
         enum Mode: Equatable {
-            case listening, thinking, speaking, still
+            case idle, listening, thinking, speaking, still
 
             var scale: Double {
                 switch self {
                 case .listening: 0.93
-                case .thinking: 0.86
+                case .idle, .thinking: 0.89
                 case .speaking: 1
                 case .still: 0.82
                 }
@@ -856,8 +926,9 @@
         var body: some View {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion || mode == .still)) {
                 timeline in
-                let time = reduceMotion || mode == .still ? 0 : timeline.date.timeIntervalSinceReferenceDate
-                let energy = reduceMotion ? 0 : level(time)
+                let moving = !reduceMotion && mode != .still
+                let time = moving ? timeline.date.timeIntervalSinceReferenceDate : 0
+                let energy = moving ? level(time) : 0
                 Canvas { context, size in
                     draw(context, size: size, time: time, energy: energy)
                 }
@@ -870,23 +941,39 @@
 
         private func draw(_ context: GraphicsContext, size: CGSize, time: Double, energy: Double) {
             let center = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(size.width, size.height) * (0.35 + 0.042 * energy)
+            let breath = reduceMotion || mode == .still ? 0 : sin(time * 1.5)
+            let radius = min(size.width, size.height) * (0.34 + 0.012 * breath + 0.065 * energy)
             let dark = scheme == .dark
-            let drift = sin(time * (mode == .thinking ? 1.6 : 2.1))
+            let drift = sin(time * (mode == .speaking ? 2.7 : 1.6))
             let ink = Color(white: dark ? 0.78 : 0.11)
             let edge = Color(white: dark ? 0.28 : 0.035)
-            let halo = Path(ellipseIn: bounds(center, radius: radius * 1.37))
+            let glow = (dark ? 0.24 : 0.17) + 0.025 * breath + 0.31 * energy
+            let haloRadius = radius * (1.37 + 0.1 * energy)
+            let halo = Path(ellipseIn: bounds(center, radius: haloRadius))
             context.fill(
                 halo,
                 with: .radialGradient(
-                    Gradient(colors: [InkColor.primary.opacity(dark ? 0.26 : 0.20), .clear]),
-                    center: center, startRadius: radius * 0.7, endRadius: radius * 1.37))
+                    Gradient(colors: [InkColor.primary.opacity(glow), .clear]),
+                    center: center, startRadius: radius * 0.72, endRadius: haloRadius))
             for index in 0..<2 {
                 let ring = radius * (1.12 + Double(index) * 0.15 + energy * 0.07)
                 context.stroke(
                     Path(ellipseIn: bounds(center, radius: ring)),
                     with: .color(InkColor.primary.opacity(highContrast ? 0.83 : (index == 0 ? 0.26 : 0.12))),
                     lineWidth: highContrast ? 2 : 1)
+            }
+            if mode == .thinking, !reduceMotion {
+                let angle = (time * 55).truncatingRemainder(dividingBy: 360)
+                for index in 0..<8 {
+                    let start = angle + Double(index) * 9
+                    var shimmer = Path()
+                    shimmer.addArc(
+                        center: center, radius: radius * 1.27, startAngle: .degrees(start),
+                        endAngle: .degrees(start + 9), clockwise: false)
+                    context.stroke(
+                        shimmer, with: .color(InkColor.primary.opacity(Double(index + 1) * 0.10)),
+                        lineWidth: highContrast ? 2.5 : 1.5)
+                }
             }
 
             let globe = Path(ellipseIn: bounds(center, radius: radius))
