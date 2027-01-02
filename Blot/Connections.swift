@@ -5,7 +5,10 @@ import SwiftUI
 /// Generic-password items that never leave this device or enter a backup
 /// restored elsewhere. One item per account, holding that account only.
 final class KeychainVault: OAuthVault {
-    private let service = "com.nrempel.blot.connector"
+    private let service: String
+
+    /// Each provider keeps its own service, so one never lists another’s items.
+    init(service: String = "com.nrempel.blot.connector") { self.service = service }
 
     private func query(_ key: String?) -> [String: Any] {
         var query: [String: Any] = [

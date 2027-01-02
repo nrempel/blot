@@ -16,9 +16,11 @@ Blot/Inference.swift
 Blot/Ink/InkCore.swift
 Blot/IntentRouting.swift
 Blot/LivingDocument.swift
+Blot/Microsoft.swift
 Blot/Protocol.swift
 Blot/Results.swift
 Blot/Routine.swift
+Blot/RoutineTrigger.swift
 Blot/Session.swift
 Blot/ShareInbox.swift
 Blot/Storage.swift
