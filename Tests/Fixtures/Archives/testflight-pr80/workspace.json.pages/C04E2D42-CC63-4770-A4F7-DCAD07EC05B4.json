@@ -1,0 +1,31 @@
+{
+  "channel": "D7E0A679-4654-4436-9C4D-41E0ADC0437E",
+  "offset": 0,
+  "turns": [
+    {
+      "date": 820540800,
+      "id": "EFA90866-3EDE-43A8-A7FD-01360BACC232",
+      "prompt": "Draft a note to the landlord about the lease.",
+      "workers": [
+        {
+          "answer": "Hi Alex, could you confirm the monthly rate for the studio?",
+          "coverage": "",
+          "evidence": [],
+          "generation": "DD612E6F-6E97-4387-8611-288BCC9BC96C",
+          "id": "DBE3206C-C4C2-46E4-83F1-33C3492DD378",
+          "instructions": [
+            "Draft a note to the landlord about the lease.",
+            "Keep it short. Ask about the monthly option first."
+          ],
+          "note": "Preparing request",
+          "phase": "Finished",
+          "previous": [
+            "Hi Alex, could we discuss the renewal terms for the studio?"
+          ],
+          "title": "Lease options",
+          "updated": 820540800
+        }
+      ]
+    }
+  ]
+}
