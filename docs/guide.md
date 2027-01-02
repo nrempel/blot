@@ -418,6 +418,22 @@ Blot records the result only after GitHub confirms it, and links to the new pull
 
 If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
+## Keep a document updated
+
+*In progress. Not yet verified on a device or with a real ChatGPT account.*
+
+**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it under **Living documents**.
+
+**Update it.** Open the document and tap **Update now**. Blot sends one ordinary request on your ChatGPT plan, and it appears in the conversation like any other. Under **Updates**, choose whether Blot also checks when you open Blot every six hours, daily or weekly, or only when you ask. Updates run only while Blot is open. Blot never uses an API key for them and never updates a document while closed.
+
+**See what changed.** Each change is a new dated version. **What changed** lists lines as Added, Changed or Removed under each section. A check that finds nothing new keeps the version and adds a dated entry under **Earlier versions → Checks**. If an update fails or is incomplete, the document keeps its last version and true age and shows **Stopped**.
+
+**Edit it yourself.** Choose **Edit** under a section, or **Add a section**. Your edit is its own version. When a later update differs from text you edited or would bring back a section you removed, Blot keeps your text, shows **Needs you**, and lets you choose **Use Blot’s update** or **Keep mine**.
+
+**Go back.** **Earlier versions** lists the first version and the newest 199. Open one and choose **Restore** to add it as the newest version. **Share as Markdown** shares only the document. **Remove** stops keeping the document and leaves the original answer. Clearing or deleting the channel removes its documents.
+
+Links inside a document come from the answer and are untrusted. Only `http` and `https` links are offered, each showing its site, and they open in your browser.
+
 ## Review or share a result
 
 **See what changed.** In **Work and results**, open a finished answer and choose **Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.
