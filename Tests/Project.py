@@ -172,9 +172,9 @@ print("Portable file list and test suite registration order passed")
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
-    "alerts": (r"\.alert\(", 44),
+    "alerts": (r"\.alert\(", 42),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 39),
+    "toggles": (r"\bToggle\(", 36),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():

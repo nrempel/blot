@@ -184,6 +184,9 @@ struct Channel: Codable, Identifiable {
     /// The Microsoft account this channel may read. A local identifier, never a token.
     var microsoft: UUID?
     var microsoftDeclined: Bool?
+    /// The Google account whose calendar this channel may read. A local identifier, never a token.
+    var google: UUID?
+    var googleDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
@@ -2397,14 +2400,14 @@ extension Worker {
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
-    private(set) var proactiveKind: ProactiveNotification.Kind?
+    private(set) var proactiveKind: ScheduledProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
 
     private(set) var version: String?
 
-    init?(identifier: String, attempt: String? = nil, version: String? = nil) {
+    init?(identifier: String, attempt: String? = nil, version: String? = nil, proactiveKind: String? = nil) {
         if let version {
             guard UUID(uuidString: identifier) != nil, UUID(uuidString: version) != nil else { return nil }
             self.version = version
@@ -2413,11 +2416,20 @@ struct ReminderTap: Equatable, Sendable {
             id = reminder
             scheduled = true
             self.attempt = nil
-        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+        } else if identifier.hasPrefix("assignment."),
+            let turn = UUID(uuidString: String(identifier.dropFirst("assignment.".count)))
+        {
+            id = turn
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            self.proactiveKind =
+                proactiveKind.flatMap(ScheduledProactiveNotification.Kind.init(rawValue:))
+                ?? .workFinished
+        } else if let proactive = ScheduledProactiveNotification.parse(identifier: identifier) {
             id = proactive.id
             scheduled = false
             self.attempt = attempt.flatMap(UUID.init(uuidString:))
-            proactiveKind = proactive.kind
+            self.proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)

@@ -342,6 +342,7 @@ struct Conversation: View {
         case .draftReview(let review): DraftReviewSheet(review: store.draftReview ?? review)
         case .followUpDraft(let review): FollowUpDraftSheet(review: review)
         case .format(let request): FormatReviewSheet(request: request) { skippedFormat = request }
+        case .google(let channel): GoogleConsent(channel: channel)
         case .home(let request):
             HomeReview(
                 request: request, skip: { skippedHome = request }, open: { attentionTarget = $0 })
@@ -667,29 +668,27 @@ struct Conversation: View {
 
     private func openProactive(_ route: ProactiveRoute) {
         guard !signedOut else { return }
-        switch route {
-        case .resolved, .unavailable: return
-        default: break
-        }
+        if case .resolved = route { return }
+        if case .unavailable = route { return }
         dismissChannelPresentations()
         showConversation()
         switch route {
         case .workerThread(let workerRoute):
             expanded.insert(workerRoute.turn)
             router.path = [.worker(workerRoute)]
-        case .turn(_, let turnID):
+        case .open(.assignment(_, let turnID)):
             router.path.removeAll()
             destination = turnID
-        case .followUp(_, let item):
+        case .open(.followUp(_, let item)):
             showChannelPage(item: item)
-        case .routine:
+        case .open(.routine), .open(.check):
             if store.channel.repositoryCheck != nil {
                 router.path.removeAll()
                 router.present(.source())
             } else {
                 showChannelPage()
             }
-        case .resolved, .unavailable:
+        case .open(.channel), .resolved, .unavailable:
             break
         }
     }
@@ -704,7 +703,11 @@ struct Conversation: View {
         let id = tap.id
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {
-                store.issue = "That review changed or is no longer available in this workspace."
+                if case .resolved(_, let detail) = store.resolveDeepLink("check.\(id)") {
+                    store.issue = detail
+                } else {
+                    store.issue = "That review changed or is no longer available in this workspace."
+                }
                 return
             }
             focused = false

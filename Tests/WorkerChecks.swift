@@ -3065,6 +3065,9 @@ extension WorkerChecks {
         store.model = "Current"
         store.continuedBundleID = "org.example.Blot"
         store.channel.alerts = .whenSomethingChanges
+        let previousQuietHours = store.quietHours
+        defer { store.quietHours = previousQuietHours }
+        store.quietHours = QuietHours()
         let wire = StreamWire()
         let partial = #"data: {"type":"response.output_text.delta","delta":"Beginning"}"#
         let done =
@@ -3244,6 +3247,19 @@ extension WorkerChecks {
                     store.enterForeground()
                 }
             }
+            let midnight = Calendar.current.startOfDay(for: .now)
+            store.proactive.now = { midnight }
+            store.quietHours = QuietHours(enabled: true)
+            let priorNotices = notices.count
+            let completed = outcomes.count + 1
+            let (overnight, _) = try await start("Finish during quiet hours")
+            store.enterBackground()
+            wire.calls["Finish during quiet hours"]!.yield(done)
+            try await Responses.waitFor { outcomes.count == completed }
+            assert(overnight.resolve(in: Store(localFolder: root).channel)?.phase == .finished)
+            assert(notices.count == priorNotices)
+            await store.flushProactiveReconcile()
+            store.enterForeground()
             for pipe in wire.calls.values { pipe.finish() }
         }
         print(

@@ -458,6 +458,8 @@ extension Conversation {
             }
         } else if let purpose = store.microsoftOffer {
             MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+        } else if store.googleOffer {
+            GoogleOfferBar { router.present(.google(channel.id)) }
         } else if channel.needsFollowUpReview && !channel.requestsStop {
             Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                 focused = false
@@ -603,6 +605,7 @@ extension Conversation {
                 || channel.selection != nil || channel.repositoryCheck != nil
                 || channel.parallelReview == true,
             suggestion: store.incoming != nil || snapshotFailure != nil || store.microsoftOffer != nil
+                || store.googleOffer
                 || (channel.needsFollowUpReview && !channel.requestsStop)
                 || role != nil || weekly != nil || (reminder == nil && channel.capture != nil)
                 || docsNotice != nil
