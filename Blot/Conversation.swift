@@ -275,6 +275,7 @@ struct Conversation: View {
     private func closeSheet() {
         switch router.sheet {
         case .computer: store.computers?.setup = nil
+        case .computerSchedule: store.computers?.scheduling = nil
         case .draftReview: store.dismissDraftReview()
         case .replyReview: store.dismissReview()
         default: break
@@ -336,6 +337,7 @@ struct Conversation: View {
                 channelID: entry.channel, item: entry.item, editing: entry.editing, draft: entry.draft)
         case .computer(let setup):
             if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
+        case .computerSchedule(let draft): ScheduleSheetHost(draft: draft)
         case .channels, .returnReview: EmptyView()
         case .consent(let search):
             consentContent(search)
@@ -889,7 +891,6 @@ struct Conversation: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("sign-in-gate")
     }
 
     private var isGeneral: Bool { channel.id == store.state.channels.first?.id }
@@ -1024,7 +1025,7 @@ struct Conversation: View {
                 return nil
             })
         if turns.isEmpty, writes.isEmpty,
-            channel.computerTasks?.isEmpty != false
+            channel.computerTasks?.isEmpty != false && channel.computerSchedules?.isEmpty != false
         {
             opening
         }

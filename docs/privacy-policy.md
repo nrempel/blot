@@ -22,6 +22,8 @@ When you start a computer task, Blot sends your request directly to OpenAI’s A
 
 If you turn on **Use in background jobs** for a server you connected, Blot asks you to sign in to that server again and sends that sign-in to a credential vault in your own OpenAI API project. OpenAI stores and refreshes it and uses it to read from that server during computer tasks you choose. Turning it off deletes the vault. Blot’s developers never receive it.
 
+If you choose to repeat a computer task on a schedule, Blot saves that schedule with OpenAI under your API account: your request, the time, the time zone and the last result to compare against. OpenAI then starts and bills each run without Blot being open, until you pause or delete the job in Blot or in your API account. Blot keeps a dated log of the runs on your iPhone.
+
 ## Public OpenAI Docs and GitHub reads
 
 - **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.

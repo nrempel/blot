@@ -366,6 +366,12 @@ extension Store {
                 return false
             }
         }
+        if case .request = scope {
+        } else if original.computerSchedules?.isEmpty == false {
+            // Erasing the job would drop the only control for a schedule that keeps billing.
+            issue = "Delete this channel’s scheduled jobs first."
+            return false
+        }
         var next = state
         let removed: [Turn]
         switch scope {

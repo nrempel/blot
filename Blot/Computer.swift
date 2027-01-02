@@ -134,26 +134,6 @@ struct ComputerConfiguration: Equatable, Sendable {
     }
 }
 
-/// The next pull request schedules sessions through `/v1/agents/automations`.
-/// Only the saved shape exists today. Nothing creates or runs a schedule.
-/// Each run is an ordinary `ComputerTask` with its own time, state, result
-/// and evidence, so one job keeps a log of many runs.
-struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
-    enum Timing: Codable, Equatable, Sendable {
-        /// A five-field cron expression in a named time zone.
-        case periodic(expression: String, timezone: String)
-        case once(Date)
-    }
-    var id = UUID()
-    var prompt: String
-    var automation: String?
-    var timing: Timing
-    var continuesSession = false
-    var paused = false
-    /// Tasks this job started, oldest first, including any started by hand.
-    var runs = [UUID]()
-}
-
 struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable { case origin, signIn, question, function, unsupported, tool }
     struct Field: Codable, Equatable, Identifiable, Sendable {
