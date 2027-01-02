@@ -239,6 +239,11 @@ struct Channel: Codable, Identifiable {
     var specialistDrafts: [UUID: String]?
     var savedDrafts: [SavedDraft]?
     var preparedFollowUps: PreparedFollowUps?
+    struct LocalProposalDraft: Codable {
+        let turn: UUID
+        let text: String
+    }
+    var localProposalDraft: LocalProposalDraft?
     var draft = "" {
         didSet {
             if target == nil && draft.isEmpty { preparedFollowUps = nil }
@@ -534,6 +539,11 @@ struct Channel: Codable, Identifiable {
 
     mutating func removeRequest(_ turnID: UUID) {
         guard let index = turns.firstIndex(where: { $0.id == turnID }) else { return }
+        if let localProposalDraft, localProposalDraft.turn == turnID {
+            if target == nil, draft == localProposalDraft.text { draft = "" }
+            if parkedDrafts?[id] == localProposalDraft.text { parkedDrafts?[id] = nil }
+            self.localProposalDraft = nil
+        }
         let workerIDs = Set(turns[index].workers.map(\.id))
         if let target, workerIDs.contains(target) {
             draft = ""
@@ -744,14 +754,15 @@ struct Channel: Codable, Identifiable {
         return worker
     }
 
-    /// The six-turn window is selected before exclusions. Hiding one request
+    /// The six-request window is selected before context opt-outs. Hiding one request
     /// must never pull in an older message that was outside the preview.
     func contextWindow(before worker: UUID? = nil) -> ArraySlice<Turn> {
         let end =
             worker.flatMap { id in
                 turns.lastIndex(where: { $0.workers.contains { $0.id == id } })
             } ?? turns.endIndex
-        return turns[..<end].suffix(6)
+        return ArraySlice(
+            turns[..<end].reversed().lazy.filter { !$0.isComposerProposal }.prefix(6).reversed())
     }
 
     func recentExchanges(before worker: UUID? = nil, excludingSources links: [ResultLink] = []) -> [Worker] {
@@ -1162,6 +1173,7 @@ struct Turn: Codable, Identifiable, Equatable {
     var prompt: String
     var suggestedDate: Date?
     var omitFromContext: Bool?
+    var proposalKind: ComposerInstruction.Kind?
     var proposalFollowUps: PreparedFollowUps?
     var workers: [Worker]
 

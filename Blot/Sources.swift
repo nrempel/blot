@@ -46,6 +46,7 @@ struct SourceReview: View {
     @State private var dates: PublicHistory.ReviewDates
     private let suggestions: [String]
     private let pastedRepository: String?
+    @State private var changingRepository = false
     @State private var defaultDates = false
     @State private var continuingFrom: Channel.ReviewContinuation?
     private var lastCheck: Channel.ReviewContinuation? {
@@ -183,11 +184,15 @@ struct SourceReview: View {
                                 }
                             }
                         }
-                        if pastedRepository == nil {
+                        if pastedRepository == nil || changingRepository {
                             TextField("GitHub link or owner/project", text: $repo)
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .focused($editing)
                                 .accessibilityIdentifier("public-repo")
+                        } else {
+                            Button("Change repository") {
+                                changingRepository = true
+                            }
                         }
                         if let lastCheck {
                             Toggle(

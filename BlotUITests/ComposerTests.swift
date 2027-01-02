@@ -262,6 +262,8 @@ extension BlotUITests {
         XCTAssertTrue(app.datePickers["changes-from"].exists)
         XCTAssertTrue(app.datePickers["changes-through"].exists)
         XCTAssertTrue(app.staticTexts["Reads public commits from GitHub. No account used."].exists)
+        app.buttons["Change repository"].tap()
+        XCTAssertEqual(app.textFields["public-repo"].value as? String, "studio/ios")
         preview.tap()
         let item = app.buttons["include-b735aac0"]
         XCTAssertTrue(item.waitForExistence(timeout: 8))

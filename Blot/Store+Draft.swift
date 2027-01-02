@@ -1,6 +1,10 @@
 import Foundation
 
 enum ComposerInstruction {
+    enum Kind: String, Codable {
+        case role, home, correction, format, weekly, reminder, timing, publicQuestion, followUp
+    }
+
     case role(RoleChange)
     case home(HomeRequest)
     case correction([QuestionAddition])
@@ -10,6 +14,20 @@ enum ComposerInstruction {
     case timing(Store.TimingOffer)
     case publicQuestion(PublicQuestion)
     case followUp(FollowUpReview)
+
+    var kind: Kind {
+        switch self {
+        case .role: .role
+        case .home: .home
+        case .correction: .correction
+        case .format: .format
+        case .weekly: .weekly
+        case .reminder: .reminder
+        case .timing: .timing
+        case .publicQuestion: .publicQuestion
+        case .followUp: .followUp
+        }
+    }
 }
 
 extension Turn {
@@ -28,21 +46,37 @@ extension Store {
         var publicQuestion = false
     }
 
-    func composerInstruction(skips: ComposerSkips = .init()) -> ComposerInstruction? {
+    func composerInstruction(
+        skips: ComposerSkips = .init(), matching kind: ComposerInstruction.Kind? = nil
+    ) -> ComposerInstruction? {
         guard !channel.requestsStop else { return nil }
-        if let role = roleChange, role != skips.role { return .role(role) }
-        if let home = homeRequest, home != skips.home { return .home(home) }
-        let additions = questionAdditions
-        if !additions.isEmpty, additions != skips.separateQuestions { return .correction(additions) }
-        if additions.isEmpty, channel.suggestsRevision, canDirectDraft { return .correction([]) }
-        if let format = formatRequest(), format != skips.format { return .format(format) }
-        if let weekly = weeklyStart(), weekly != skips.weekly { return .weekly(weekly) }
-        if let reminder = recurringRevisit ?? tourRoutine { return .reminder(reminder) }
-        if let timing = timingOffer(channel.timingProposal()) { return .timing(timing) }
-        if !skips.publicQuestion, !usesPrivateGitHub(channel.id), let question = publicQuestion {
+        if kind == nil || kind == .role, let role = roleChange, role != skips.role { return .role(role) }
+        if kind == nil || kind == .home, let home = homeRequest, home != skips.home { return .home(home) }
+        if kind == nil || kind == .correction {
+            let additions = questionAdditions
+            if !additions.isEmpty, additions != skips.separateQuestions { return .correction(additions) }
+            if additions.isEmpty, channel.suggestsRevision, canDirectDraft { return .correction([]) }
+        }
+        if kind == nil || kind == .format, let format = formatRequest(), format != skips.format {
+            return .format(format)
+        }
+        if kind == nil || kind == .weekly, let weekly = weeklyStart(), weekly != skips.weekly {
+            return .weekly(weekly)
+        }
+        if kind == nil || kind == .reminder, let reminder = recurringRevisit ?? tourRoutine {
+            return .reminder(reminder)
+        }
+        if kind == nil || kind == .timing, let timing = timingOffer(channel.timingProposal()) {
+            return .timing(timing)
+        }
+        if kind == nil || kind == .publicQuestion,
+            !skips.publicQuestion, !usesPrivateGitHub(channel.id), let question = publicQuestion
+        {
             return .publicQuestion(question)
         }
-        if let followUp = channel.followUpReview { return .followUp(followUp) }
+        if kind == nil || kind == .followUp, let followUp = channel.followUpReview {
+            return .followUp(followUp)
+        }
         return nil
     }
 
@@ -64,7 +98,8 @@ extension Store {
             }
             next.channels[index].turns.append(
                 Turn(
-                    prompt: channel.draft, omitFromContext: true, proposalFollowUps: followUps, workers: []))
+                    prompt: channel.draft, omitFromContext: true, proposalKind: instruction.kind,
+                    proposalFollowUps: followUps, workers: []))
             next.channels[index].draft = ""
             if checkpointState(next) { state = next }
         } else if canRequest && !sourceTour {
@@ -85,16 +120,23 @@ extension Store {
             issue = "Finish or set aside your current draft before opening this proposal."
             return nil
         }
-        let previous = draft
-        let previousFollowUps = channel.preparedFollowUps
-        draft = turn.prompt
-        if let followUps = turn.proposalFollowUps {
-            channel.preparedFollowUps = followUps
+        let previous = channel
+        var reviewing = previous
+        reviewing.draft = turn.prompt
+        if previous.draft.isEmpty || previous.localProposalDraft?.text == turn.prompt {
+            reviewing.localProposalDraft = .init(turn: turn.id, text: turn.prompt)
         }
-        guard let instruction = composerInstruction() else {
-            draft = previous
-            channel.preparedFollowUps = previousFollowUps
-            issue = "This proposal no longer matches the channel. Nothing was sent."
+        if let followUps = turn.proposalFollowUps {
+            reviewing.preparedFollowUps = followUps
+        }
+        channel = reviewing
+        guard let instruction = composerInstruction(matching: turn.proposalKind) else {
+            if turn.proposalKind == .correction {
+                issue = "This correction no longer matches a task. Your text is back in the draft."
+            } else {
+                channel = previous
+                issue = "This proposal no longer matches the channel. Nothing was sent."
+            }
             return nil
         }
         return instruction

@@ -93,7 +93,11 @@ extension Conversation {
         }
         Section("More") {
             draftActions(perform: add)
-            if channel.parallelReview != true && !channel.includeSource {
+            if channel.parallelReview == true {
+                Button("Remove independent review", systemImage: "person.2") {
+                    add { store.channel.parallelReview = nil }
+                }
+            } else if !channel.includeSource {
                 Button("Add independent review", systemImage: "person.2") {
                     add { store.channel.parallelReview = true }
                 }
@@ -755,6 +759,7 @@ extension View {
 }
 
 private struct ComposerProposalCard: View {
+    @EnvironmentObject private var store: Store
     let turn: Turn
     let review: () -> Void
 
@@ -771,6 +776,13 @@ private struct ComposerProposalCard: View {
                     .foregroundStyle(.secondary)
                 Button("Review proposal", action: review).frame(minHeight: 44)
                     .accessibilityIdentifier("review-local-proposal")
+                    .contextMenu {
+                        if !store.tour {
+                            Button("Delete proposal", systemImage: "trash", role: .destructive) {
+                                _ = store.erase(.request(turn.id), in: store.channel.id)
+                            }
+                        }
+                    }
             }
         }
     }

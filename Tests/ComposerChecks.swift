@@ -96,8 +96,22 @@ import Foundation
             assert(restored.reopenComposerProposal(turn) == nil && restored.draft == "A newer draft")
             restored.draft = ""
             assert(kind(restored.reopenComposerProposal(turn)) == expected, prompt)
+            assert(restored.draft == prompt && SyncProjection.draft(restored.channel).isEmpty)
+            let persisted = try JSONDecoder().decode(
+                Workspace.self, from: JSONEncoder().encode(restored.state))
+            assert(SyncProjection.draft(persisted.channels[0]).isEmpty)
             assert(Responses.calls.isEmpty)
         }
+
+        let weekly = Store(localFolder: folder.appendingPathComponent("switch-to-reminder"))
+        weekly.channel.repo = repo
+        weekly.channel.turns = [Turn(prompt: "Review checkout", workers: [worker])]
+        weekly.draft = cases[4].0
+        let suggestion = weekly.weeklyStart()!
+        weekly.sendFromComposer(skips: .init(weekly: suggestion))
+        let reminder = weekly.channel.turns.last!
+        assert(reminder.proposalKind == .reminder)
+        assert(weekly.reopenComposerProposal(reminder)?.kind == .reminder)
 
         let store = Store(localFolder: folder.appendingPathComponent("send"))
         store.accountStatus = .enabled("Fixture")
@@ -126,7 +140,19 @@ import Foundation
             assertionFailure("A correction for a running assignment must stay local until reviewed.")
         }
         store.sendFromComposer()
-        assert(store.channel.turns.last?.isComposerProposal == true && Responses.calls.isEmpty)
+        let correction = store.channel.turns.last!
+        assert(correction.isComposerProposal && Responses.calls.isEmpty)
+        let runningTurn = store.channel.turns.count - 2
+        store.channel.turns[runningTurn].workers[0].phase = .finished
+        assert(store.reopenComposerProposal(correction) == nil)
+        assert(store.draft == correction.prompt && SyncProjection.draft(store.channel).isEmpty)
+        assert(store.erase(.request(correction.id), in: store.channel.id))
+        assert(!store.channel.turns.contains(correction) && store.draft.isEmpty)
+
+        var context = Channel(name: "Studio")
+        let requests = (1...7).map { Turn(prompt: "Request \($0)", workers: [worker]) }
+        context.turns = requests + [reminder]
+        assert(context.contextWindow().map(\.id) == requests.suffix(6).map(\.id))
     }
 
     private static func kind(_ instruction: ComposerInstruction?) -> String? {
