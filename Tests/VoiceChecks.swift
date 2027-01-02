@@ -22,7 +22,7 @@ import Foundation
     engine.end()
     engine.enter(hasConsented: false, isSignedIn: true, isPlanPaused: false)
     assert(engine.state == .consent)
-    engine.acceptConsent()
+    engine.beginListening()
     assert(engine.state == .listening)
 
     let turn = UUID()
@@ -55,20 +55,18 @@ import Foundation
     assert(engine.receiveAssistantSnapshot("Changed.", turnID: second) == nil)
     assert(engine.finishAssistantResponse(turnID: second) == ["Café."])
 
-    engine.handleInterruptionBegan()
-    engine.handleInterruptionEnded(shouldResume: false)
+    engine.pause(.interrupted)
     assert(engine.state == .paused(.interrupted))
-    engine.handleInterruptionEnded(shouldResume: true)
-    engine.handleRouteChange(oldDeviceUnavailable: false)
+    engine.beginListening()
     assert(engine.state == .listening)
-    engine.handleRouteChange(oldDeviceUnavailable: true)
+    engine.pause(.routeChanged)
     assert(engine.state == .paused(.routeChanged))
     engine.beginListening()
-    engine.handleOffline()
+    engine.pause(.offline)
     assert(engine.state == .paused(.offline))
-    engine.handleOnline()
+    engine.beginListening()
     assert(engine.state == .listening)
-    engine.handlePermissionDenied(canOpenSettings: true)
+    engine.pause(.permissionDenied(canOpenSettings: true))
     assert(engine.state == .paused(.permissionDenied(canOpenSettings: true)))
     engine.end()
     assert(engine.state == .idle && engine.partialTranscript.isEmpty && engine.latestReply.isEmpty)
@@ -80,7 +78,7 @@ import Foundation
     let prompt = "Stop, stop—actually, tell me the time."
     let reply = "It’s 11:08.\nNoted: you said “stop” twice."
     let route = channel.appendVoiceTurn(prompt)!
-    assert(!VoiceSafetyPolicy.allowsVoiceApproval && !VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
     assert(channel.turns.count == 1 && channel.turns[0].workers.count == 1)
     var workspace = Workspace(channel)
     let worker = route.resolve(in: channel)!

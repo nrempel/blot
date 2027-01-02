@@ -618,18 +618,17 @@ enum PropertyChecks {
     private static func checkConnectorDecoding(_ rng: inout SeededRNG) async throws {
         let endpoint = URL(string: "https://mcp.example.com/mcp")!
 
-        // 6a. AuthChallenge header and metadata JSON fuzzing.
+        // 6a. AuthChallenge header and OAuth discovery metadata JSON fuzzing.
         for _ in 0..<120 {
             let header = rng.hostileString(maxScalars: 150)
             let challenge = AuthChallenge(resource: endpoint, status: 401, header: header)
             if let meta = challenge.metadata {
                 assert(ConnectorEntry.safe(meta) && meta.host == endpoint.host)
             }
-            _ = try? challenge.authorizationServers(in: rng.bytes(maxLength: 256))
+            await OAuthChecks.checkInvalidProtectedResource(rng.bytes(maxLength: 256))
         }
-        let sampleChallenge = AuthChallenge(resource: endpoint, status: 401, header: nil)
         for payload in invalidUTF8Samples + hugeNumberPayloads + [deepNestedObject(depth: 600)] {
-            _ = try? sampleChallenge.authorizationServers(in: payload)
+            await OAuthChecks.checkInvalidProtectedResource(payload)
         }
 
         // 6b. MCPServer JSON-RPC and SSE decoding on hostile responses.

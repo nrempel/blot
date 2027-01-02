@@ -369,22 +369,6 @@ struct AuthChallenge: Equatable {
         }
         return found
     }
-
-    /// Authorization servers named by protected resource metadata. The
-    /// document must describe exactly this resource.
-    func authorizationServers(in document: Data) throws -> [URL] {
-        guard document.count <= 65_536, Untrusted.withinDepth(document),
-            let body = try? JSONSerialization.jsonObject(with: document) as? [String: Any],
-            body["resource"] as? String == resource.absoluteString,
-            let names = body["authorization_servers"] as? [String], (1...4).contains(names.count)
-        else { throw ConnectorFailure.invalid }
-        return try names.map { name in
-            guard let url = URL(string: name), url.absoluteString == name, ConnectorEntry.safe(url) else {
-                throw ConnectorFailure.invalid
-            }
-            return url
-        }
-    }
 }
 
 /// Credentials stay behind this seam, in Keychain, per provider and
