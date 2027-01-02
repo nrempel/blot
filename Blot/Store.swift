@@ -504,7 +504,11 @@ final class Store: ObservableObject {
             let outcome = alert.outcome(in: state)
             if outcome != .waiting {
                 resultAlerts[alert.id] = nil
-                if saved, case .deliver(let notice) = outcome {
+                if saved, case .deliver(let notice) = outcome,
+                    let origin = state.channels.first(where: { $0.id == alert.channel }),
+                    notice.needsReview || origin.alerts != .whenItNeedsMe,
+                    claimExplicitResultAlert(in: origin, turnID: alert.id)
+                {
                     suppressed.insert(alert.id)
                     do {
                         try await postResult(notice)
@@ -517,6 +521,14 @@ final class Store: ObservableObject {
         if saved {
             await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
         }
+    }
+
+    private func claimExplicitResultAlert(in origin: Channel, turnID: UUID) -> Bool {
+        guard origin.alerts?.isEnabled == true, let turn = origin.liveTurns.first(where: { $0.id == turnID })
+        else { return true }
+        let now = proactive.now()
+        guard !quietHours.isQuiet(at: now) else { return false }
+        return proactive.scheduler.claimAssignmentAlert(channelID: origin.id, turn: turn, now: now)
     }
 
     var returnPass: Task<Void, Never>?
@@ -1185,7 +1197,8 @@ final class Store: ObservableObject {
             let origin = state.channels.first(where: { $0.id == window.route.channel }),
             origin.muteResults != true, origin.archived != true,
             let result = window.route.resolve(in: origin), result.generation == window.generation,
-            [.finished, .partial, .blocked].contains(result.phase)
+            [.finished, .partial, .blocked].contains(result.phase),
+            claimExplicitResultAlert(in: origin, turnID: window.route.turn)
         else { return }
         windowAlert = nil
         do {

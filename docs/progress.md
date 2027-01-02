@@ -2599,6 +2599,13 @@ Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChe
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
 
+## 2027-01-02 — D7: Routines, receipts and channel alerts
+
+- Return checks, weekly public GitHub checks, docs checks, and result reminders project into one Routine model. Shortcut and hosted job triggers and runners round-trip through the same model without enabling either capability. Receipts distinguish no change from failure.
+- The **Remind me** sheet and follow-up editor use What, When, and Repeat. Weekly review offers **Start**, **Change time**, and **Try once**. Each channel has one alert choice, and quiet hours remain. Assignment notification plans share one identifier and use fixed, content-free wording.
+- On Linux, `scripts/test.sh` compiled the portable suite and passed the D7 `RoutineChecks`: permission migration, private notification planning and deduplication, quiet-hour boundaries, receipt and attention persistence after notification denial, resolved links, and the Friday change-only proposal. The run then stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. `python3 Tests/Project.py` and strict Swift lint passed.
+- No iOS SDK build, Simulator run, device test, or visual verification was performed. The proposal card is in weekly review, not inline in the conversation; the resolved-link tests exercise the Store resolver, not notification-tap dispatch.
+
 ## 2027-01-02 — D8 Settings and consent
 
 - Settings opens from the sidebar and keeps ChatGPT account, model, usage, connections, privacy and about together. Connections separates GitHub, the existing connector list and the optional OpenAI API key home. API-key entry and paid execution are not enabled by D8.
