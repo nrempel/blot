@@ -1336,8 +1336,9 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
         }
     }
 
-    static let unknownCreation =
+    static var unknownCreation: String {
         "Blot can’t tell whether OpenAI started this task. It was not sent again."
+    }
 
     private func keep(_ items: [ComputerItem], task id: UUID) async {
         for item in items {
