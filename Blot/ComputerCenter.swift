@@ -58,6 +58,7 @@ struct ComputerSetup: Identifiable, Equatable {
     private var following = [UUID: Task<Void, Never>]()
     private var creating = [UUID: Task<Void, Never>]()
     private var handingOff = Set<UUID>()
+    private var handoffTargets = [UUID: UUID]()
     private var active = true
 
     var testServer: Bool { services.configuration.testServer }
@@ -387,10 +388,23 @@ struct ComputerSetup: Identifiable, Equatable {
         }
 
         let id = task.id
+        handoffTargets[workerID] = id
+        defer { handoffTargets[workerID] = nil }
         let create = Task { await runner.create(id, input: input) }
         creating[id] = Task { _ = await create.value }
         let created = await create.value
         creating[id] = nil
+
+        // If the user stopped the original worker while creation was in flight, stop the hosted session too.
+        let workerStopped = store.isWorkerStopped(workerID)
+        if workerStopped || self.task(id)?.stopRequested == true {
+            if let created, created.creation == .confirmed, created.session != nil,
+                self.task(id)?.settled != true
+            {
+                await stop(id)
+            }
+            return false
+        }
 
         // 3. Confirmed creation -> mark handed off and follow. Otherwise restore local task as Paused.
         if let created, created.creation == .confirmed, created.session != nil {
@@ -482,6 +496,16 @@ struct ComputerSetup: Identifiable, Equatable {
         }
         if let problem = await runner.respond(id, action: action, reply: reply) { store.issue = problem }
         if task(id)?.needsReconcile == true { follow(id) }
+    }
+
+    func stopHandoff(for workerID: UUID) {
+        guard let taskID = handoffTargets[workerID] else { return }
+        _ = update(taskID) {
+            $0.stopRequested = true
+            $0.actions = []
+            $0.note = "Stopping. Waiting for OpenAI to answer the start request."
+        }
+        Task { [weak self] in await self?.stop(taskID) }
     }
 
     func stop(_ id: UUID) async {

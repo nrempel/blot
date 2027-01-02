@@ -1121,6 +1121,17 @@ final class Store: ObservableObject {
         jobs.removeValue(forKey: workerID)?.cancel()
     }
 
+    func isWorkerStopped(_ workerID: UUID) -> Bool {
+        for channel in state.channels {
+            for turn in channel.turns {
+                if let worker = turn.workers.first(where: { $0.id == workerID }) {
+                    return worker.phase == .stopped
+                }
+            }
+        }
+        return false
+    }
+
     func markWorkerHandedOff(_ workerID: UUID, taskID: UUID) {
         for c in state.channels.indices {
             for t in state.channels[c].turns.indices {
@@ -1221,7 +1232,10 @@ final class Store: ObservableObject {
         guard !cancelled.isEmpty else { return }
         state = next
         cancelAttemptOptions(for: Set(cancelled))
-        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
+        for id in cancelled {
+            jobs.removeValue(forKey: id)?.cancel()
+            computers?.stopHandoff(for: id)
+        }
         save()
     }
 

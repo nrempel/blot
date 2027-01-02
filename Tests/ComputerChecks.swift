@@ -1212,7 +1212,33 @@ private func checkComputerLiveFindings() async {
     demand(store.channel.turns.last?.workers.first?.phase == .paused, "plan pause keeps task Paused locally")
     store.state.planPause = nil
 
-    // 9. Deleting the API key hides the feature and resets Always keep going.
+    // 9. Stopping the original worker while handoff creation is in flight stops the remote session too.
+    var stoppedRemote = false
+    let stopWorker = Worker(
+        title: "Blot", instructions: ["Task stopped during handoff"], phase: .running, note: "Working")
+    store.channel.turns.append(Turn(prompt: "Task stopped during handoff", workers: [stopWorker]))
+    agents.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions"):
+            // Simulate user tapping Stop on the original worker while session creation is in flight.
+            Task { @MainActor in store.stop(stopWorker) }
+            return json(["id": "asess_stop_inflight", "status": "in_progress"])
+        case ("POST", "/v1/agents/sessions/asess_stop_inflight/cancel"):
+            stoppedRemote = true
+            return json(["id": "asess_stop_inflight", "status": "cancelled"])
+        case ("DELETE", "/v1/agents/sessions/asess_stop_inflight"):
+            return json(["id": "asess_stop_inflight", "deleted": true])
+        case ("GET", "/v1/agents/sessions/asess_stop_inflight"):
+            return json(["id": "asess_stop_inflight", "status": "cancelled"])
+        default:
+            return json(["data": [Any](), "has_more": false])
+        }
+    }
+    let stoppedResult = await computers.handoffWorker(stopWorker.id, in: channelID)
+    for _ in 0..<20 where !stoppedRemote { try? await Task.sleep(for: .milliseconds(10)) }
+    demand(!stoppedResult && stoppedRemote, "stopping original worker during handoff cancels remote session")
+
+    // 10. Deleting the API key hides the feature and resets Always keep going.
     _ = await computers.disconnect(stopping: false)
     demand(
         !computers.hasSavedKey && !store.state.keepGoingAutomatically,
