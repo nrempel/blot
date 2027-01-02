@@ -2317,6 +2317,18 @@ Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsi
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
 
+## Suggest a channel name on device and start a new task from the Action Button
+
+Added an optional **Suggest a name and shorter role** button to New channel. It uses only Apple's on-device `SystemLanguageModel.default` behind `canImport(FoundationModels)` and an availability check, and is absent otherwise. Output is treated as untrusted: trimmed, length-limited, rejected when it repeats an existing channel name or echoes the role, and applied only on tap. Added a **New Task** App Intent and shortcut that opens the last selected channel with the composer focused, keeps the existing draft and sends nothing; it refuses when that channel is archived or missing. New Task also closes an open voice conversation, which stops the microphone and speech through the sheet's existing teardown; turns already in the channel stay. Other shortcuts still leave voice paused.
+
+The Control Center control is not shipped. A `ControlWidget` needs a WidgetKit extension, and main has none; the only one is in the open Live Activity pull request (#22). The control should be added to that bundle once it lands, reusing `NewTaskIntent`.
+
+Verified on Linux: `scripts/test.sh` and strict `swift format lint` for the changed sources. Portable checks covered no model, model not ready, blank and overlong roles, a thrown error, blank output, cleanup, duplicate and overlong names, echoed summaries, and new-task routing with draft preservation and archived-channel refusal. `Tests/Project.py` checks that Foundation Models is imported in one file with no Private Cloud Compute or networking reference.
+
+Unverified: the Foundation Models code path itself (generation quality, languages, refusals, availability states) on an Apple Intelligence iPhone, the suggestion button's appearance, Dynamic Type, dark mode and VoiceOver, Action Button assignment, the locked-device authentication prompt, composer focus after a cold launch from the intent, and the voice sheet actually closing with audio stopped and the composer focused when New Task runs mid-conversation (only the routing decision and the engine reset are covered by portable checks). The native build and lint are checked by CI on the pull request.
+
+
+
 ## Live Simulator retest of newly merged features (e81c64e)
 
 Retested `main` at `e81c64e` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (account-free tests on iPhone 17, live signed-in checks on `Blot Sign-In`). All results below are Simulator-only and are not device-verified.

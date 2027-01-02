@@ -36,7 +36,7 @@ Blot is free and open source first; primary distribution is self-install from Gi
 - **Skills and reusable routines.** Reusable procedures including teach-by-demonstration. See [triggers, skills and coding-agent research](docs/research/triggers-skills-coding.md), [Duet research](docs/research/duet.md) and [PRODUCT.md](PRODUCT.md#from-a-good-answer-to-an-ongoing-responsibility).
 - **CarPlay voice.** Hands-free voice access in the car while keeping consequential approvals out of driving flows. See [voice research](docs/research/voice-proactive.md).
 - **Coding-agent handoff (unverified).** Hand off repository tasks to a coding agent with explicit review before publication. See [triggers, skills and coding-agent research](docs/research/triggers-skills-coding.md) and [Duet research](docs/research/duet.md).
-- **On-device `SystemLanguageModel` and `BGContinuedProcessingTask`.** Private local channel titling/routing (never Apple cloud inference), foreground-started turn continuation, and Control Center / Action Button controls. See [platform research](docs/research/platform-2027.md#3-top-10-concrete-opportunities-for-blot-ranked).
+- **On-device `SystemLanguageModel` and `BGContinuedProcessingTask`.** On-device channel name and role suggestions and a **New Task** Action Button shortcut are merged in code (unverified on device). Still to do: private local routing (never Apple cloud inference), foreground-started turn continuation, and the Control Center control, which waits for the widget extension. See [platform research](docs/research/platform-2027.md#3-top-10-concrete-opportunities-for-blot-ranked).
 
 ## Known limits
 

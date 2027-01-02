@@ -83,4 +83,33 @@ import Foundation
     assert(!IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "Replace with this"), to: store))
     assert(store.channel.passage != nil && store.channel.draft == "Shortcut question")
     assert(IntentRouting.apply(.whatNeedsMe, to: store))
+
+    // A new task opens the composer where the person last was and changes nothing.
+    let before = store.state.selected
+    let draft = store.channel.draft
+    assert(IntentRouting.newTaskChannel(in: store.state)?.id == studio.id)
+    assert(IntentRouting.apply(.newTask, to: store))
+    assert(store.state.selected == before && store.channel.draft == draft && store.channel.passage != nil)
+
+    // Only a new task ends an open voice conversation. Ending stops listening and speaking, and the
+    // turns already in the channel stay there.
+    assert(IntentRoute.newTask.startsComposing)
+    let others: [IntentRoute] = [
+        .openChannel(studio.id), .askChannel(channelID: studio.id, prompt: "Check"), .whatNeedsMe,
+    ]
+    assert(others.allSatisfy { !$0.startsComposing })
+    var voice = VoiceConversationEngine()
+    voice.enter(hasConsented: true, isSignedIn: true, isPlanPaused: false)
+    voice.commitUserUtterance("Move the review to Friday", turnID: UUID())
+    assert(voice.isActive && voice.turnID != nil)
+    let turns = store.channel.turns
+    assert(IntentRouting.apply(.newTask, to: store))
+    voice.end()
+    assert(voice.state == .idle && !voice.isActive && voice.turnID == nil)
+    assert(store.channel.turns == turns && store.state.selected == before)
+    var stale = workspace
+    stale.selected = archived.id
+    assert(IntentRouting.newTaskChannel(in: stale) == nil)
+    store.state = stale
+    assert(!IntentRouting.apply(.newTask, to: store))
 }
