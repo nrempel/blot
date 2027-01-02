@@ -590,6 +590,16 @@ private func checkScheduleModel() {
         missed.routine(job: job.id)?.id != missed.routine(job: UUID())?.id
             && missed.routine(job: job.id)?.id == missed.routine(job: job.id)?.id,
         "two jobs that missed the same time keep separate receipts")
+    // A held-back job alert leaves the earlier one, except a finished run where only asks are posted.
+    demand(
+        !ComputerNotice(task: job.id, state: .ready, job: job.id, alerts: .whenSomethingChanges)
+            .clearsEarlierAlert
+            && !ComputerNotice(task: job.id, state: .needsYou, job: job.id, alerts: .whenItNeedsMe)
+                .clearsEarlierAlert
+            && ComputerNotice(task: job.id, state: .ready, job: job.id, alerts: .whenItNeedsMe)
+                .clearsEarlierAlert
+            && ComputerNotice(task: job.id, state: .ready).clearsEarlierAlert,
+        "which earlier alert a held-back one takes down")
     // Tapping the job’s alert opens the channel that holds it.
     let tap = ReminderTap(identifier: ComputerNotice(task: job.id, state: .ready, job: job.id).identifier)
     demand(

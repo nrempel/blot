@@ -14,6 +14,11 @@ struct ComputerNotice: Equatable, Sendable {
 
     var identifier: String { job.map { "schedule." + $0.uuidString } ?? "computer." + task.uuidString }
 
+    /// Whether a notice that isn’t posted takes down the one before it. A task’s earlier alert no
+    /// longer describes it. A job’s earlier alert is about an earlier run, which a quiet run doesn’t
+    /// undo, unless only “needs you” alerts are posted and this run has finished.
+    var clearsEarlierAlert: Bool { job == nil || (state == .ready && alerts == .whenItNeedsMe) }
+
     /// The shared fixed alert text, posted only when the channel's alerts
     /// choice allows it and never in quiet hours. No prompt, answer, site or
     /// account detail leaves the app.

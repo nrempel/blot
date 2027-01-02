@@ -171,9 +171,7 @@ extension Store {
                 else { return }
                 let hours = await ReminderDelegate.quietHours
                 guard let alert = notice.notification(quietHours: hours, at: .now) else {
-                    // An earlier alert for this task no longer describes it. A job’s earlier alert
-                    // is about an earlier run, which a quiet one doesn’t undo.
-                    if notice.job == nil {
+                    if notice.clearsEarlierAlert {
                         UNUserNotificationCenter.current().removeDeliveredNotifications(
                             withIdentifiers: [notice.identifier])
                     }
