@@ -1,5 +1,23 @@
 import Foundation
 
+@MainActor func checkAttentionCache() {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = Store(localFolder: root)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let later = now.addingTimeInterval(60)
+    var worker = Worker(title: "Review", instructions: ["Review"], phase: .blocked)
+    worker.updated = later
+    store.channel.turns = [Turn(date: now, prompt: "Review", workers: [worker])]
+    assert(store.attention(at: now).isEmpty)
+    store.draft = "Next question"
+    assert(store.attention(at: later).needsYou.count == 1)
+    store.channel.turns[0].workers[0].phase = .finished
+    assert(store.attention(at: later).isEmpty)
+    store.channel.turns = []
+    assert(store.attention(at: now).isEmpty)
+}
+
 func checkAttention() throws {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     var work = Channel(name: "Any name", archived: true, draft: "Unrelated draft")
