@@ -96,11 +96,14 @@ struct Conversation: View {
                             } detail: {
                                 conversationNavigation(attention)
                             }
-                        } else if compactColumn == .sidebar {
-                            // The collapsed split can ignore a preferred column after a detail pop.
-                            sidebar
                         } else {
+                            // A collapsed split can ignore a column change after a detail pop.
+                            // Keep the transcript and its path observer mounted behind Channels.
+                            let browsing = compactColumn == .sidebar
                             conversationNavigation(attention)
+                                .allowsHitTesting(!browsing)
+                                .accessibilityHidden(browsing)
+                                .overlay { if browsing { sidebar } }
                         }
                     }
                     .environment(\.workStatusTick, now)

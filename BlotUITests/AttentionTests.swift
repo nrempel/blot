@@ -32,6 +32,29 @@ extension BlotUITests {
         XCTAssertTrue(reconnect.waitForNonExistence(timeout: 5))
     }
 
+    @MainActor func testOpeningWorkerResultLeavesOnlyTheDecision() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--review-updates", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let channels = app.buttons["channels"]
+        channels.tap()
+        let rows = app.buttons.matching(identifier: "attention-item")
+        XCTAssertTrue(app.staticTexts["Since you left"].waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 2)
+        rows.element(boundBy: 1).tap()
+        XCTAssertTrue(
+            app.staticTexts["The latest checkout adds a confirmation step."].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        channels.tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Trial figures are missing"))
+        XCTAssertFalse(app.staticTexts["Since you left"].exists)
+    }
+
     @MainActor func testReturnToGroupedUpdates() {
         continueAfterFailure = false
         let app = XCUIApplication()
