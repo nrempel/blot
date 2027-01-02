@@ -11,14 +11,14 @@ struct TranscriptViewport: Equatable {
         let sameTurn = stream.assignment == previous.stream.assignment
         // A decision can replace a working card without adding any answer bytes.
         // Its final height can arrive in a separate layout pass.
-        let openingEvidence = sameTurn && previous.hasDecision && !previous.expanded && expanded
-        if hasDecision && !openingEvidence {
-            if following && (!previous.hasDecision || !sameTurn) { return true }
-            if sameTurn && previous.stream.nearBottom
-                && (!previous.hasDecision || stream.height > previous.stream.height)
-            {
-                return true
-            }
+        if hasDecision && (!previous.hasDecision || !sameTurn) {
+            return following || (sameTurn && previous.stream.nearBottom)
+        }
+        // Expanded cards contain independent disclosures that grow as the reader explores them.
+        if hasDecision && !expanded && sameTurn && previous.stream.nearBottom
+            && stream.height > previous.stream.height
+        {
+            return true
         }
         if following && stream.running && (!sameTurn || stream.bytes > previous.stream.bytes) { return true }
         return stream.shouldFollow(from: previous.stream, scrolling: scrolling, voiceOver: voiceOver)
