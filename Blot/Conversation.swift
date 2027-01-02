@@ -115,10 +115,14 @@ struct Conversation: View {
         }
     }
 
+    private var conversationVisible: Bool {
+        horizontalSizeClass == .regular || compactColumn == .detail
+    }
+
     private func conversationNavigation(_ attention: Attention) -> some View {
         NavigationStack(path: $router.path) {
             timeline(attention.inChannel(channel.id))
-                .modifier(DocumentRoutine())
+                .modifier(DocumentRoutine(visible: conversationVisible))
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)
@@ -1288,7 +1292,7 @@ struct Conversation: View {
     }
 
     private func acknowledgeVisibleUpdates(_ attention: Attention) {
-        guard router.path.isEmpty, horizontalSizeClass == .regular || compactColumn == .detail else { return }
+        guard router.path.isEmpty, conversationVisible else { return }
         let displayed = attention.visibleInlineAnswers(in: channel, visible: visibleAnswers)
         if !displayed.isEmpty { store.acknowledge(displayed) }
     }

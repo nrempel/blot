@@ -92,16 +92,17 @@ struct KeepUpdatedButton: View {
 struct DocumentRoutine: ViewModifier {
     @EnvironmentObject private var store: Store
     @Environment(\.scenePhase) private var phase
+    let visible: Bool
 
     func body(content: Content) -> some View {
         content
-            .task(id: store.channel.id) { check() }
+            .task(id: visible ? store.channel.id : nil) { check() }
             .onChange(of: phase) { _, _ in check() }
             .onChange(of: store.canRequest) { _, _ in check() }
     }
 
     private func check() {
-        guard phase == .active, store.canRequest, !store.tour else {
+        guard visible, phase == .active, store.canRequest, !store.tour else {
             store.settleDocuments()
             return
         }
