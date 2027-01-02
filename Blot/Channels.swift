@@ -925,8 +925,8 @@ struct Details: View {
             ProactiveUpdatesSettings(channelID: store.channel.id)
         } label: {
             LabeledContent(
-                "Proactive updates",
-                value: (store.channel.notifications ?? ChannelNotifications()).summaryLabel
+                "Alerts",
+                value: (store.channel.alerts ?? .inBlotOnly).label
             )
         }
         .accessibilityIdentifier("proactive-updates-link")

@@ -1,114 +1,37 @@
 import Foundation
 
-/// Per-channel opt-in local notification preferences.
-/// All categories start off so Blot never requests notification permission until
-/// the user turns on an update.
-struct ChannelNotifications: Codable, Equatable {
-    var workFinished: Bool = false
-    var needsDecision: Bool = false
-    var dueReminders: Bool = false
+/// Per-channel opt-in alert level (docs/design.md D7).
+/// Defaults to `.inBlotOnly` so Blot never requests notification permission until
+/// the user turns on alerts for a channel.
+enum ChannelAlerts: String, Codable, Equatable, CaseIterable, Hashable, Sendable {
+    case inBlotOnly
+    case whenItNeedsMe
+    case whenSomethingChanges
 
-    var anyEnabled: Bool { workFinished || needsDecision || dueReminders }
+    var isEnabled: Bool { self != .inBlotOnly }
+    var alertsForNeedsMe: Bool { self != .inBlotOnly }
+    var alertsForChanges: Bool { self == .whenSomethingChanges }
 
-    var activeCount: Int {
-        [workFinished, needsDecision, dueReminders].filter { $0 }.count
-    }
-
-    var summaryLabel: String {
-        switch activeCount {
-        case 0: return "Off"
-        case 3: return "All on"
-        default: return "\(activeCount) on"
-        }
-    }
-}
-
-/// Workspace-wide quiet hours window.
-/// Proactive updates triggered during quiet hours wait until quiet hours end.
-struct QuietHours: Codable, Equatable {
-    var enabled: Bool = false
-    /// Minutes since midnight (0...1439) in `timeZone`.
-    var startMinutes: Int = 22 * 60
-    var endMinutes: Int = 7 * 60
-    var timeZoneIdentifier: String?
-
-    var timeZone: TimeZone {
-        timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
-    }
-
-    static func clamp(_ minutes: Int) -> Int {
-        let remainder = minutes % 1440
-        return remainder < 0 ? remainder + 1440 : remainder
-    }
-
-    var normalizedStart: Int { Self.clamp(startMinutes) }
-    var normalizedEnd: Int { Self.clamp(endMinutes) }
-
-    var isValidWindow: Bool {
-        enabled && normalizedStart != normalizedEnd
-    }
-
-    func calendar(using base: Calendar? = nil) -> Calendar {
-        var value = base ?? Calendar(identifier: .gregorian)
-        value.timeZone = timeZone
-        return value
-    }
-
-    func isQuiet(at date: Date, calendar base: Calendar? = nil) -> Bool {
-        guard isValidWindow else { return false }
-        let cal = calendar(using: base)
-        let components = cal.dateComponents([.hour, .minute], from: date)
-        let current = (components.hour ?? 0) * 60 + (components.minute ?? 0)
-        let start = normalizedStart
-        let end = normalizedEnd
-        if start < end {
-            return current >= start && current < end
-        } else {
-            return current >= start || current < end
+    var label: String {
+        switch self {
+        case .inBlotOnly: return "In Blot only"
+        case .whenItNeedsMe: return "When it needs me"
+        case .whenSomethingChanges: return "When something changes"
         }
     }
 
-    /// Returns `date` when outside quiet hours, or the next moment quiet hours end.
-    func nextDeliveryDate(after date: Date, calendar base: Calendar? = nil) -> Date {
-        guard isQuiet(at: date, calendar: base) else { return date }
-        let cal = calendar(using: base)
-        let end = normalizedEnd
-        let target = DateComponents(
-            timeZone: cal.timeZone,
-            hour: end / 60,
-            minute: end % 60,
-            second: 0
-        )
-        return cal.nextDate(
-            after: date,
-            matching: target,
-            matchingPolicy: .nextTime,
-            repeatedTimePolicy: .first,
-            direction: .forward
-        ) ?? date
-    }
-
-    func date(forMinutes minutes: Int, reference: Date = Date(), calendar base: Calendar? = nil) -> Date {
-        let cal = calendar(using: base)
-        let clamped = Self.clamp(minutes)
-        var components = cal.dateComponents([.year, .month, .day], from: reference)
-        components.hour = clamped / 60
-        components.minute = clamped % 60
-        components.second = 0
-        return cal.date(from: components) ?? reference
-    }
-
-    static func minutes(from date: Date, timeZone: TimeZone = .current) -> Int {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = timeZone
-        let components = cal.dateComponents([.hour, .minute], from: date)
-        return clamp((components.hour ?? 0) * 60 + (components.minute ?? 0))
+    var detail: String {
+        switch self {
+        case .inBlotOnly: return "No notifications. Updates stay inside Blot."
+        case .whenItNeedsMe: return "Decisions, blockers, and due reminders."
+        case .whenSomethingChanges: return "Needs you items, finished results, and changes."
+        }
     }
 }
 
 /// A privacy-preserving local notification payload for a proactive update.
-/// Identifiers and userInfo contain only opaque UUIDs; notification text never
-/// includes secrets, prompts, answers, or channel names by default.
+/// Identifiers and userInfo contain only opaque UUIDs; notification text is fixed
+/// and never includes secrets, prompts, answers, or channel names.
 struct ProactiveNotification: Equatable, Hashable, Codable {
     enum Kind: String, Codable, Equatable, Hashable, Sendable {
         case workFinished = "work"
@@ -120,7 +43,7 @@ struct ProactiveNotification: Equatable, Hashable, Codable {
     let channelID: UUID
     let itemID: UUID
     let attemptID: UUID?
-    /// Nil means deliver immediately; non-nil schedules for that date (future due date or quiet-hours end).
+    /// Nil means deliver immediately; non-nil schedules for that future due date.
     let deliverAt: Date?
     let deduplicationKey: String
 
@@ -128,16 +51,19 @@ struct ProactiveNotification: Equatable, Hashable, Codable {
         "proactive.\(kind.rawValue).\(itemID.uuidString)"
     }
 
-    /// Private by default: never includes secrets, credentials, channel names, or message content.
+    /// Fixed and private: never includes secrets, credentials, channel names, or message content.
     var body: String {
         switch kind {
         case .workFinished:
-            return "Assigned work finished in Blot."
-        case .needsDecision:
-            return "A decision is waiting in Blot."
-        case .dueReminder:
-            return "A reminder or routine is due in Blot."
+            return "Something changed in Blot."
+        case .needsDecision, .dueReminder:
+            return "A channel needs you."
         }
+    }
+
+    /// Passive for finished results; active for decisions and due items. Never time-sensitive.
+    var isPassive: Bool {
+        kind == .workFinished
     }
 
     var userInfo: [String: String] {
@@ -238,8 +164,8 @@ extension Workspace {
 }
 
 /// Deterministic, portable planner for proactive local notifications.
-/// Handles per-channel settings, quiet hours deferral, turn-level bundling,
-/// deduplication, and cancellation of resolved or disabled items.
+/// Handles per-channel alert levels, turn-level bundling, deduplication,
+/// and cancellation of resolved or disabled items without loading deferred history.
 struct ProactiveScheduler {
     struct Plan: Equatable {
         var schedule: [ProactiveNotification] = []
@@ -254,12 +180,12 @@ struct ProactiveScheduler {
         scheduled.removeAll()
     }
 
-    /// Record existing completed/blocked turns as already seen so turning on
-    /// notifications or reopening the app never replays stale work.
+    /// Record existing live turns as already seen so turning on alerts
+    /// or reopening the app never replays stale work.
     mutating func markExistingWorkSeen(in workspace: Workspace, channelID: UUID? = nil) {
         for channel in workspace.channels {
             if let channelID, channel.id != channelID { continue }
-            for turn in channel.turns {
+            for turn in channel.liveTurns {
                 if let decisionKey = Self.decisionKey(channelID: channel.id, turn: turn) {
                     deliveredKeys.insert(decisionKey.key)
                 }
@@ -274,12 +200,9 @@ struct ProactiveScheduler {
         workspace: Workspace,
         now: Date,
         inBackground: Bool = false,
-        calendar: Calendar? = nil,
         suppressedTurns: Set<UUID> = [],
         existingPendingIdentifiers: Set<String> = []
     ) -> Plan {
-        let quiet = workspace.quietHours ?? QuietHours()
-
         // Any previously scheduled timed notification whose delivery time has passed
         // has already been delivered by the OS; record it so it never fires again.
         for (identifier, previous) in scheduled {
@@ -292,29 +215,24 @@ struct ProactiveScheduler {
         var desired = [String: ProactiveNotification]()
 
         for channel in workspace.channels where channel.archived != true {
-            guard let prefs = channel.notifications, prefs.anyEnabled else { continue }
+            let alerts = channel.alerts ?? .inBlotOnly
+            guard alerts.isEnabled else { continue }
 
-            // 1. Due reminders and routines (always scheduled even if channel is currently open,
-            //    unless already due right now while viewing the channel in foreground).
-            if prefs.dueReminders {
+            // 1. Due reminders and routines (part of "Needs you" items).
+            if alerts.alertsForNeedsMe {
                 for item in channel.upcoming {
                     guard let dueDate = item.due else { continue }
                     let key =
                         "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
                     let deliverAt: Date?
                     if dueDate <= now {
-                        if !inBackground && workspace.selected == channel.id
-                            && !quiet.isQuiet(at: now, calendar: calendar)
-                        {
+                        if !inBackground && workspace.selected == channel.id {
                             deliveredKeys.insert(key)
                             continue
                         }
-                        deliverAt =
-                            quiet.isQuiet(at: now, calendar: calendar)
-                            ? quiet.nextDeliveryDate(after: now, calendar: calendar)
-                            : nil
+                        deliverAt = nil
                     } else {
-                        deliverAt = quiet.nextDeliveryDate(after: dueDate, calendar: calendar)
+                        deliverAt = dueDate
                     }
                     let notice = ProactiveNotification(
                         kind: .dueReminder,
@@ -331,37 +249,27 @@ struct ProactiveScheduler {
                     let effectiveDue = max(nextRun, rule.pausedUntil ?? .distantPast)
                     let key =
                         "due.routine.\(channel.id.uuidString).\(rule.id.uuidString).\(Int(effectiveDue.timeIntervalSince1970))"
-                    let deliverAt: Date?
                     if effectiveDue <= now {
-                        if !inBackground && workspace.selected == channel.id
-                            && !quiet.isQuiet(at: now, calendar: calendar)
-                        {
-                            // User is already looking at this channel in foreground.
+                        if !inBackground && workspace.selected == channel.id {
                             deliveredKeys.insert(key)
-                            deliverAt = nil
                         } else {
-                            deliverAt =
-                                quiet.isQuiet(at: now, calendar: calendar)
-                                ? quiet.nextDeliveryDate(after: now, calendar: calendar)
-                                : nil
                             let notice = ProactiveNotification(
                                 kind: .dueReminder,
                                 channelID: channel.id,
                                 itemID: rule.id,
                                 attemptID: nil,
-                                deliverAt: deliverAt,
+                                deliverAt: nil,
                                 deduplicationKey: key
                             )
                             desired[notice.identifier] = notice
                         }
                     } else {
-                        deliverAt = quiet.nextDeliveryDate(after: effectiveDue, calendar: calendar)
                         let notice = ProactiveNotification(
                             kind: .dueReminder,
                             channelID: channel.id,
                             itemID: rule.id,
                             attemptID: nil,
-                            deliverAt: deliverAt,
+                            deliverAt: effectiveDue,
                             deduplicationKey: key
                         )
                         desired[notice.identifier] = notice
@@ -370,12 +278,10 @@ struct ProactiveScheduler {
             }
 
             // 2. Assigned work finished & needs decision.
-            // When the user is actively viewing this channel in foreground, mark finished/decision
-            // work as already seen so switching away later does not alert for work they saw,
-            // and any pending deferred notification for this channel is cancelled.
+            // Scan only liveTurns so lazy history is never loaded from disk.
             let viewingInForeground = !inBackground && workspace.selected == channel.id
             if viewingInForeground {
-                for turn in channel.turns {
+                for turn in channel.liveTurns {
                     if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
                         deliveredKeys.insert(info.key)
                     }
@@ -386,12 +292,7 @@ struct ProactiveScheduler {
                 continue
             }
 
-            let deferred =
-                quiet.isQuiet(at: now, calendar: calendar)
-                ? quiet.nextDeliveryDate(after: now, calendar: calendar)
-                : nil
-
-            for turn in channel.turns {
+            for turn in channel.liveTurns {
                 if suppressedTurns.contains(turn.id) {
                     if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
                         deliveredKeys.insert(info.key)
@@ -402,19 +303,19 @@ struct ProactiveScheduler {
                     continue
                 }
 
-                if prefs.needsDecision, let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                if alerts.alertsForNeedsMe, let info = Self.decisionKey(channelID: channel.id, turn: turn) {
                     let notice = ProactiveNotification(
                         kind: .needsDecision,
                         channelID: channel.id,
                         itemID: turn.id,
                         attemptID: info.attempt,
-                        deliverAt: deferred,
+                        deliverAt: nil,
                         deduplicationKey: info.key
                     )
                     desired[notice.identifier] = notice
                 }
 
-                if prefs.workFinished, channel.muteResults != true,
+                if alerts.alertsForChanges, channel.muteResults != true,
                     let info = Self.workFinishedKey(channelID: channel.id, turn: turn)
                 {
                     let notice = ProactiveNotification(
@@ -422,7 +323,7 @@ struct ProactiveScheduler {
                         channelID: channel.id,
                         itemID: turn.id,
                         attemptID: info.attempt,
-                        deliverAt: deferred,
+                        deliverAt: nil,
                         deduplicationKey: info.key
                     )
                     desired[notice.identifier] = notice

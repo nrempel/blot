@@ -17,7 +17,6 @@ struct Workspace: Codable {
     var planEligibilityDenied: Bool?
     var requestPause: PlanPause? { planEligibilityDenied == true ? .ineligible : planPause }
     var preferredModel: String?
-    var quietHours: QuietHours?
     var channels: [Channel]
     var selected: UUID
 
@@ -181,7 +180,7 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
-    var notifications: ChannelNotifications?
+    var alerts: ChannelAlerts?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
 

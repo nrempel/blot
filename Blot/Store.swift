@@ -359,49 +359,42 @@ final class Store: ObservableObject {
     }
     var proactiveNow: () -> Date = { Date() }
 
-    func setChannelNotifications(
-        _ updated: ChannelNotifications, in channelID: UUID,
+    func setChannelAlerts(
+        _ updated: ChannelAlerts, in channelID: UUID,
         authorize: () async throws -> Bool
     ) async throws {
         guard !locked, !identityMismatch, !away, !Task.isCancelled,
             let index = state.channels.firstIndex(where: { $0.id == channelID }),
             state.channels[index].archived != true
-        else { throw Problem("Review this channel’s notification settings again.") }
+        else { throw Problem("Review this channel’s alert settings again.") }
         if tour || sourceTour {
-            state.channels[index].notifications = updated.anyEnabled ? updated : nil
+            state.channels[index].alerts = updated.isEnabled ? updated : nil
             return
         }
-        let previous = state.channels[index].notifications ?? ChannelNotifications()
+        let previous = state.channels[index].alerts ?? .inBlotOnly
         let owner = state.owner
-        if updated.anyEnabled && !previous.anyEnabled {
+        if updated.isEnabled && !previous.isEnabled {
             guard try await authorize() else {
-                throw Problem("Allow notifications for Blot in Settings to receive proactive updates.")
+                throw Problem("Allow notifications for Blot in Settings to receive alerts.")
             }
         }
         guard !locked, !identityMismatch, !away, !Task.isCancelled, owner == state.owner,
             let currentIndex = state.channels.firstIndex(where: { $0.id == channelID }),
             state.channels[currentIndex].archived != true
-        else { throw Problem("This channel changed. Review notification settings again.") }
+        else { throw Problem("This channel changed. Review alert settings again.") }
         var next = state
-        next.channels[currentIndex].notifications = updated.anyEnabled ? updated : nil
+        next.channels[currentIndex].alerts = updated.isEnabled ? updated : nil
         guard checkpointState(next) else {
             scheduleSave()
-            throw Problem("Couldn’t save your notification settings.")
+            throw Problem("Couldn’t save your alert settings.")
         }
         state = next
-        if (updated.workFinished && !previous.workFinished)
-            || (updated.needsDecision && !previous.needsDecision)
+        if (updated.alertsForNeedsMe && !previous.alertsForNeedsMe)
+            || (updated.alertsForChanges && !previous.alertsForChanges)
         {
             proactiveScheduler.markExistingWorkSeen(in: state, channelID: channelID)
         }
         await reconcileProactiveUpdates()
-    }
-
-    func setQuietHours(_ quietHours: QuietHours) {
-        guard !locked, !identityMismatch else { return }
-        state.quietHours = quietHours.enabled ? quietHours : nil
-        if tour || sourceTour { return }
-        save()
     }
 
     private func scheduleProactiveReconcile() {

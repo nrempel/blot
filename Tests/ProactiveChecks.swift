@@ -1,413 +1,394 @@
 import Foundation
 
 enum ProactiveChecks {
-    static func run() async throws {
-        checkQuietHours()
-        checkSchedulingAndDeduplication()
-        checkPrivacy()
-        checkDeepLinkRouting()
-        try await checkStorePermissionsAndPersistence()
-        print(
-            "Proactive updates scheduling, deduplication, quiet hours, privacy and deep-link routing passed")
-    }
-
     private static func makeDate(
         _ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int,
-        timeZone: TimeZone
+        timeZone: TimeZone = TimeZone(secondsFromGMT: 0)!
     ) -> Date {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
         return cal.date(
             from: DateComponents(
-                timeZone: timeZone, year: year, month: month, day: day, hour: hour, minute: minute, second: 0
-            ))!
+                timeZone: timeZone, year: year, month: month, day: day, hour: hour, minute: minute,
+                second: 0)
+        )!
     }
 
-    private static func checkQuietHours() {
-        let pacific = TimeZone(identifier: "America/Los_Angeles")!
-        var overnight = QuietHours(
-            enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60,
-            timeZoneIdentifier: pacific.identifier)
-
-        let atStart = makeDate(2027, 1, 10, 22, 0, timeZone: pacific)
-        let lateNight = makeDate(2027, 1, 10, 23, 30, timeZone: pacific)
-        let earlyMorning = makeDate(2027, 1, 11, 2, 15, timeZone: pacific)
-        let atEnd = makeDate(2027, 1, 11, 7, 0, timeZone: pacific)
-        let afternoon = makeDate(2027, 1, 11, 14, 0, timeZone: pacific)
-
-        assert(overnight.isQuiet(at: atStart))
-        assert(overnight.isQuiet(at: lateNight))
-        assert(overnight.isQuiet(at: earlyMorning))
-        assert(!overnight.isQuiet(at: atEnd))
-        assert(!overnight.isQuiet(at: afternoon))
-
-        let expectedEnd = makeDate(2027, 1, 11, 7, 0, timeZone: pacific)
-        assert(overnight.nextDeliveryDate(after: lateNight) == expectedEnd)
-        assert(overnight.nextDeliveryDate(after: earlyMorning) == expectedEnd)
-        assert(overnight.nextDeliveryDate(after: afternoon) == afternoon)
-
-        // Daytime window (13:00–15:00)
-        let daytime = QuietHours(
-            enabled: true, startMinutes: 13 * 60, endMinutes: 15 * 60,
-            timeZoneIdentifier: pacific.identifier)
-        let beforeDay = makeDate(2027, 1, 11, 12, 59, timeZone: pacific)
-        let duringDay = makeDate(2027, 1, 11, 13, 30, timeZone: pacific)
-        let endDay = makeDate(2027, 1, 11, 15, 0, timeZone: pacific)
-        assert(!daytime.isQuiet(at: beforeDay))
-        assert(daytime.isQuiet(at: duringDay))
-        assert(!daytime.isQuiet(at: endDay))
-        assert(daytime.nextDeliveryDate(after: duringDay) == endDay)
-
-        // Equal start and end disables quiet window instead of silencing 24/7
-        let zeroWidth = QuietHours(
-            enabled: true, startMinutes: 22 * 60, endMinutes: 22 * 60,
-            timeZoneIdentifier: pacific.identifier)
-        assert(!zeroWidth.isQuiet(at: lateNight))
-        assert(zeroWidth.nextDeliveryDate(after: lateNight) == lateNight)
-
-        // Disabled quiet hours never defer
-        overnight.enabled = false
-        assert(!overnight.isQuiet(at: lateNight))
-        assert(overnight.nextDeliveryDate(after: lateNight) == lateNight)
+    @MainActor static func run() async throws {
+        checkAlertLevelsAndBundling()
+        checkDueRemindersAndRoutines()
+        checkPrivacyAndInterruptionLevels()
+        checkDeepLinkRouting()
+        checkLazyHistoryNotLoaded()
+        try await checkPermissionPersistenceAndRouting()
+        print(
+            "Proactive alerts scheduling, deduplication, lazy-history, privacy and deep-link routing passed"
+        )
     }
 
-    private static func checkSchedulingAndDeduplication() {
-        let pacific = TimeZone(identifier: "America/Los_Angeles")!
-        let now = makeDate(2027, 1, 11, 14, 0, timeZone: pacific)
+    private static func checkAlertLevelsAndBundling() {
+        let now = makeDate(2027, 1, 11, 10, 0)
+        var home = Channel(name: "General")
+        var research = Channel(name: "Research")
 
-        let home = Channel(name: "General")
-        var studio = Channel(name: "Studio")
-        studio.notifications = ChannelNotifications(
-            workFinished: true, needsDecision: true, dueReminders: true)
+        var finishedA = Worker(title: "Audit A", instructions: ["Audit"], note: "Done")
+        finishedA.phase = .finished
+        finishedA.answer = "Secret finding: API_KEY=sk-live-123"
+        var finishedB = Worker(title: "Audit B", instructions: ["Audit"], note: "Done")
+        finishedB.phase = .finished
+        finishedB.answer = "Another finished note"
+        let finishedTurn = Turn(prompt: "Check private notes", workers: [finishedA, finishedB])
 
-        // Bundled multi-worker turn: both workers finished -> 1 workFinished notification, not 2
-        var w1 = Worker(title: "Checkout review", instructions: ["Check checkout"], note: "Done")
-        w1.phase = .finished
-        w1.answer = "Two changes found"
-        var w2 = Worker(title: "Funnel comparison", instructions: ["Check funnel"], note: "Done")
-        w2.phase = .finished
-        w2.answer = "Trial starts flat"
-        let finishedTurn = Turn(prompt: "Investigate trials", workers: [w1, w2])
+        var blocked = Worker(title: "Deploy", instructions: ["Ship"], note: "Approve release?")
+        blocked.phase = .blocked
+        let decisionTurn = Turn(prompt: "Prepare release", workers: [blocked])
 
-        // Decision turn: one worker blocked while sibling is still running -> needsDecision fires
-        var blockedWorker = Worker(
-            title: "Analytics", instructions: ["Check metrics"], note: "Access expired")
-        blockedWorker.phase = .blocked
-        let runningWorker = Worker(title: "Release notes", instructions: ["Read notes"], note: "Working")
-        let decisionTurn = Turn(prompt: "Compare conversion", workers: [blockedWorker, runningWorker])
+        research.turns = [finishedTurn, decisionTurn]
 
-        // Future follow-up due during quiet hours (23:00)
-        let dueDuringQuiet = makeDate(2027, 1, 11, 23, 0, timeZone: pacific)
-        let followUp = BriefItem(kind: .commitment, text: "Renew studio lease", due: dueDuringQuiet)
-        studio.savedItems = [followUp]
-
-        // Routine due tomorrow morning (attempted 24h earlier -> next == tomorrow 09:00)
-        let routineAttempted = makeDate(2027, 1, 11, 9, 0, timeZone: pacific)
-        let routineDue = makeDate(2027, 1, 12, 9, 0, timeZone: pacific)
-        let routine = ReturnCheck(
-            repo: "example/studio", owner: nil, attempted: routineAttempted, onAppReturn: true)
-        studio.onReturn = routine
-        studio.turns = [finishedTurn, decisionTurn]
-
+        // Default `.inBlotOnly` schedules nothing
         var workspace = Workspace(home)
-        workspace.channels.append(studio)
+        workspace.channels.append(research)
         workspace.selected = home.id
-        workspace.quietHours = QuietHours(
-            enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60,
-            timeZoneIdentifier: pacific.identifier)
-
         var scheduler = ProactiveScheduler()
-        let firstPlan = scheduler.evaluate(workspace: workspace, now: now)
-        assert(firstPlan.cancel.isEmpty)
-        assert(firstPlan.schedule.count == 4)
+        assert(scheduler.evaluate(workspace: workspace, now: now).schedule.isEmpty)
 
-        let workNotices = firstPlan.schedule.filter { $0.kind == .workFinished }
-        assert(workNotices.count == 1)
-        assert(workNotices[0].itemID == finishedTurn.id)
-        assert(workNotices[0].deliverAt == nil)
+        // `.whenItNeedsMe` alerts only for Needs you items (decisions/blockers), not finished work
+        workspace.channels[1].alerts = .whenItNeedsMe
+        let needsMePlan = scheduler.evaluate(workspace: workspace, now: now)
+        assert(needsMePlan.schedule.count == 1)
+        assert(needsMePlan.schedule[0].kind == .needsDecision)
+        assert(needsMePlan.schedule[0].itemID == decisionTurn.id)
+        assert(needsMePlan.schedule[0].attemptID == blocked.generation)
+        assert(!needsMePlan.schedule[0].isPassive)
 
-        let decisionNotices = firstPlan.schedule.filter { $0.kind == .needsDecision }
-        assert(decisionNotices.count == 1)
-        assert(decisionNotices[0].itemID == decisionTurn.id)
-        assert(decisionNotices[0].attemptID == blockedWorker.generation)
-        assert(decisionNotices[0].deliverAt == nil)
+        // Deduplication: re-evaluating does not reschedule the same decision
+        assert(scheduler.evaluate(workspace: workspace, now: now).schedule.isEmpty)
 
-        let dueNotices = firstPlan.schedule.filter { $0.kind == .dueReminder }
-        assert(dueNotices.count == 2)
-        let followUpNotice = dueNotices.first { $0.itemID == followUp.reminderID }!
-        // Due at 23:00 during quiet hours -> shifted to 07:00 next morning
-        assert(followUpNotice.deliverAt == makeDate(2027, 1, 12, 7, 0, timeZone: pacific))
-        let routineNotice = dueNotices.first { $0.itemID == routine.id }!
-        assert(routineNotice.deliverAt == routineDue)
+        // Upgrading to `.whenSomethingChanges` adds one bundled alert for the finished turn (not per worker)
+        workspace.channels[1].alerts = .whenSomethingChanges
+        let changesPlan = scheduler.evaluate(workspace: workspace, now: now)
+        assert(changesPlan.schedule.count == 1)
+        assert(changesPlan.schedule[0].kind == .workFinished)
+        assert(changesPlan.schedule[0].itemID == finishedTurn.id)
+        assert(changesPlan.schedule[0].isPassive)
 
-        // Deduplication: re-evaluating identical state produces zero schedules and zero cancels
-        let duplicatePlan = scheduler.evaluate(workspace: workspace, now: now)
-        assert(duplicatePlan.schedule.isEmpty)
-        assert(duplicatePlan.cancel.isEmpty)
+        // Deduplication: re-evaluating schedules nothing
+        assert(scheduler.evaluate(workspace: workspace, now: now).schedule.isEmpty)
 
-        // Completing the follow-up cancels its pending notification
-        workspace.channels[1].savedItems?[0].done = true
-        let afterComplete = scheduler.evaluate(workspace: workspace, now: now)
-        assert(afterComplete.schedule.isEmpty)
-        assert(afterComplete.cancel == [followUpNotice.identifier])
+        // Suppressed turns (e.g. already covered by a manual ResultAlert) never send proactive duplicates
+        var suppressedWorker = Worker(title: "Manual", instructions: ["Run"], note: "Need choice")
+        suppressedWorker.phase = .blocked
+        let suppressedTurn = Turn(prompt: "Manual alert turn", workers: [suppressedWorker])
+        workspace.channels[1].turns.append(suppressedTurn)
+        assert(
+            scheduler.evaluate(
+                workspace: workspace, now: now, suppressedTurns: [suppressedTurn.id]
+            ).schedule.isEmpty)
+        assert(scheduler.evaluate(workspace: workspace, now: now).schedule.isEmpty)
 
-        // Quiet-hours deferral for workFinished, then cancelling when user opens that channel
-        var lateWorker = Worker(title: "Summary", instructions: ["Summarize"], note: "Done")
-        lateWorker.phase = .finished
-        let lateTurn = Turn(prompt: "Nightly summary", workers: [lateWorker])
-        workspace.channels[1].turns.append(lateTurn)
-        let night = makeDate(2027, 1, 11, 23, 15, timeZone: pacific)
-        let nightPlan = scheduler.evaluate(workspace: workspace, now: night)
-        assert(nightPlan.schedule.count == 1)
-        assert(nightPlan.schedule[0].kind == .workFinished)
-        assert(nightPlan.schedule[0].deliverAt == makeDate(2027, 1, 12, 7, 0, timeZone: pacific))
+        // New worker generation triggers a fresh alert
+        var retried = blocked
+        retried.generation = UUID()
+        workspace.channels[1].turns[1].workers = [retried]
+        let retryPlan = scheduler.evaluate(workspace: workspace, now: now)
+        assert(retryPlan.schedule.count == 1)
+        assert(retryPlan.schedule[0].attemptID == retried.generation)
 
-        // User opens Studio in foreground -> deferred workFinished notification is cancelled
-        workspace.selected = studio.id
-        let openedPlan = scheduler.evaluate(workspace: workspace, now: night, inBackground: false)
-        assert(openedPlan.cancel == [nightPlan.schedule[0].identifier])
-
-        // Muting results suppresses workFinished but keeps needsDecision
-        workspace.selected = home.id
-        workspace.channels[1].muteResults = true
-        var mutedFinished = Worker(title: "Draft", instructions: ["Draft"], note: "Done")
-        mutedFinished.phase = .finished
-        let mutedTurn = Turn(prompt: "Muted work", workers: [mutedFinished])
-        var mutedBlocked = Worker(title: "Approval", instructions: ["Ask"], note: "Blocked")
+        // Muted channel suppresses finished work even under `.whenSomethingChanges`, keeps decisions
+        var muted = Channel(name: "Muted")
+        muted.alerts = .whenSomethingChanges
+        muted.muteResults = true
+        var mutedDone = Worker(title: "Done", instructions: ["Go"], note: "Done")
+        mutedDone.phase = .finished
+        var mutedBlocked = Worker(title: "Blocked", instructions: ["Go"], note: "Need choice")
         mutedBlocked.phase = .blocked
-        let mutedDecisionTurn = Turn(prompt: "Needs approval", workers: [mutedBlocked])
-        workspace.channels[1].turns.append(contentsOf: [mutedTurn, mutedDecisionTurn])
+        muted.turns = [
+            Turn(prompt: "Done", workers: [mutedDone]),
+            Turn(prompt: "Blocked", workers: [mutedBlocked]),
+        ]
+        workspace.channels.append(muted)
         let mutedPlan = scheduler.evaluate(workspace: workspace, now: now)
         assert(mutedPlan.schedule.count == 1)
         assert(mutedPlan.schedule[0].kind == .needsDecision)
-        assert(mutedPlan.schedule[0].itemID == mutedDecisionTurn.id)
 
-        // Suppressed turn (already delivered via manual ResultAlert) is not duplicated
-        // even on a subsequent evaluation with empty suppressedTurns.
-        var supWorker = Worker(title: "Review", instructions: ["Review"], note: "Blocked")
-        supWorker.phase = .blocked
-        let supTurn = Turn(prompt: "Already alerted", workers: [supWorker])
-        workspace.channels[1].turns.append(supTurn)
-        let suppressedPlan = scheduler.evaluate(
-            workspace: workspace, now: now, suppressedTurns: [supTurn.id])
-        assert(suppressedPlan.schedule.isEmpty)
-        let afterSwitchSuppressed = scheduler.evaluate(workspace: workspace, now: now)
-        assert(afterSwitchSuppressed.schedule.isEmpty)
-
-        // Work finished while viewing the channel in foreground is marked seen and
-        // does not fire after switching to another channel.
-        workspace.selected = studio.id
-        workspace.channels[1].muteResults = false
-        var seenWorker = Worker(title: "Live", instructions: ["Live"], note: "Done")
-        seenWorker.phase = .finished
-        workspace.channels[1].turns.append(Turn(prompt: "Watched live", workers: [seenWorker]))
-        let whileViewing = scheduler.evaluate(workspace: workspace, now: now, inBackground: false)
-        assert(whileViewing.schedule.isEmpty)
-        workspace.selected = home.id
-        let afterLeaving = scheduler.evaluate(workspace: workspace, now: now, inBackground: false)
-        assert(afterLeaving.schedule.isEmpty)
-
-        // Timed alert that already fired (now >= deliverAt) is not re-sent immediately
-        // on the next evaluation.
-        let pastRoutineTime = makeDate(2027, 1, 12, 9, 5, timeZone: pacific)
-        let afterTimedDelivery = scheduler.evaluate(workspace: workspace, now: pastRoutineTime)
-        assert(afterTimedDelivery.schedule.isEmpty)
-
-        // Baseline marking prevents replaying historical turns when enabling notifications
-        var freshScheduler = ProactiveScheduler()
-        freshScheduler.markExistingWorkSeen(in: workspace)
-        let afterBaseline = freshScheduler.evaluate(workspace: workspace, now: now)
-        assert(afterBaseline.schedule.allSatisfy { $0.kind == .dueReminder })
+        // Viewing the channel in foreground marks work seen and does not alert
+        var seenScheduler = ProactiveScheduler()
+        home.alerts = .whenSomethingChanges
+        var fgDone = Worker(title: "Quick", instructions: ["Hi"], note: "Done")
+        fgDone.phase = .finished
+        home.turns = [Turn(prompt: "Hi", workers: [fgDone])]
+        var fgWorkspace = Workspace(home)
+        fgWorkspace.channels.append(Channel(name: "Other"))
+        assert(seenScheduler.evaluate(workspace: fgWorkspace, now: now, inBackground: false).schedule.isEmpty)
+        // Switching away later must not alert for work already seen in foreground
+        fgWorkspace.selected = fgWorkspace.channels[1].id
+        assert(seenScheduler.evaluate(workspace: fgWorkspace, now: now, inBackground: false).schedule.isEmpty)
     }
 
-    private static func checkPrivacy() {
-        let secret = "sk-live-SUPER-SECRET-TOKEN-99999"
-        let privateChannelName = "Confidential Payroll"
-        let privatePrompt = "Send salary breakdown with \(secret)"
-
+    private static func checkDueRemindersAndRoutines() {
+        let now = makeDate(2027, 1, 11, 10, 0)
+        let dueLater = makeDate(2027, 1, 11, 15, 30)
         let home = Channel(name: "General")
-        var secretChannel = Channel(name: privateChannelName)
-        secretChannel.notifications = ChannelNotifications(
-            workFinished: true, needsDecision: true, dueReminders: true)
-        var worker = Worker(title: "Payroll", instructions: [privatePrompt], note: secret)
-        worker.phase = .finished
-        worker.answer = "Confidential answer containing \(secret)"
-        secretChannel.turns = [Turn(prompt: privatePrompt, workers: [worker])]
-        secretChannel.savedItems = [
-            BriefItem(kind: .commitment, text: "Rotate \(secret)", due: Date().addingTimeInterval(3600))
-        ]
+        var ops = Channel(name: "Ops")
+        ops.alerts = .whenItNeedsMe
+
+        let followUp = BriefItem(kind: .commitment, text: "Send tax receipt", due: dueLater)
+        ops.savedItems = [followUp]
+        var rule = ReturnCheck(
+            repo: "example/ops", owner: nil, attempted: makeDate(2027, 1, 10, 14, 0)
+        )
+        rule.id = UUID()
+        ops.onReturn = rule
 
         var workspace = Workspace(home)
-        workspace.channels.append(secretChannel)
+        workspace.channels.append(ops)
         workspace.selected = home.id
 
         var scheduler = ProactiveScheduler()
-        let plan = scheduler.evaluate(workspace: workspace, now: Date())
-        assert(plan.schedule.count == 2)
+        let first = scheduler.evaluate(workspace: workspace, now: now)
+        assert(first.schedule.count == 2)
+        assert(first.schedule.allSatisfy { $0.kind == .dueReminder && !$0.isPassive })
+        assert(first.schedule.contains { $0.itemID == followUp.reminderID && $0.deliverAt == dueLater })
+        assert(first.schedule.contains { $0.itemID == rule.id && $0.deliverAt == rule.next })
+
+        // Re-evaluating with no changes schedules nothing
+        assert(scheduler.evaluate(workspace: workspace, now: now).schedule.isEmpty)
+
+        // After delivery time passes, OS has delivered it; re-evaluating must not fire again
+        let afterDue = makeDate(2027, 1, 11, 16, 0)
+        assert(scheduler.evaluate(workspace: workspace, now: afterDue).schedule.isEmpty)
+
+        // Turning alerts back to `.inBlotOnly` cancels pending scheduled reminders
+        var cancelScheduler = ProactiveScheduler()
+        _ = cancelScheduler.evaluate(workspace: workspace, now: now)
+        workspace.channels[1].alerts = nil
+        let turnedOff = cancelScheduler.evaluate(workspace: workspace, now: now)
+        assert(turnedOff.schedule.isEmpty)
+        assert(turnedOff.cancel.count == 2)
+
+        // Completing a follow-up cancels its pending reminder
+        workspace.channels[1].alerts = .whenItNeedsMe
+        var completeScheduler = ProactiveScheduler()
+        _ = completeScheduler.evaluate(workspace: workspace, now: now)
+        workspace.channels[1].savedItems?[0].done = true
+        let completed = completeScheduler.evaluate(workspace: workspace, now: now)
+        assert(completed.cancel == ["proactive.due.\(followUp.reminderID.uuidString)"])
+
+        // Archiving the channel cancels its pending alerts
+        workspace.channels[1].savedItems?[0].done = false
+        var archiveScheduler = ProactiveScheduler()
+        _ = archiveScheduler.evaluate(workspace: workspace, now: now)
+        workspace.channels[1].archived = true
+        let archived = archiveScheduler.evaluate(workspace: workspace, now: now)
+        assert(archived.cancel.count == 2)
+    }
+
+    private static func checkPrivacyAndInterruptionLevels() {
+        let now = makeDate(2027, 1, 11, 10, 0)
+        var secretChannel = Channel(name: "Project-X-Secret-Name")
+        secretChannel.alerts = .whenSomethingChanges
+
+        var doneWorker = Worker(
+            title: "Bearer sk-secret-token-999",
+            instructions: ["Fetch private payroll"],
+            note: "Payroll $450,000"
+        )
+        doneWorker.phase = .finished
+        doneWorker.answer = "CONFIDENTIAL: ssn=123-45-6789 token=ghp_abc123"
+
+        var blockedWorker = Worker(
+            title: "Approve wire transfer",
+            instructions: ["Wire $10,000"],
+            note: "Account 987654321"
+        )
+        blockedWorker.phase = .blocked
+
+        secretChannel.turns = [
+            Turn(prompt: "Private prompt with secret-key", workers: [doneWorker]),
+            Turn(prompt: "Another secret prompt", workers: [blockedWorker]),
+        ]
+        secretChannel.savedItems = [
+            BriefItem(
+                kind: .commitment,
+                text: "Call Dr. Smith about private test results",
+                due: makeDate(2027, 1, 11, 11, 0)
+            )
+        ]
+
+        var workspace = Workspace(Channel(name: "Home"))
+        workspace.channels.append(secretChannel)
+        var scheduler = ProactiveScheduler()
+        let plan = scheduler.evaluate(workspace: workspace, now: now)
+        assert(plan.schedule.count == 3)
+
+        let forbidden = [
+            "Project-X", "Secret", "sk-secret", "payroll", "CONFIDENTIAL",
+            "123-45-6789", "ghp_", "987654321", "Dr. Smith", "wire", "private",
+        ]
         for notice in plan.schedule {
-            let serialized = ([notice.identifier, notice.body] + notice.userInfo.values).joined(
-                separator: " ")
-            assert(!serialized.contains(secret))
-            assert(!serialized.contains(privateChannelName))
-            assert(!serialized.contains("salary"))
-            assert(!serialized.contains("Confidential"))
+            for word in forbidden {
+                assert(!notice.body.localizedCaseInsensitiveContains(word))
+                assert(!notice.identifier.localizedCaseInsensitiveContains(word))
+                for value in notice.userInfo.values {
+                    assert(!value.localizedCaseInsensitiveContains(word))
+                }
+            }
+            if notice.kind == .workFinished {
+                assert(notice.body == "Something changed in Blot.")
+                assert(notice.isPassive)
+            } else {
+                assert(notice.body == "A channel needs you.")
+                assert(!notice.isPassive)
+            }
         }
     }
 
     private static func checkDeepLinkRouting() {
-        let home = Channel(name: "General")
-        var studio = Channel(name: "Studio")
-        var w1 = Worker(title: "Checkout", instructions: ["Check"], note: "Done")
-        w1.phase = .finished
-        let workTurn = Turn(prompt: "Check checkout", workers: [w1])
+        var channel = Channel(name: "Ops")
+        var doneWorker = Worker(title: "Audit", instructions: ["Audit"], note: "Done")
+        doneWorker.phase = .finished
+        let doneTurn = Turn(prompt: "Audit", workers: [doneWorker])
 
-        var blocked = Worker(title: "Analytics", instructions: ["Check"], note: "Blocked")
-        blocked.phase = .blocked
-        let decisionTurn = Turn(prompt: "Check analytics", workers: [blocked])
+        var blockedWorker = Worker(title: "Ship", instructions: ["Ship"], note: "Approve?")
+        blockedWorker.phase = .blocked
+        let blockedTurn = Turn(prompt: "Ship", workers: [blockedWorker])
 
+        channel.turns = [doneTurn, blockedTurn]
         let followUp = BriefItem(
-            kind: .commitment, text: "Review renewal", due: Date().addingTimeInterval(3600))
-        var doneFollowUp = BriefItem(
-            kind: .commitment, text: "Already done", due: Date().addingTimeInterval(3600))
-        doneFollowUp.done = true
-        studio.savedItems = [followUp, doneFollowUp]
+            kind: .commitment, text: "Check renewal", due: makeDate(2027, 1, 12, 9, 0)
+        )
+        channel.savedItems = [followUp]
+        let routine = ReturnCheck(repo: "example/ops", owner: nil, attempted: makeDate(2027, 1, 11, 9, 0))
+        channel.onReturn = routine
 
-        let routine = ReturnCheck(repo: "example/studio", owner: nil, onAppReturn: true)
-        studio.onReturn = routine
-        studio.turns = [workTurn, decisionTurn]
+        var workspace = Workspace(Channel(name: "Home"))
+        workspace.channels.append(channel)
 
-        var workspace = Workspace(home)
-        workspace.channels.append(studio)
-
-        // Work finished -> exact worker thread
-        let workNotice = ProactiveNotification(
-            kind: .workFinished, channelID: studio.id, itemID: workTurn.id,
-            attemptID: w1.generation, deliverAt: nil, deduplicationKey: "k1")
-        let workTap = workNotice.tap()!
+        // Work finished -> exact worker thread when attempt matches, else turn
+        let workTap = ReminderTap(
+            identifier: "proactive.work.\(doneTurn.id.uuidString)",
+            attempt: doneWorker.generation.uuidString
+        )!
         assert(
             workspace.proactiveRoute(for: workTap)
-                == .workerThread(WorkerRoute(channel: studio.id, turn: workTurn.id, worker: w1.id)))
+                == .workerThread(WorkerRoute(channel: channel.id, turn: doneTurn.id, worker: doneWorker.id)))
 
-        // Work finished with stale/missing attempt -> falls back to exact turn
-        let turnOnlyTap = ReminderTap(identifier: workNotice.identifier, attempt: UUID().uuidString)!
+        let workTurnTap = ReminderTap(identifier: "proactive.work.\(doneTurn.id.uuidString)")!
+        assert(workspace.proactiveRoute(for: workTurnTap) == .turn(channel: channel.id, turn: doneTurn.id))
+
+        // Decision -> blocking worker thread, or turn if already resolved
+        let decisionTap = ReminderTap(
+            identifier: "proactive.decision.\(blockedTurn.id.uuidString)",
+            attempt: blockedWorker.generation.uuidString
+        )!
         assert(
-            workspace.proactiveRoute(for: turnOnlyTap)
-                == .turn(channel: studio.id, turn: workTurn.id))
+            workspace.proactiveRoute(for: decisionTap)
+                == .workerThread(
+                    WorkerRoute(channel: channel.id, turn: blockedTurn.id, worker: blockedWorker.id)))
 
-        // Needs decision -> exact blocked worker thread
-        let decisionNotice = ProactiveNotification(
-            kind: .needsDecision, channelID: studio.id, itemID: decisionTurn.id,
-            attemptID: blocked.generation, deliverAt: nil, deduplicationKey: "k2")
-        assert(
-            workspace.proactiveRoute(for: decisionNotice.tap()!)
-                == .workerThread(WorkerRoute(channel: studio.id, turn: decisionTurn.id, worker: blocked.id)))
-
-        // Decision resolved elsewhere -> opens turn showing current state
         workspace.channels[1].turns[1].workers[0].phase = .finished
         assert(
-            workspace.proactiveRoute(for: decisionNotice.tap()!)
-                == .turn(channel: studio.id, turn: decisionTurn.id))
+            workspace.proactiveRoute(for: decisionTap)
+                == .turn(channel: channel.id, turn: blockedTurn.id))
 
-        // Due follow-up -> exact channel & brief item
-        let dueNotice = ProactiveNotification(
-            kind: .dueReminder, channelID: studio.id, itemID: followUp.reminderID,
-            attemptID: nil, deliverAt: nil, deduplicationKey: "k3")
-        assert(
-            workspace.proactiveRoute(for: dueNotice.tap()!)
-                == .followUp(channel: studio.id, item: followUp.id))
+        // Due follow-up -> exact follow-up item, or resolved message when completed
+        let dueTap = ReminderTap(identifier: "proactive.due.\(followUp.reminderID.uuidString)")!
+        assert(workspace.proactiveRoute(for: dueTap) == .followUp(channel: channel.id, item: followUp.id))
+        workspace.channels[1].savedItems?[0].done = true
+        if case .resolved = workspace.proactiveRoute(for: dueTap) {
+        } else {
+            assertionFailure("Expected resolved route for completed follow-up")
+        }
 
-        // Completed follow-up -> resolved message
-        let doneNotice = ProactiveNotification(
-            kind: .dueReminder, channelID: studio.id, itemID: doneFollowUp.reminderID,
-            attemptID: nil, deliverAt: nil, deduplicationKey: "k4")
-        assert(
-            workspace.proactiveRoute(for: doneNotice.tap()!)
-                == .resolved(message: "That follow-up is already complete."))
+        // Due routine -> channel routine destination
+        let routineTap = ReminderTap(identifier: "proactive.due.\(routine.id.uuidString)")!
+        assert(workspace.proactiveRoute(for: routineTap) == .routine(channel: channel.id))
 
-        // Due routine -> exact channel routine
-        let routineNotice = ProactiveNotification(
-            kind: .dueReminder, channelID: studio.id, itemID: routine.id,
-            attemptID: nil, deliverAt: nil, deduplicationKey: "k5")
-        assert(workspace.proactiveRoute(for: routineNotice.tap()!) == .routine(channel: studio.id))
-
-        // Other workspace / unknown ID -> unavailable
-        assert(Workspace().proactiveRoute(for: workTap) == .unavailable)
-
-        // Malformed identifiers rejected
-        assert(ReminderTap(identifier: "proactive.unknown.\(UUID().uuidString)") == nil)
-        assert(ReminderTap(identifier: "proactive.work.not-a-uuid") == nil)
+        // Unknown ID -> unavailable (account isolation)
+        let foreignTap = ReminderTap(identifier: "proactive.work.\(UUID().uuidString)")!
+        assert(workspace.proactiveRoute(for: foreignTap) == .unavailable)
     }
 
-    @MainActor
-    private static func checkStorePermissionsAndPersistence() async throws {
+    private static func checkLazyHistoryNotLoaded() {
+        let dir = FileManager.default.temporaryDirectory
+            .appending(path: "blot-proactive-lazy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        var quietChannel = Channel(name: "Archived-History")
+        quietChannel.alerts = .whenSomethingChanges
+        var finished1 = Worker(title: "Old 1", instructions: ["Old"], note: "Done")
+        finished1.phase = .finished
+        var finished2 = Worker(title: "Old 2", instructions: ["Old"], note: "Done")
+        finished2.phase = .finished
+        quietChannel.turns = [
+            Turn(prompt: "Old question 1", workers: [finished1]),
+            Turn(prompt: "Old question 2", workers: [finished2]),
+        ]
+
+        var saved = Workspace(Channel(name: "General"))
+        saved.channels.append(quietChannel)
+        let archive = Archive(file: dir.appending(path: "workspace.json"))
+        try! archive.save(saved)
+
+        let lazyArchive = Archive(file: dir.appending(path: "workspace.json"))
+        let loaded = try! lazyArchive.loadRecovering(lazyThreshold: 0).workspace
+        assert(loaded.channels[1].turnsDeferred)
+        assert(lazyArchive.deferredLoads == 0)
+
+        var scheduler = ProactiveScheduler()
+        scheduler.markExistingWorkSeen(in: loaded)
+        assert(loaded.channels[1].turnsDeferred)
+        assert(lazyArchive.deferredLoads == 0)
+
+        let plan = scheduler.evaluate(workspace: loaded, now: makeDate(2027, 1, 11, 10, 0))
+        assert(plan.schedule.isEmpty)
+        assert(loaded.channels[1].turnsDeferred)
+        assert(lazyArchive.deferredLoads == 0)
+    }
+
+    @MainActor private static func checkPermissionPersistenceAndRouting() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appending(path: "blot-proactive-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let store = Store(localFolder: dir)
-        var promptCount = 0
-        var posted = [ProactiveNotification]()
-        var cancelled = [String]()
-        store.postProactive = { notice, _ in posted.append(notice) }
-        store.cancelProactive = { cancelled.append(contentsOf: $0) }
-        store.proactiveAuthorization = { true }
-
         let channelID = store.channel.id
+        var promptCount = 0
 
-        // Setting quiet hours never prompts for notification permission
-        let quiet = QuietHours(
-            enabled: true, startMinutes: 22 * 60, endMinutes: 7 * 60,
-            timeZoneIdentifier: "UTC")
-        store.setQuietHours(quiet)
-        assert(promptCount == 0)
-        assert(store.state.quietHours == quiet)
-
-        // Denied permission keeps notifications off
+        // Denied permission keeps alerts off
         do {
-            try await store.setChannelNotifications(
-                ChannelNotifications(workFinished: true), in: channelID
-            ) {
+            try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
                 promptCount += 1
                 return false
             }
-            assertionFailure("Expected permission denial error")
-        } catch {
-            assert(promptCount == 1)
-            assert(store.channel.notifications == nil)
-        }
+            assertionFailure("Expected denied notification permission to throw")
+        } catch {}
+        assert(promptCount == 1)
+        assert(store.channel.alerts == nil)
 
-        // First enable prompts once and saves
-        try await store.setChannelNotifications(
-            ChannelNotifications(workFinished: true, needsDecision: false, dueReminders: false),
-            in: channelID
-        ) {
+        // First enable requests permission once
+        try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
             promptCount += 1
             return true
         }
         assert(promptCount == 2)
-        assert(store.channel.notifications?.workFinished == true)
+        assert(store.channel.alerts == .whenItNeedsMe)
 
-        // Enabling a second toggle does NOT prompt again
-        try await store.setChannelNotifications(
-            ChannelNotifications(workFinished: true, needsDecision: true, dueReminders: true),
-            in: channelID
-        ) {
+        // Changing between enabled levels does NOT re-request permission
+        try await store.setChannelAlerts(.whenSomethingChanges, in: channelID) {
             promptCount += 1
             return true
         }
         assert(promptCount == 2)
-        assert(store.channel.notifications?.dueReminders == true)
+        assert(store.channel.alerts == .whenSomethingChanges)
 
-        // Reload from disk verifies persistence
+        // Settings persist across relaunch
         let reloaded = Store(localFolder: dir)
-        assert(reloaded.state.quietHours == quiet)
-        assert(
-            reloaded.channel.notifications
-                == ChannelNotifications(
-                    workFinished: true, needsDecision: true, dueReminders: true))
+        assert(reloaded.channel.alerts == .whenSomethingChanges)
 
-        // Disabling all updates after relaunch cancels stale pending OS requests
-        // for the active owner without cancelling another account's pending requests.
+        // Turning alerts back to `.inBlotOnly` does NOT request permission and cancels
+        // pending OS requests for the active owner without touching another account's requests
         let staleID = "proactive.due.\(UUID().uuidString)"
         let otherAccountID = "proactive.due.\(UUID().uuidString)"
         let otherOwner = UUID()
@@ -418,44 +399,35 @@ enum ProactiveChecks {
         var relaunchCancelled = [String]()
         reloaded.pendingProactiveIdentifiers = { owner, _ in pendingByOwner[owner] ?? [] }
         reloaded.cancelProactive = { relaunchCancelled.append(contentsOf: $0) }
-        try await reloaded.setChannelNotifications(
-            ChannelNotifications(), in: channelID
-        ) {
+        try await reloaded.setChannelAlerts(.inBlotOnly, in: channelID) {
             promptCount += 1
             return true
         }
         assert(promptCount == 2)
-        assert(reloaded.channel.notifications == nil)
+        assert(reloaded.channel.alerts == nil)
         assert(relaunchCancelled.contains(staleID))
         assert(!relaunchCancelled.contains(otherAccountID))
 
-        // Saving a follow-up or changing a routine automatically reconciles proactive updates
+        // Saving a follow-up automatically reconciles proactive alerts
         var autoScheduled = [ProactiveNotification]()
         var autoCancelled = [String]()
         reloaded.pendingProactiveIdentifiers = { _, _ in [] }
         reloaded.postProactive = { notice, _ in autoScheduled.append(notice) }
         reloaded.cancelProactive = { autoCancelled.append(contentsOf: $0) }
-        reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0, timeZone: pacific) }
-        try await reloaded.setChannelNotifications(
-            ChannelNotifications(dueReminders: true), in: channelID
-        ) { true }
-
-        let dueFollowUp = BriefItem(
-            kind: .commitment,
-            text: "Confirm release notes",
-            due: makeDate(2027, 1, 11, 16, 0, timeZone: pacific)
-        )
-        reloaded.state.channels[0].savedItems = [dueFollowUp]
-        reloaded.save()
+        reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0) }
+        try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }
+        let futureDue = makeDate(2027, 1, 11, 14, 0)
+        let followUp = BriefItem(kind: .commitment, text: "Follow up on build", due: futureDue)
+        assert(reloaded.reviseBrief(in: channelID, replacing: nil, with: followUp))
         await reloaded.flushProactiveReconcile()
-        assert(autoScheduled.contains { $0.itemID == dueFollowUp.reminderID && $0.kind == .dueReminder })
-
-        // Completing the follow-up and saving cancels its pending proactive alert
-        reloaded.state.channels[0].savedItems?[0].done = true
-        reloaded.save()
+        assert(autoScheduled.count == 1)
+        assert(autoScheduled[0].kind == .dueReminder)
+        assert(autoScheduled[0].deliverAt == futureDue)
+        var doneFollowUp = followUp
+        doneFollowUp.done = true
+        assert(reloaded.reviseBrief(in: channelID, replacing: followUp, with: doneFollowUp))
         await reloaded.flushProactiveReconcile()
-        let expectedID = "proactive.due.\(dueFollowUp.reminderID.uuidString)"
-        assert(autoCancelled.contains(expectedID))
+        assert(autoCancelled == [autoScheduled[0].identifier])
 
         // Proactive notification deep links reuse IntentRouting
         var second = Channel(name: "Release")

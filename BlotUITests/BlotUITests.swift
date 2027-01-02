@@ -838,21 +838,15 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         link.tap()
 
-        let work = app.switches["proactive-work-finished"]
-        let decision = app.switches["proactive-needs-decision"]
-        let due = app.switches["proactive-due-reminders"]
-        let quiet = app.switches["proactive-quiet-hours"]
-        XCTAssertTrue(work.waitForExistence(timeout: 8))
-        XCTAssertTrue(decision.exists)
-        XCTAssertTrue(due.exists)
-        XCTAssertTrue(quiet.exists)
+        let inBlotOnly = app.buttons["alerts-in-blot-only"]
+        let whenNeedsMe = app.buttons["alerts-when-needs-me"]
+        let whenChanges = app.buttons["alerts-when-changes"]
+        XCTAssertTrue(inBlotOnly.waitForExistence(timeout: 8))
+        XCTAssertTrue(whenNeedsMe.exists)
+        XCTAssertTrue(whenChanges.exists)
 
-        work.switches.firstMatch.tap()
-        decision.switches.firstMatch.tap()
-        quiet.switches.firstMatch.tap()
-
-        XCTAssertTrue(app.staticTexts["Starts"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ends"].exists)
+        whenNeedsMe.tap()
+        XCTAssertTrue(whenNeedsMe.isSelected)
 
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "ProactiveUpdatesSettings"

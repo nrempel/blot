@@ -100,6 +100,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     static func postProactive(_ notice: ProactiveNotification, owner: UUID? = nil) async throws {
         let content = UNMutableNotificationContent()
         content.body = notice.body
+        content.interruptionLevel = notice.isPassive ? .passive : .active
         var info = notice.userInfo
         if let owner { info["owner"] = owner.uuidString }
         content.userInfo = info
