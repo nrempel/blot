@@ -184,6 +184,7 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    var alerts: ChannelAlerts?
     /// Nil until the person answers the first request to open a web page.
     /// Only true lets the model's `open_page` requests run in this channel.
     var webPages: Bool?
@@ -964,7 +965,7 @@ extension Channel {
     }
 }
 
-struct WorkerRoute: Hashable {
+struct WorkerRoute: Hashable, Sendable {
     let channel: UUID
     let turn: UUID
     let worker: UUID
@@ -2381,8 +2382,9 @@ extension Worker {
 
 /// Local result alerts add an opaque attempt ID. Calendar reminders and
 /// previously delivered alerts continue to open the whole request.
-struct ReminderTap: Equatable {
+struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
+    private(set) var proactiveKind: ProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
@@ -2398,6 +2400,11 @@ struct ReminderTap: Equatable {
             id = reminder
             scheduled = true
             self.attempt = nil
+        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+            id = proactive.id
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)

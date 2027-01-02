@@ -343,6 +343,8 @@ final class Store: ObservableObject {
         #endif
     }
 
+    var proactive = ProactiveDesk()
+
     func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
         let owner = state.owner
         func eligible() -> Bool {
@@ -487,6 +489,7 @@ final class Store: ObservableObject {
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
         }
         save()
+        Task { await reconcileProactiveUpdates() }
     }
 
     func cancelAttemptOptions(for workers: Set<UUID>) {
@@ -496,16 +499,23 @@ final class Store: ObservableObject {
     }
 
     private func checkAlert(after worker: Worker, saved: Bool) async {
-        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
-        else { return }
-        let outcome = alert.outcome(in: state)
-        guard outcome != .waiting else { return }
-        resultAlerts[alert.id] = nil
-        guard saved, case .deliver(let notice) = outcome else { return }
-        do {
-            try await postResult(notice)
-        } catch {
-            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        var suppressed = Set<UUID>()
+        if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
+            let outcome = alert.outcome(in: state)
+            if outcome != .waiting {
+                resultAlerts[alert.id] = nil
+                if saved, case .deliver(let notice) = outcome {
+                    suppressed.insert(alert.id)
+                    do {
+                        try await postResult(notice)
+                    } catch {
+                        issue = "Couldn’t deliver a result alert. Check Channels for updates."
+                    }
+                }
+            }
+        }
+        if saved {
+            await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
         }
     }
 
@@ -624,6 +634,7 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        proactive.scheduler.markExistingWorkSeen(in: state)
         #if DEBUG && targetEnvironment(simulator)
             if !testServerMode && StreamFixture.enabled {
                 accountStatus = .enabled("Synthetic stream test")
@@ -916,6 +927,7 @@ final class Store: ObservableObject {
         guard !locked else { return false }
         do {
             try archive?.save(candidate)
+            scheduleProactiveReconcile()
             return true
         } catch {
             issue = "Changes couldn’t be saved. Check available storage."

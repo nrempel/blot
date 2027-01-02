@@ -1897,6 +1897,12 @@ Local scripts/test.sh, strict lint and project checks passed. Tests covered a li
 
 Local scripts/test.sh, Swift parsing, strict lint and project checks passed. Controlled tests covered a restored alert, mixed titles, previously reviewed matches, ordering, a narrowed attachment with partial coverage, a replacement rule, wrong owner and partial results. Verify notification delivery after relaunch on iPhone and review the selection, VoiceOver order, Select all and cancellation in the next private walkthrough.
 
+## Proactive local alerts per channel
+
+Added opt-in per-channel proactive local notifications (`Blot/ProactiveUpdates.swift`, `Blot/ProactiveSettings.swift`) reusing `ReminderDelegate`, `ReminderTap`, `ReminderNavigation`, `IntentCoordinator`, and `Needs you`. Aligned with `docs/design.md` D7: each channel has one **Alerts** choice (**In Blot only** by default, **When it needs me**, or **When something changes**), with no duplicate quiet-hours UI (relying on iPhone Focus and passive/active interruption levels). Scans use `Channel.liveTurns` so deferred lazy history is never loaded from disk. Notification payloads use opaque UUIDs and fixed private text carrying no content, and request iOS notification permission only on first opt-in.
+
+Verified with `scripts/test.sh` (portable tests in `Tests/ProactiveChecks.swift` covering alert levels, turn-level bundling, deduplication, lazy history, privacy, interruption levels, permission gating, persistence, owner-scoped cancellation, and `IntentRouting` deep links), strict `swift-format lint`, and unsigned `xcodebuild build-for-testing` for iOS Simulator. Real local notification delivery on a locked physical iPhone, the system permission sheet, and tapping a delivered banner from the Lock Screen remain unverified until device testing.
+
 ## Verify a correction while both answers are arriving
 
 [Portable checks](https://github.com/nrempel/blot/actions/runs/53165138152) and the [unsigned build and macOS tests](https://github.com/nrempel/blot/actions/runs/53165137803) passed on adc1344. A correction after partial text now retains the original response start time with the earlier model and answer. A private simulator session can observe steering-restored after a correction to one of two active replies. Blot compares the original sibling and replacement attempt with the same saved assignment. Local identifiers stay in memory for this check. The launcher sees only an empty marker.

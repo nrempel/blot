@@ -468,6 +468,11 @@ struct Conversation: View {
                     focused = true
                 }
             }
+            .onChange(of: intents.proactiveRoute, initial: true) { _, route in
+                guard let route else { return }
+                intents.proactiveRoute = nil
+                openProactive(route)
+            }
             .onOpenURL { url in
                 if let link = BlotLink(url: url) { openLink(link) }
             }
@@ -626,8 +631,35 @@ struct Conversation: View {
         }
     }
 
+    private func openProactive(_ route: ProactiveRoute) {
+        switch route {
+        case .workerThread(let workerRoute):
+            dismissChannelPresentations(keepingChannels: false)
+            expanded.insert(workerRoute.turn)
+            router.path = [.worker(workerRoute)]
+        case .turn(_, let turnID):
+            dismissChannelPresentations(keepingChannels: false)
+            router.path.removeAll()
+            destination = turnID
+        case .followUp(_, let item):
+            dismissChannelPresentations(keepingChannels: false)
+            router.path.removeAll()
+            router.present(.brief(item: item))
+        case .routine:
+            dismissChannelPresentations(keepingChannels: false)
+            router.path.removeAll()
+            router.present(store.channel.repositoryCheck != nil ? .source() : .details)
+        case .resolved, .unavailable:
+            break
+        }
+    }
+
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
+        if tap.proactiveKind != nil {
+            _ = intents.perform(.proactive(tap))
+            return
+        }
         let id = tap.id
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {

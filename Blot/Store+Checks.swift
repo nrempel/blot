@@ -190,6 +190,7 @@ extension Store {
             clear(item.reminderID)
             throw Problem("The follow-up changed. Check the channel brief.")
         }
+        scheduleProactiveReconcile()
     }
 
     func weeklyStart(now: Date = .now, calendar: Calendar = .current) -> WeeklyStart? {
