@@ -2383,3 +2383,17 @@ Built the Apple-side path only. A channel keeps routines (name and instructions)
 Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
+
+## Live Simulator daily-driver pass (187ddad)
+
+Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. These results are Simulator-only; none were verified on a physical device.
+
+- **First launch after update and sign-in survival:** **Pass** — rebuilding and reinstalling preserved Keychain sign-in (`models-loaded`, no browser prompt) and restored channels, history, and `Needs you · 1`.
+- **Live conversation and Auto model:** **Pass** — answers streamed cleanly in `Daily 187ddad` with **Model · Auto** active (`gpt-6.3-astra`).
+- **Living documents (#70):** **Pass** — **Keep in brief → Keep this updated** promoted a finished answer. It showed `Living document · v1 · Updates when you open Blot · Using ChatGPT plan`. The Living Document page showed `Ready · Updated just now`, **Update now**, **Edit**, and `Updates: When I open Blot, daily`. A subsequent update was not verified.
+- **Shortcuts routines (#71):** **Pass for routine setup** — saved `Quick check` under **Live Pass → Routines**. **Let Shortcuts send this** was off by default, and the screen showed how to add **Run a Blot Routine** to a Shortcuts automation. An actual automation run was not verified.
+- **On-device dictation (#24):** **Pass for the Simulator fallback** — the consent sheet opened, then Blot reported `Dictation couldn't start. Your draft is unchanged.`
+- **Voice (#58) and camera (#59):** **Pass for Simulator fallbacks** — **Talk with Blot** opened cleanly, and **Camera** reported `Camera isn't available on this device.`
+- **Microsoft 365 connector (#62):** **Verified unconfigured state** — **Connections → Microsoft 365** showed `Not configured in this build` and self-install client ID guidance. No live connection was exercised.
+- **Hosted computer/browser and scheduled jobs (#63, #74):** **Not tested** — not on `main` at `187ddad`; `BLOT_TEST_OPENAI_API_KEY` was not set for this pass.
+- **Not verified for this revision:** two concurrent workers, steering and Stop; persistence after a separate relaunch; `open_page`; Calendar and Reminders.
