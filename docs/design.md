@@ -365,6 +365,21 @@ A stream that needs a frozen file asks in its PR and keeps the edit to a few lin
 - Use a [buildable folder](https://developer.apple.com/documentation/xcode-release-notes/xcode-16-release-notes) in the project, and derive the portable file list in `scripts/test.sh` from files that import no Apple UI framework. Adding a file then touches neither.
 - Add the surface budget to `Tests/Project.py`, set to the numbers at that commit. Each later PR may only lower it.
 
+**Status:** in progress. See [what is verified](progress.md#split-the-large-files-and-add-a-router). The camera keeps one `.fullScreenCover`, because it has to fill the screen. Check views live in `Reminders.swift` so that `Checks.swift` stays portable.
+
+| Stream | Portable tests | UI tests |
+| --- | --- | --- |
+| D2 | `InkChecks.swift` | `InkTests.swift` |
+| D3 | `AttentionChecks.swift` | `AttentionTests.swift` |
+| D4 | `ChannelPageChecks.swift` | `ChannelPageTests.swift` |
+| D5 | `EvidenceCardChecks.swift` | `EvidenceCardTests.swift` |
+| D6 | `ComposerChecks.swift` | `ComposerTests.swift` |
+| D7 | `RoutineChecks.swift` | `RoutineTests.swift` |
+| D8 | `SettingsChecks.swift` | `SettingsTests.swift` |
+| D9 | `CutChecks.swift` | `CutTests.swift` |
+
+The UI test files extend `BlotUITests`, so every test keeps its identifier.
+
 *Accept:* the tour captures match before and after; every saved workspace still opens; `Blot.swift` is under 200 lines and no moved view file exceeds 1,300. *Tests:* all existing portable and UI tests pass with their bodies unmodified, plus a router test for the busy-navigation rule.
 
 ### D2. Ink and glass: the visual system

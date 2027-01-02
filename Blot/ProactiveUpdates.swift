@@ -398,3 +398,41 @@ struct ProactiveScheduler {
         )
     }
 }
+
+/// The notification hooks proactive updates use. Checks replace them.
+struct ProactiveDesk {
+    var scheduler = ProactiveScheduler()
+    var reconcile: Task<Void, Never>?
+    var post: (ProactiveNotification, UUID?) async throws -> Void = { notice, owner in
+        #if os(iOS)
+            try await ReminderDelegate.postProactive(notice, owner: owner)
+        #endif
+    }
+    var cancel: ([String]) -> Void = { identifiers in
+        #if os(iOS)
+            ReminderDelegate.cancelProactive(identifiers)
+        #endif
+    }
+    var pending: (UUID?, Set<UUID>) async -> Set<String> = { owner, channels in
+        #if os(iOS)
+            await ReminderDelegate.pendingProactiveIdentifiers(for: owner, channels: channels)
+        #else
+            []
+        #endif
+    }
+    var manualReminders: () async -> Set<UUID> = {
+        #if os(iOS)
+            await ReminderDelegate.pendingManualReminderIDs()
+        #else
+            []
+        #endif
+    }
+    var authorized: () async -> Bool = {
+        #if os(iOS)
+            await ReminderDelegate.canPostCheck()
+        #else
+            true
+        #endif
+    }
+    var now: () -> Date = { Date() }
+}

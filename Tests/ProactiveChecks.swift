@@ -413,8 +413,8 @@ enum ProactiveChecks {
             otherOwner: [otherAccountID],
         ]
         var relaunchCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { owner, _ in pendingByOwner[owner] ?? [] }
-        reloaded.cancelProactive = { relaunchCancelled.append(contentsOf: $0) }
+        reloaded.proactive.pending = { owner, _ in pendingByOwner[owner] ?? [] }
+        reloaded.proactive.cancel = { relaunchCancelled.append(contentsOf: $0) }
         try await reloaded.setChannelAlerts(.inBlotOnly, in: channelID) {
             promptCount += 1
             return true
@@ -427,10 +427,10 @@ enum ProactiveChecks {
         // Saving a follow-up automatically reconciles proactive alerts
         var autoScheduled = [ProactiveNotification]()
         var autoCancelled = [String]()
-        reloaded.pendingProactiveIdentifiers = { _, _ in [] }
-        reloaded.postProactive = { notice, _ in autoScheduled.append(notice) }
-        reloaded.cancelProactive = { autoCancelled.append(contentsOf: $0) }
-        reloaded.proactiveNow = { makeDate(2027, 1, 11, 10, 0) }
+        reloaded.proactive.pending = { _, _ in [] }
+        reloaded.proactive.post = { notice, _ in autoScheduled.append(notice) }
+        reloaded.proactive.cancel = { autoCancelled.append(contentsOf: $0) }
+        reloaded.proactive.now = { makeDate(2027, 1, 11, 10, 0) }
         try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }
         let futureDue = makeDate(2027, 1, 11, 14, 0)
         let followUp = BriefItem(kind: .commitment, text: "Follow up on build", due: futureDue)
