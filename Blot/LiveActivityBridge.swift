@@ -75,7 +75,7 @@
             guard let other else { return false }
             return needsYouCount == other.needsYouCount && needsYouHeadline == other.needsYouHeadline
                 && needsYouChannel == other.needsYouChannel && needsYouLink == other.needsYouLink
-                && lastAnswer == other.lastAnswer && upcomingFollowUp == other.upcomingFollowUp
+                && lastAnswer == other.lastAnswer && followUps == other.followUps
         }
     }
 #endif

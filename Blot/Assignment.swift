@@ -13,6 +13,7 @@ struct Assignment: View {
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
+    let showAnswer: (AttentionItem.Target, Bool) -> Void
     let reply: (Worker) -> Void
     @State private var example = false
     @State private var copying: Worker?
@@ -219,6 +220,14 @@ struct Assignment: View {
         .accessibilityHint("Resolve " + worker.title + " without sending another request")
     }
 
+    private func trackedAnswer<Content: View>(_ worker: Worker, content: () -> Content) -> some View {
+        let target = AttentionItem.Target.active(route(for: worker), generation: worker.generation)
+        return content()
+            .onScrollVisibilityChange(threshold: 0.01) { showAnswer(target, $0) }
+            .onDisappear { showAnswer(target, false) }
+            .id(target)
+    }
+
     private func answer(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
@@ -230,7 +239,7 @@ struct Assignment: View {
                     Text(worker.role == nil ? "Blot" : worker.title).bold()
                 }
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
-            ResultText(worker: worker, text: worker.answer)
+            trackedAnswer(worker) { ResultText(worker: worker, text: worker.answer) }
             if !worker.coverage.isEmpty {
                 Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
             }
@@ -272,9 +281,11 @@ struct Assignment: View {
                     if expanded && turn.workers.count > 1 {
                         Text(worker.title).font(.subheadline.weight(.semibold))
                     }
-                    EvidenceFinding(
-                        worker: worker, linked: expanded && !store.tour,
-                        compact: !expanded && worker.phase != .running)
+                    trackedAnswer(worker) {
+                        EvidenceFinding(
+                            worker: worker, linked: expanded && !store.tour,
+                            compact: !expanded && worker.phase != .running)
+                    }
                 }
                 if expanded {
                     EvidenceSources(worker: worker, tour: store.tour, showExample: { example = true })

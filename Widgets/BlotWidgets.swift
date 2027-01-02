@@ -36,20 +36,18 @@ private struct SnapshotProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let current = entry()
         var entries = [current]
-        if let snapshot = current.snapshot, let followUp = snapshot.upcomingFollowUp,
-            followUp.activationDate > current.date
-        {
-            entries.append(
-                SnapshotEntry(
-                    date: followUp.activationDate,
-                    snapshot: snapshot.includingDueFollowUp(at: followUp.activationDate)))
+        if let snapshot = current.snapshot {
+            let dates = Set(snapshot.followUps.map(\.activationDate)).sorted()
+            entries += dates.map { date in
+                SnapshotEntry(date: date, snapshot: snapshot.includingDueFollowUps(at: date))
+            }
         }
         completion(Timeline(entries: entries, policy: .never))
     }
 
     private func entry() -> SnapshotEntry {
         let now = Date.now
-        return SnapshotEntry(date: now, snapshot: SurfaceStorage().read()?.includingDueFollowUp(at: now))
+        return SnapshotEntry(date: now, snapshot: SurfaceStorage().read()?.includingDueFollowUps(at: now))
     }
 }
 
