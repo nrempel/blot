@@ -177,10 +177,19 @@ private func checkScheduleModel() {
     busy.receipts = ["a", "b"].map {
         .init(id: $0, manual: true, started: noon, seen: noon, outcome: .unchanged)
     }
-    demand(busy.runs(on: noon) == 2 && busy.canRunNow(noon), "a third run today is allowed")
+    // The schedule’s own run holds a place all day, before it starts and after,
+    // even when this iPhone has not seen it.
+    demand(busy.runs(on: noon) == 3 && !busy.canRunNow(noon), "an unseen scheduled run is counted")
     demand(!busy.canRunNow(date("2024-03-04T08:00:00Z")), "today’s scheduled run is counted before it starts")
+    busy.receipts.removeLast()
+    demand(busy.canRunNow(noon), "a second Run now is allowed")
+    busy.receipts.append(
+        .init(id: "s", manual: false, scheduled: noon, started: noon, seen: noon, outcome: .unchanged))
+    demand(busy.runs(on: noon) == 2, "a logged scheduled run is not counted twice")
+    busy.receipts.removeLast()
+    busy.receipts.append(.init(id: "b", manual: true, started: noon, seen: noon, outcome: .unchanged))
     busy.hold = .user
-    demand(busy.canRunNow(date("2024-03-04T08:00:00Z")), "a paused schedule has no run to come")
+    demand(busy.canRunNow(noon), "a paused schedule has no run to come")
     busy.receipts.append(.init(id: "c", manual: true, started: noon, seen: noon, outcome: .failed))
     demand(!busy.canRunNow(noon), "a failed run still counts")
     demand(busy.canRunNow(date("2024-03-06T19:00:00Z")), "the next day starts again")
@@ -593,6 +602,7 @@ private func checkScheduleModel() {
         again.jobs.count == 1 && again.jobs[0].automation == "auto_1"
             && agents.count("POST", "/v1/agents/automations") == sends + 2,
         "a refused limit is dropped, not the schedule")
+    demand(again.jobs[0].unlimited == true, "and the job says its runs carry no limit")
     turns.value["asess_unseen"] = "working"
     records.value = [
         [

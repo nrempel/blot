@@ -160,6 +160,8 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     var hold: Hold?
     /// Set while the last check could not reach OpenAI.
     var stale: String?
+    /// True when OpenAI refused the limit on each run, so only runs Blot sees in progress get one.
+    var unlimited: Bool?
     /// Cost of receipts already dropped from the log, where OpenAI reported one.
     var spentEarlier = 0
     /// The last result the person was shown. Model output, sent back only as data.
@@ -184,25 +186,26 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
 
     var spent: Int { spentEarlier + receipts.compactMap(\.cost).reduce(0, +) }
 
-    /// Runs OpenAI accepted on the day of `now` in the job’s time zone.
+    /// Runs counted against the day of `now` in the job’s time zone: each Run now,
+    /// and the scheduled runs OpenAI started or, if more, the one the schedule
+    /// starts that day whether or not Blot has seen it yet.
     func runs(on now: Date) -> Int {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: time.timezone) ?? .gmt
-        return receipts.filter {
+        let today = receipts.filter {
             $0.outcome != .skipped && $0.outcome != .missed
                 && calendar.isDate($0.scheduled ?? $0.started, inSameDayAs: now)
-        }.count
+        }
+        let manual = today.filter(\.manual).count
+        let due =
+            hold == nil
+            && time.next(after: calendar.startOfDay(for: now).addingTimeInterval(-1)).map {
+                calendar.isDate($0, inSameDayAs: now)
+            } == true
+        return manual + max(today.count - manual, due ? 1 : 0)
     }
 
-    /// Run now is refused once the day’s runs, plus a scheduled one still to
-    /// come today, would pass the daily limit.
-    func canRunNow(_ now: Date = .now) -> Bool {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: time.timezone) ?? .gmt
-        let coming =
-            hold == nil && time.next(after: now).map { calendar.isDate($0, inSameDayAs: now) } == true
-        return runs(on: now) + (coming ? 1 : 0) < Self.dailyRuns
-    }
+    func canRunNow(_ now: Date = .now) -> Bool { runs(on: now) < Self.dailyRuns }
     static let dailyLimitReached =
         "This job reached its limit of \(dailyRuns) runs today. It can run again tomorrow."
     var unknown: Bool { automation == nil && creation == .sent }
@@ -503,20 +506,27 @@ extension AgentsAPI {
     }
 
     /// Sent once. The caller never repeats this after an unknown outcome.
-    func schedule(_ job: ComputerSchedule) async throws -> String {
+    /// `limited` is false when OpenAI refused the limit on each run.
+    func schedule(_ job: ComputerSchedule) async throws -> (id: String, limited: Bool) {
         do {
-            return try automation(
-                try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
-            ).id
+            return (
+                try automation(
+                    try await perform(
+                        request("POST", "agents/automations", body: configuration.automation(job)))
+                ).id, true
+            )
         } catch ComputerFailure.refused(400, _) {
             // The documentation lists no spend limit on a target. A refusal saved
             // nothing, so the schedule is sent without it and each run is limited
             // when Blot next sees it.
-            return try automation(
-                try await perform(
-                    request(
-                        "POST", "agents/automations", body: configuration.automation(job, limited: false)))
-            ).id
+            return (
+                try automation(
+                    try await perform(
+                        request(
+                            "POST", "agents/automations",
+                            body: configuration.automation(job, limited: false)))
+                ).id, false
+            )
         }
     }
 
@@ -767,9 +777,10 @@ extension ComputerCenter {
         Task { await permit() }
         let id = job.id
         do {
-            let automation = try await runner.api.schedule(job)
+            let saved = try await runner.api.schedule(job)
             updateJob(id) {
-                $0.automation = automation
+                $0.automation = saved.id
+                if !saved.limited { $0.unlimited = true }
                 $0.creation = .confirmed
                 $0.checked = .now
             }
@@ -796,7 +807,13 @@ extension ComputerCenter {
             store.issue = job.status.fact
             return
         }
-        guard job.canRunNow() else {
+        // Runs this iPhone has not seen yet count toward today’s limit.
+        await checkJob(id)
+        guard self.job(id)?.stale == nil else {
+            store.issue = "Blot couldn’t check today’s runs with OpenAI, so it didn’t start another."
+            return
+        }
+        guard self.job(id)?.canRunNow() == true else {
             store.issue = ComputerSchedule.dailyLimitReached
             return
         }

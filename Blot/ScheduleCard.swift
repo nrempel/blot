@@ -57,8 +57,10 @@ private struct JobCard: View {
     private var spend: String {
         let limit = String(computers.runLimit / 100)
         var text =
-            "Up to \(ComputerSchedule.dailyRuns) runs a day. OpenAI is asked to stop each run at about $"
-            + limit + "."
+            "Up to \(ComputerSchedule.dailyRuns) runs a day. "
+            + (job.unlimited == true
+                ? "OpenAI refused a spend limit on each run. Blot asks for one only on a run it sees in progress."
+                : "OpenAI is asked to stop each run at about $" + limit + ".")
         if job.spent > 0 {
             text += " About $" + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
         } else if job.receipts.contains(where: { $0.settled && $0.session != nil }) {
