@@ -27,6 +27,14 @@ extension BlotUITests {
         whenNeedsMe.tap()
         XCTAssertTrue(whenNeedsMe.isSelected)
 
+        // One Alerts row carries the saved value; the other three rows are pages.
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        XCTAssertTrue(link.label.contains("When it needs me"))
+        for name in ["Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
+        link.tap()
+        XCTAssertTrue(whenNeedsMe.waitForExistence(timeout: 8))
+
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = "ProactiveUpdatesSettings"
         shot.lifetime = .keepAlways

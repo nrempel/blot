@@ -158,29 +158,6 @@ import SwiftUI
     }
 }
 
-/// One row in channel details. The choice applies to the whole workspace.
-struct SyncSettingsRow: View {
-    @EnvironmentObject private var sync: SyncController
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                SyncSettings()
-            } label: {
-                LabeledContent("iCloud sync", value: sync.summary)
-            }
-            .accessibilityIdentifier("sync-settings")
-        } header: {
-            Text("Your devices")
-        } footer: {
-            Text(
-                sync.enabled
-                    ? "Channels, messages, drafts and briefs sync privately. Sign-in stays on this iPhone."
-                    : "Off. Everything stays on this iPhone.")
-        }
-    }
-}
-
 struct SyncSettings: View {
     @EnvironmentObject private var sync: SyncController
     @State private var review = false

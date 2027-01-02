@@ -107,7 +107,7 @@ Both groups come from one value in one file, so the sidebar, the pill, a notific
 | Needs you filter, Ready for review, Since you left sheet, return band, Catch Up | The one list above |
 | Channel details, Channel brief, Work and results, Channel files, Saved checks, Saved drafts, Reminders | One channel page with four sections and search |
 | Channel brief "Use in replies", Brief sharing, Review recent context | A new role is used because the user wrote it. Every entry, including the role, has one labelled **Use in replies** choice in its menu. Excluding an exchange stays in that exchange's menu. |
-| Responsibility, decision, procedure, note, commitment | The user just writes. Blot files it as **Role**, **Remembers** or **Looking after**. |
+| Responsibility, decision, procedure, note, commitment | The user just writes. Blot files it as **About this channel**, **Remembers** or **Coming up**. |
 | Writing preference field | An item under **Remembers**, usually saved from a correction |
 | Return check, other-channel check, background check, frequency, docs watch, weekly start | One **routine** with a source, a schedule and "tell me when" |
 | Remind me, repeating follow-ups, result reminders | One **Remind me** sheet with three controls: what, when and repeat. The timezone appears only when it differs from the iPhone's. |
@@ -120,12 +120,12 @@ Both groups come from one value in one file, so the sidebar, the pill, a notific
 
 One scrolling page, pushed from the title.
 
-1. **Role.** Large serif text, edited in place. Beneath it: "Sent to OpenAI with your messages in this channel."
-2. **Looking after.** Routines and follow-ups, soonest first. Each row shows its next date and last receipt.
+1. **About this channel.** Large serif text, edited in place. Beneath it: "Sent to OpenAI with your messages in this channel."
+2. **Coming up.** Routines, follow-ups and saved requests, soonest first. Each row shows its next date and last receipt.
 3. **Remembers.** Decisions, preferences and facts, with source and **Forget**.
 4. **Can use.** Connections and files, with the account named.
 5. **Results.** The latest three, then **All results** with search. Opening one shows the answer first, with its version in the title, **Copy**, **Share** and one **…** menu.
-6. **Channel options**, collapsed: Alerts, Use recent messages, Share answers with other channels, Archive, Clear, Delete.
+6. **Channel options**, collapsed, four rows: Alerts (with its current value), Connections, Memory (Use recent messages, Share answers with other channels), Manage (Rename, Pin, Archive, Clear, Delete). iCloud sync is in Settings.
 
 Empty sections are not drawn. A new channel's page is a role and a single sentence inviting the user to say more.
 

@@ -33,7 +33,7 @@ See the [roadmap](../ROADMAP.md) for planned work, [device checks](device-checks
 
 > Keep me ahead of renewals and flag avoidable costs. We need three months of expenses in reserve.
 
-Put the responsibility in Home’s **Role** and decide what Blot may include in replies. Add upcoming work under **Looking after** and keep standing decisions under **Remembers**. The role gives Blot context; it doesn’t authorize a tool or approve an action. [Reply to one worker](#send-and-steer) to narrow an assignment, and use [Needs you](#return-to-a-decision) to return to a decision without losing the original conversation.
+Put the responsibility in Home’s **About this channel** and decide what Blot may include in replies. Add upcoming work under **Coming up** and keep standing decisions under **Remembers**. The role gives Blot context; it doesn’t authorize a tool or approve an action. [Reply to one worker](#send-and-steer) to narrow an assignment, and use [Needs you](#return-to-a-decision) to return to a decision without losing the original conversation.
 
 ## Start with one channel
 
@@ -47,9 +47,9 @@ You can also start writing in **General**. If the thought grows into an ongoing 
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
 
-Tap the channel title to open its page. **Role** shows what Blot should look after and whether it goes to OpenAI. **Looking after** shows follow-ups and routines. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items. Expand **Channel options** for alerts, recent messages, answer sharing and the channel connection.
+Tap the channel title to open its page. **About this channel** shows what Blot should look after and whether it goes to OpenAI. **Coming up** shows follow-ups, checks and saved requests. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items. Expand **Channel options** for alerts, recent messages, answer sharing and the channel connection.
 
-Tap a role or note to edit it in place. The entry’s menu contains **Use in replies** and **Forget**. Entries you previously kept private stay private. In **Looking after**, tap a follow-up to edit its schedule, or expand **Completed** to find past follow-ups. Copies in drafts, past messages and specialist instructions remain separate.
+Tap a role or note to edit it in place. The entry’s menu contains **Use in replies** and **Forget**. Entries you previously kept private stay private. In **Coming up**, tap a follow-up to edit its schedule, or expand **Completed** to find past follow-ups. Copies in drafts, past messages and specialist instructions remain separate.
 
 **Correct an old decision.** Edit the entry and open **Exclude from recent context**. When recent messages are enabled, Blot shows eligible exchanges from the last six requests. It marks the original request when linked and looks for the old wording on this iPhone. Check for paraphrases yourself. Expand **Review messages** and switch on the exchanges to exclude. Saving, replacing a role or confirming **Forget** applies your selection together with the edit. Cancel leaves both unchanged.
 
@@ -89,23 +89,23 @@ Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me
 - **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
-- **Run a Blot Routine** starts instructions you saved in a channel. See [Run a routine from a Shortcuts automation](#run-a-routine-from-a-shortcuts-automation).
+- **Run a Blot Routine** starts a saved request from a channel. See [Saved requests](#saved-requests).
 
 You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
 
-### Run a routine from a Shortcuts automation
+### Saved requests
 
-A routine is a name and instructions saved in one channel. Open the channel title and choose **Looking after → Routines → New routine**. Saving a routine sends and schedules nothing.
+A saved request is a name and a request kept in one channel, for something you ask often. Open the channel title and choose **Coming up → Saved requests**, then **+**. Tap a saved request to ask it now; tap **…** to edit or delete it. A saved request does not repeat on its own, and saving one sends and schedules nothing. For something Blot should bring back at a time, ask in the channel, for example “Remind me Friday to call the plumber”, or use **Remind me** on a result.
 
-To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
+To repeat a saved request on a schedule, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your saved request selected.
 
-- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run routines in the background or while the phone is locked.
+- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run saved requests in the background or while the phone is locked.
 - By default the instructions are placed in the composer for you to review and send. Shortcuts reports **Needs you**.
-- Turn on **Let Shortcuts send this** for a routine to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
+- Turn on **Let Shortcuts send this** for a saved request to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
 - If you are signed out or Blot cannot ask right now, nothing is sent and the instructions wait in the composer. A text draft that was there moves to **Saved drafts**. If the composer holds an attachment or a selected answer, nothing changes.
-- **Routines** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
+- **Saved requests** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
 
-Shortcuts only tells Blot which routine to run. It cannot change the instructions. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
+Shortcuts only tells Blot which saved request to run. It cannot change the request. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
 
 ## Send and steer
 
@@ -160,7 +160,7 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
-**Channel alerts.** Tap a channel title and open **Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
+**Alerts.** Tap a channel title and open **Channel options → Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), **When something changes** (Needs you items plus finished results), or **Muted** (no notifications, and finished results stay out of Needs you). If a choice can’t be saved, Blot says “Couldn’t save. Try again.” and keeps the earlier choice and your quiet hours. Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
 
 Use **Quiet hours** to set a shared quiet window. Reminders and scheduled alerts that fall inside move to the end of the window. Some repeating reminders resume when you reopen Blot.
 
@@ -421,7 +421,7 @@ In **Channels**, tap the status icon beside a channel to open the item in its pr
 
 Turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
 
-**Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. Mute routine result updates under the channel title. Due follow-ups and decisions stay visible.
+**Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. To mute result updates, choose **Muted** in **Channel options → Alerts**; choosing any other alert setting turns them back on. Due follow-ups and decisions stay visible.
 
 If a public check stopped before returning any commits, open it in **Needs you**. **Check the same dates** repeats the commit read for the exact original window. You can keep chatting while it runs. **Change source or dates** lets you preview another range. For a partial result, inspect the evidence already available before requesting more. Opening the item leaves it pending. A complete read appears in the channel for review.
 
@@ -439,7 +439,7 @@ Turn on **Time only** to plan around an appointment without copying its title or
 
 Review the exact attachment, then copy it to the displayed channel. The workspace planner uses the first channel. If you were writing there, choose **Save draft and prepare** to set that text aside first. The question is editable. Tap the day plan above the composer to review or remove the copy. It stays as it was when you made it. Changes to the originals won’t update this attachment.
 
-For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into **Completed** under **Looking after** and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
+For a due follow-up, choose **… → Prepare** to open an editable draft in its original channel. Blot leaves other drafts untouched and sends nothing. Choose **Complete** to move it into **Completed** under **Coming up** and remove its Blot alert without leaving your current conversation. This leaves the original Calendar event unchanged.
 
 - To keep a plain draft without sending it, choose **+ → Make follow-up**. A draft starting with “Remind me to…” also offers this above the composer. Review the wording and time. Saving moves the draft into the channel brief. Cancel keeps the draft.
 - Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. This choice applies to the current date only.
@@ -486,7 +486,7 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 **This is off unless the person who built your copy [registered a GitHub App](providers.md#set-up-a-fork) for it.** Without one you won’t see any of this. Investigations only read. Asking Blot to look into something never lets it publish. It has been tested against stand-in responses only, never real GitHub.
 
-In a channel’s **Channel options** → **Connection**, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
+In a channel’s **Channel options** → **Connections**, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
 
 The decision appears as a card in the conversation. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
 
@@ -538,7 +538,7 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Results → All results**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
-To control future context, omit an individual request or turn off **Use recent messages** in **Channel options**. Edit a writing preference in **Remembers** and review connections under **Can use** or **Channel options → Connection**.
+To control future context, omit an individual request or turn off **Use recent messages** in **Channel options → Memory**. Edit a writing preference in **Remembers** and review connections under **Can use** or **Channel options → Connections**.
 
 ## Glance at work from iOS
 
@@ -550,7 +550,7 @@ The widget picks its last answer from channel history Blot has already loaded. O
 
 ## Use Blot on a second device
 
-History stays on your iPhone unless you turn on sync. Open the channel title and expand **Channel options**, then choose **iCloud sync** under **Your devices**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
+History stays on your iPhone unless you turn on sync. Open **Settings** from the sidebar and choose **iCloud sync**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
 
 Channels, messages, drafts and channel briefs then follow you. Work that is still running, attachments, reminders and sign-in stay on the device they belong to. If you edit the same draft on two devices, the newer text stays in the composer and the other appears in saved drafts. Deleting a channel, message or brief entry removes it from your other devices too, and the confirmation says so.
 

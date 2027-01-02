@@ -1045,15 +1045,21 @@ private struct RoutineLocalState: Codable {
 }
 
 extension Store {
+    /// A tour or test workspace keeps its quiet hours in memory, away from the person's own setting.
+    private static var fictionalQuietHours: QuietHours?
+
     var quietHours: QuietHours {
         get {
-            UserDefaults.standard.data(forKey: QuietHours.settingsKey)
+            if usesFictionalIntentWorkspace, let held = Self.fictionalQuietHours { return held }
+            return UserDefaults.standard.data(forKey: QuietHours.settingsKey)
                 .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
         }
         set {
-            guard !usesFictionalIntentWorkspace,
-                let data = try? JSONEncoder().encode(newValue)
-            else { return }
+            guard !usesFictionalIntentWorkspace else {
+                Self.fictionalQuietHours = newValue
+                return
+            }
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
             UserDefaults.standard.set(data, forKey: QuietHours.settingsKey)
         }
     }
@@ -1102,18 +1108,20 @@ extension Store {
     @discardableResult func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) -> Bool {
         guard !locked, !identityMismatch, !away,
             let index = state.channels.firstIndex(where: { $0.id == channelID }),
-            state.channels[index].archived != true,
-            alerts == .inBlotOnly || state.channels[index].muteResults != true
+            state.channels[index].archived != true
         else { return false }
-        if tour || sourceTour {
+        // Choosing an alert is also how a muted channel is turned back on.
+        if usesFictionalIntentWorkspace || sourceTour {
+            // Tours and test workspaces keep the choice and never schedule a notification.
             state.channels[index].alerts = alerts
-            return true
+            if state.channels[index].muteResults == true { state.channels[index].muteResults = false }
+            return tour || sourceTour || save()
         }
-        guard !usesFictionalIntentWorkspace else { return false }
         let origin = state.channels[index]
         let previous = origin.alerts ?? .inBlotOnly
         var next = state
         next.channels[index].alerts = alerts
+        if origin.muteResults == true { next.channels[index].muteResults = false }
         if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
             next.channels[index].onReturn?.alert = CheckAlert.forChannel(alerts, preserving: rule.alert)
         }

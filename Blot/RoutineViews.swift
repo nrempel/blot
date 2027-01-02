@@ -5,39 +5,50 @@
         @EnvironmentObject private var store: Store
         @State private var editing: SavedRoutine?
         @State private var creating = false
+        @State private var problem: String?
+        let close: () -> Void
 
         var body: some View {
             List {
                 let routines = store.channel.routines ?? []
                 if routines.isEmpty {
                     ContentUnavailableView(
-                        "No routines", systemImage: "bolt",
+                        "No saved requests", systemImage: "bookmark",
                         description: Text(
-                            "Save instructions you repeat in this channel. Run one here, or from a Shortcuts automation."
+                            "Save something you ask often, like “What’s on this week?”. Tap it to ask again."
                         )
                     ).listRowBackground(Color.clear)
                 } else {
                     Section {
                         ForEach(routines) { routine in
-                            Button {
-                                editing = routine
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(routine.name).font(.body.weight(.medium))
-                                    Text(routine.instructions).font(.footnote).foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                    if routine.shortcutsMaySend == true {
-                                        Text("Shortcuts can send this").font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                            }.buttonStyle(.plain).accessibilityHint("Opens the routine")
+                            HStack(spacing: 12) {
+                                Button {
+                                    run(routine)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(routine.name).font(.body.weight(.medium))
+                                        Text(routine.instructions).font(.footnote)
+                                            .foregroundStyle(.secondary).lineLimit(2)
+                                    }.frame(maxWidth: .infinity, alignment: .leading)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).accessibilityHint("Asks this now")
+                                .disabled(store.channel.archived == true)
+                                Button("Edit " + routine.name, systemImage: "ellipsis") { editing = routine }
+                                    .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+                            }
                         }
+                        if let problem { Label(problem, systemImage: "exclamationmark.triangle") }
                     } footer: {
-                        Text(
-                            "In Shortcuts, add “Run a Blot Routine” to an automation. Blot opens and asks you to unlock. Saving a routine schedules nothing."
-                        )
+                        Text("Tap one to ask it now. A saved request doesn’t repeat on its own.")
                     }
+                }
+                Section {
+                    Label(
+                        "To repeat one on a schedule, add “Run a Blot Routine” to an automation in the Shortcuts app. Blot opens and asks you to unlock.",
+                        systemImage: "clock.arrow.circlepath"
+                    ).font(.footnote).foregroundStyle(.secondary)
                 }
                 if let runs = store.channel.routineRuns, !runs.isEmpty {
                     Section("Recent runs") {
@@ -58,16 +69,31 @@
                     }
                 }
             }
-            .navigationTitle("Routines").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Saved requests").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
-                    Button("New routine", systemImage: "plus") { creating = true }
+                    Button("New saved request", systemImage: "plus") { creating = true }
                         .disabled(store.channel.archived == true)
                 }
             }
             .sheet(item: $editing) { RoutineEditor(channel: store.channel.id, routine: $0) }
             .sheet(isPresented: $creating) { RoutineEditor(channel: store.channel.id, routine: nil) }
             .deferReminderNavigation(while: editing != nil || creating)
+        }
+
+        private func run(_ routine: SavedRoutine) {
+            guard let run = store.startRoutine(routine.id, in: store.channel.id, trigger: .manual) else {
+                problem = "This saved request changed. Open it again."
+                return
+            }
+            if run.outcome == .held {
+                store.issue = nil
+                problem = run.reason
+            } else {
+                // Sent, or waiting in the composer: either way the conversation shows it.
+                problem = nil
+                close()
+            }
         }
     }
 
@@ -92,15 +118,17 @@
             NavigationStack {
                 Form {
                     Section("Name") {
-                        TextField("Morning summary", text: $name).accessibilityIdentifier("routine-name")
+                        TextField("This week", text: $name).accessibilityIdentifier("routine-name")
                     }
                     Section {
-                        TextField("What should Blot do?", text: $instructions, axis: .vertical)
+                        TextField("What’s on this week?", text: $instructions, axis: .vertical)
                             .lineLimit(4...12).accessibilityIdentifier("routine-instructions")
                     } header: {
-                        Text("Instructions")
+                        Text("Request")
                     } footer: {
-                        Text("Sent as a normal request in this channel with your ChatGPT sign-in.")
+                        Text(
+                            "Sent as a normal request in this channel with your ChatGPT sign-in. Saving it schedules nothing."
+                        )
                     }
                     Section {
                         Toggle("Let Shortcuts send this", isOn: $shortcutsMaySend)
@@ -118,7 +146,7 @@
                         Section {
                             Button("Run now", systemImage: "play") { run(routine) }
                                 .disabled(edited != routine)
-                            Button("Delete routine", systemImage: "trash", role: .destructive) {
+                            Button("Delete saved request", systemImage: "trash", role: .destructive) {
                                 confirmingDelete = true
                             }
                         } footer: {
@@ -126,7 +154,7 @@
                         }
                     }
                 }
-                .navigationTitle(routine == nil ? "New routine" : "Routine")
+                .navigationTitle(routine == nil ? "New saved request" : "Saved request")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -134,8 +162,8 @@
                         Button("Save") { save() }.disabled(!edited.valid)
                     }
                 }
-                .confirmationDialog("Delete this routine?", isPresented: $confirmingDelete) {
-                    Button("Delete routine", role: .destructive) { remove() }
+                .confirmationDialog("Delete this saved request?", isPresented: $confirmingDelete) {
+                    Button("Delete saved request", role: .destructive) { remove() }
                 } message: {
                     Text("Shortcuts that run it will stop working. Earlier requests stay in the channel.")
                 }
@@ -165,7 +193,7 @@
 
         private func run(_ routine: SavedRoutine) {
             guard let run = store.startRoutine(routine.id, in: channel, trigger: .manual) else {
-                problem = "This routine changed. Open it again."
+                problem = "This saved request changed. Open it again."
                 return
             }
             if run.outcome != .sent { store.issue = nil }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var sync: SyncController
 
     var body: some View {
         List {
@@ -29,6 +30,16 @@ struct SettingsView: View {
             } label: {
                 Label("Connections", systemImage: "point.3.connected.trianglepath.dotted")
             }
+            NavigationLink {
+                SyncSettings()
+            } label: {
+                LabeledContent {
+                    Text(sync.summary)
+                } label: {
+                    Label("iCloud sync", systemImage: "icloud")
+                }
+            }
+            .accessibilityIdentifier("sync-settings")
             NavigationLink {
                 List {
                     Text(

@@ -127,7 +127,7 @@ final class BlotUITests: XCTestCase {
         details.tap()
         XCTAssertTrue(app.navigationBars["Home"].exists)
         XCTAssertTrue(app.buttons["Keep me ahead of renewals and flag avoidable costs."].exists)
-        XCTAssertTrue(app.staticTexts["Looking after"].exists)
+        XCTAssertTrue(app.staticTexts["Coming up"].exists)
         let receipt = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS 'Checked' AND label CONTAINS 'No changes.'")
         ).firstMatch
@@ -776,18 +776,18 @@ final class BlotUITests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
-        app.buttons["details"].tap()
         // Form rows off screen do not exist yet.
         func reach(_ element: XCUIElement) {
             for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
             XCTAssertTrue(element.waitForExistence(timeout: 8))
         }
-        let options = app.buttons["Channel options"]
-        reach(options)
-        options.tap()
+        // The choice covers every channel, so it lives in Settings.
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 8))
+        app.buttons["settings"].tap()
         let row = app.buttons["sync-settings"]
-        reach(row)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Off"))
         keep("01-row")
         row.tap()
@@ -820,8 +820,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
-        // The same channels and draft are still here.
-        app.buttons["channels"].tap()
+        // Back in the sidebar, the same channels are still here.
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
         reach(app.buttons["channel-Travel"])
     }

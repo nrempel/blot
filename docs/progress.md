@@ -2810,3 +2810,16 @@ Launch screenshots bound when a control became visible, not when it became respo
 ## Personal-tour screenshot refresh
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
+
+## Product pass fixes: alerts, channel options, saved requests and naming
+
+**Simulator-only.** Fixes P0-3, P0-5, P1-4, P1-10, the Reminders part of P1-11 and P1-13 from [the product pass](research/product-pass-2027-01-02.md).
+
+- **Alerts (P0-3).** Cause: `Store.setChannelAlerts(_:for:)` refused every save outside the fictional tour whenever the workspace was a test-server or draft-testing one, and refused any choice on a muted channel; the caller reported both as "This channel changed. Review alert settings again." Quiet hours were never written in those workspaces, so the toggle read back as off. Now the choice saves (a test workspace saves it without scheduling a notification), choosing an alert un-mutes the channel, quiet hours are held for the session in a test workspace, a refused save reads "Couldn’t save. Try again." with every row still tappable, and the channel-changed message is kept for a channel that was archived or removed. Mute moved from its own switch to a **Muted** choice on the same page.
+- **Channel options (P1-4).** Four rows: Alerts with its current value, Connections, Memory (recent messages, sharing) and Manage (rename, pin, archive, share transcript, clear, delete). iCloud sync moved to Settings. "Alerts" is the one name; "Change alerts" and "Channel alerts" are gone.
+- **Saved requests (P0-5).** The channel page's Routines list is now **Saved requests**: tap a row to ask it now, **…** to edit, and one row explains that the Shortcuts app can repeat it. The form still has no time, because Blot cannot run a general request by itself; Remind me and the inline routine proposals keep the real schedules. The Shortcuts action is still named "Run a Blot Routine".
+- **Naming (P1-10, P1-11, P1-13).** "Role" is "About this channel" and "Looking after" is "Coming up". The grey helper on an empty channel page opens the editor and goes away once a role exists. The Reminders empty state gives an example and a **+** that puts "Remind me " in the composer. The archive confirmation uses plain words.
+
+Verified: `scripts/test.sh` (new cases in `Tests/ProactiveChecks.swift` for the muted channel, the refused save and quiet hours), strict `swift-format` lint, `python3 Tests/Project.py` (toggle budget lowered to 36), and an unsigned Debug build on an iPhone 17 Simulator. Walked every changed screen with the fake Responses server and the fictional tour in light mode, dark mode and the largest Dynamic Type size, including allowing the iOS notification prompt and seeing "When it needs me" stay selected.
+
+Unverified: a physical iPhone, a real ChatGPT sign-in, delivery of an alert after the choice is saved, and a Shortcuts automation running a saved request.

@@ -485,6 +485,29 @@ enum ProactiveChecks {
         await reloaded.flushProactiveReconcile()
         assert(autoCancelled == [autoScheduled[0].identifier])
 
+        // Choosing an alert on a muted channel turns it back on and saves the choice
+        reloaded.muteResults(true)
+        assert(reloaded.setChannelAlerts(.inBlotOnly, for: channelID))
+        try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }
+        assert(reloaded.channel.alerts == .whenItNeedsMe)
+        assert(reloaded.channel.muteResults != true)
+        assert(Store(localFolder: dir).channel.alerts == .whenItNeedsMe)
+
+        // A refused save says so, keeps the earlier choice and leaves quiet hours alone
+        let hours = reloaded.quietHours
+        reloaded.away = true
+        do {
+            try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }
+            assertionFailure("Expected a refused save to throw")
+        } catch {
+            assert(error.localizedDescription == "Couldn’t save. Try again.")
+        }
+        reloaded.away = false
+        assert(reloaded.channel.alerts == .whenItNeedsMe)
+        assert(reloaded.quietHours == hours)
+        try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }
+        assert(reloaded.channel.alerts == .whenSomethingChanges)
+
         // Proactive notification deep links reuse IntentRouting
         var second = Channel(name: "Release")
         var doneWorker = Worker(title: "Checks", instructions: ["Run checks"], note: "All green")

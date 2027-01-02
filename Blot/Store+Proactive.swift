@@ -5,10 +5,13 @@ extension Store {
         _ updated: ChannelAlerts, in channelID: UUID,
         authorize: () async throws -> Bool
     ) async throws {
-        guard !locked, !identityMismatch, !away, !Task.isCancelled,
-            let index = state.channels.firstIndex(where: { $0.id == channelID }),
-            state.channels[index].archived != true
-        else { throw Problem("Review this channel’s alert settings again.") }
+        let gone = Problem("This channel changed. Go back and open Alerts again.")
+        let refused = Problem("Couldn’t save. Try again.")
+        func open() -> Bool {
+            state.channels.contains { $0.id == channelID && $0.archived != true }
+        }
+        guard open() else { throw gone }
+        guard !locked, !identityMismatch, !away, !Task.isCancelled else { throw refused }
         let previous = channelAlerts(for: channelID)
         let owner = state.owner
         if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled {
@@ -16,8 +19,8 @@ extension Store {
                 throw Problem("Allow notifications for Blot in Settings to receive alerts.")
             }
         }
-        guard !Task.isCancelled, owner == state.owner, setChannelAlerts(updated, for: channelID)
-        else { throw Problem("This channel changed. Review alert settings again.") }
+        guard owner == state.owner, open() else { throw gone }
+        guard !Task.isCancelled, setChannelAlerts(updated, for: channelID) else { throw refused }
         await flushProactiveReconcile()
     }
 
