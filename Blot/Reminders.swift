@@ -395,6 +395,7 @@ struct ReminderSheet: View {
 }
 
 struct ChannelReminders: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: Store
     @Environment(\.scenePhase) private var phase
     @State private var editing: ChannelReminder?
@@ -402,13 +403,14 @@ struct ChannelReminders: View {
     @State private var saved: [UUID: SavedReminder] = [:]
     @State private var disabled = false
     @State private var revision = UUID()
+    let close: () -> Void
 
     var body: some View {
         List {
             NavigationLink {
                 ProactiveSettingsView(channel: store.channel.id)
             } label: {
-                Label("Channel alerts", systemImage: "bell")
+                Label("Alerts", systemImage: "bell")
             }
             if disabled {
                 Label("Notifications are off for Blot in Settings.", systemImage: "bell.slash")
@@ -427,12 +429,17 @@ struct ChannelReminders: View {
                 let rows = store.channel.reminders(
                     local + pending.filter { !localIDs.contains($0.id) }, now: .distantPast)
                 if rows.isEmpty {
-                    ContentUnavailableView(
-                        "No reminders", systemImage: "bell",
-                        description: Text(
-                            "Use Remind me on a follow-up or a completed request."
-                        )
-                    ).listRowBackground(Color.clear)
+                    ContentUnavailableView {
+                        Label("Nothing to remember yet", systemImage: "bell")
+                    } description: {
+                        Text("Ask Blot: “Remind me Friday to call the plumber.”")
+                    } actions: {
+                        Button(action: compose) {
+                            Label("New reminder", systemImage: "plus").labelStyle(.titleAndIcon)
+                        }
+                        .buttonStyle(.bordered).disabled(!canCompose)
+                        .accessibilityIdentifier("new-reminder")
+                    }.listRowBackground(Color.clear)
                 } else {
                     ForEach(rows) { row in
                         Button {
@@ -448,6 +455,11 @@ struct ChannelReminders: View {
             RoutineReceiptsSection(channel: store.channel.id)
         }
         .navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("New reminder", systemImage: "plus", action: compose).disabled(!canCompose)
+            }
+        }
         .sheet(item: $editing, onDismiss: { revision = UUID() }) { item in
             ReminderSheet(
                 id: item.id, prompt: item.prompt, channel: store.channel.name,
@@ -464,6 +476,19 @@ struct ChannelReminders: View {
             }
         }
         .refreshable { await refresh() }
+    }
+
+    private var canCompose: Bool {
+        store.canChangeDraft && store.channel.archived != true && store.draft.isEmpty
+            && store.channel.target == nil && store.channel.carriesOnlyText
+    }
+
+    /// Starts a reminder request in the composer. Nothing is sent or scheduled.
+    private func compose() {
+        guard canCompose else { return }
+        store.draft = "Remind me "
+        close()
+        dismiss()
     }
 
     private func reminder(_ row: ChannelReminder) -> some View {
@@ -513,9 +538,8 @@ struct ResultAlertButton: View {
     @EnvironmentObject private var store: Store
     let turn: Turn
     @State private var requesting = false
-    @State private var choice = ChannelAlerts.inBlotOnly
-
     var body: some View {
+        let choice = store.assignmentAlerts
         Group {
             if let active = store.resultAlerts[turn.id] {
                 Button("Cancel result alert", systemImage: "bell.slash") {
@@ -528,7 +552,7 @@ struct ResultAlertButton: View {
                     NavigationLink {
                         ProactiveSettingsView(channel: alert.channel)
                     } label: {
-                        Label("Channel alerts", systemImage: "bell")
+                        Label("Alerts", systemImage: "bell")
                     }
                 } else {
                     Button("Alert me for this assignment", systemImage: "bell") {
@@ -539,7 +563,6 @@ struct ResultAlertButton: View {
                 }
             }
         }
-        .onAppear { choice = store.channelAlerts(for: store.channel.id) }
     }
 
     private func request(_ selection: ResultAlert, choice: ChannelAlerts) {
@@ -550,7 +573,7 @@ struct ResultAlertButton: View {
             alert.timing = choice == .whenItNeedsMe ? .needsAttention : .completion
             await store.enableResultAlert(alert) {
                 let allowed = try await ReminderDelegate.requestDueAccess()
-                return allowed && store.channelAlerts(for: alert.channel) == choice
+                return allowed && store.channel.id == alert.channel && store.assignmentAlerts == choice
             }
         }
     }
@@ -697,7 +720,7 @@ struct CheckAlertSettings: View {
         NavigationLink {
             ProactiveSettingsView(channel: channel)
         } label: {
-            Label("Channel alerts", systemImage: "bell")
+            Label("Alerts", systemImage: "bell")
         }
     }
 }
@@ -1066,7 +1089,7 @@ struct ReturnCheckSettings: View {
                     NavigationLink {
                         ProactiveSettingsView(channel: channel)
                     } label: {
-                        Label("Channel alerts", systemImage: "bell")
+                        Label("Alerts", systemImage: "bell")
                     }
                 }
                 if let permission = store.channel.onReturn, permission.onAppReturn == true {

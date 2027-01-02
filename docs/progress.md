@@ -3011,6 +3011,19 @@ Still unverified: everything listed under the earlier passes, plus continued pro
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
 
+## Product pass fixes: alerts, channel options, saved requests and naming
+
+**Simulator-only.** Fixes P0-3, P0-5, P1-4, P1-10, the Reminders part of P1-11 and P1-13 from [the product pass](research/product-pass-2027-01-02.md).
+
+- **Alerts (P0-3).** Reproduced after Allow on the fake Responses server. The save rejected test workspaces and enabled alerts on muted channels. Both failures reported a changed channel. Quiet hours were never written in those workspaces. Test workspaces now save choices without scheduling notifications and keep quiet hours for the session. An explicit choice can unmute a channel; starting a scheduled job does not change Alerts. Older channels with only finished results muted show “Results muted”. A refused save says "Couldn't save. Try again." and leaves the row tappable. Archived or removed channels get a separate message.
+- **Channel options (P1-4).** Four rows: Alerts with its current value, Connections, Memory (recent messages, sharing) and Manage (rename, pin, archive, share transcript, clear, delete). iCloud sync moved to Settings. "Alerts" is the one name; "Change alerts" and "Channel alerts" are gone.
+- **Saved requests (P0-5).** Tap a row to ask now or **…** to edit. General saved requests have no schedule of their own. A row explains how to use the existing "Run a Blot Routine" Shortcuts action. Remind me, inline proposals and repeating computer tasks keep their separate schedules.
+- **Naming (P1-10, P1-11, P1-13).** "Role" is "About this channel" and "Looking after" is "Coming up". The grey helper on an empty channel page opens the editor and goes away once a role exists. The Reminders empty state gives an example and a **+** that puts "Remind me " in the composer. The archive confirmation uses plain words.
+
+Verified: `scripts/test.sh` (new cases in `Tests/ProactiveChecks.swift` for the muted channel, the refused save and quiet hours), strict `swift-format` lint, `python3 Tests/Project.py` (toggle budget lowered to 36), and an unsigned Debug build on an iPhone 17 Simulator. Walked every changed screen with the fake Responses server and the fictional tour in light mode, dark mode and the largest Dynamic Type size, including allowing the iOS notification prompt and seeing "When it needs me" stay selected.
+
+Unverified: a physical iPhone, a real ChatGPT sign-in, delivery of an alert after the choice is saved, and a Shortcuts automation running a saved request.
+
 ## Full Simulator end-to-end pass (09d2fac)
 
 Retested `main` at `09d2fac` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `09d2fac`.

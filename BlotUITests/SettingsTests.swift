@@ -108,12 +108,15 @@ extension BlotUITests {
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 12))
         details.firstMatch.tap()
-        let options = app.staticTexts["Channel options"]
+        let options = app.buttons["Channel options"]
         XCTAssertTrue(options.waitForExistence(timeout: 8))
         reveal(options)
         options.tap()
         let link = app.buttons["channel-connections"]
         reveal(link)
+        XCTAssertTrue(app.buttons["proactive-updates-link"].exists)
+        XCTAssertTrue(app.buttons["Memory"].exists)
+        XCTAssertTrue(app.buttons["Manage"].exists)
         link.tap()
         checkDirectory("Connections-channel")
         app.terminate()

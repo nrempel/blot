@@ -1,6 +1,39 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testEmptyRemindersStartsDraft() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        app.buttons["Reminders"].tap()
+        let add = app.buttons["new-reminder"]
+        XCTAssertTrue(add.waitForExistence(timeout: 8))
+        add.tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "Remind me ")
+    }
+
+    @MainActor func testEmptyChannelOpensDescriptionEditor() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        let helper = app.buttons["describe-channel"]
+        XCTAssertTrue(helper.waitForExistence(timeout: 8))
+        helper.tap()
+        XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Save"].exists)
+        XCTAssertFalse(helper.exists)
+    }
+
     @MainActor func testPrivateRoleSurvivesChannelCreation() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -24,6 +57,8 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
+        XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["describe-channel"].exists)
         XCTAssertTrue(
             app.staticTexts["Sent to OpenAI with your messages in this channel."]
                 .waitForExistence(timeout: 8))
