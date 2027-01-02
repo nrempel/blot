@@ -262,7 +262,7 @@ private struct SpecialistDetail: View {
     private func confirmationMessage(for request: SpecialistRequest) -> String {
         """
         \(request.profile.name) in \(request.home.name)
-        \(request.account) · \(request.model)
+        \(request.account) · \(request.model.label)
 
         OpenAI receives the specialist’s name, role, preferences and this message. Uses your ChatGPT plan.
         """
