@@ -518,7 +518,7 @@ Repeating keeps the same **Use in replies** setting. Turn on **Alert on future d
 
 **Ask about your week.** Ask “What’s on my week?” or “Which reminders are overdue?” in a channel. The first time, Blot stops and shows what it would read and send to OpenAI. Tap **Choose calendars** or **Choose lists**, switch on the ones this channel may read, then **Allow** and confirm the retry. Blot only reads. Change or turn this off in **Channel options → Connections**.
 
-**Check both.** Try “What’s on my Calendar and Reminders today?” Blot can check the clock and read each source once, using only the calendars and lists you chose. Each result goes back to ChatGPT. **Calendar checked · Reminders not checked** does not mean nothing is due. Tap **Check Reminders** to check just that part. The earlier answer stays on your iPhone and isn’t sent with that retry. Expand **How this was made** to see what Blot read.
+**Check both.** Try “What’s on my Calendar and Reminders today?” Blot can check the clock and read each source once, using only the calendars and lists you chose. Each result goes back to ChatGPT. **Calendar checked · Reminders not checked** does not mean nothing is due. Tap **Check Reminders** to check just that part. When both checks finish, Blot shows the earlier result and the update together. It doesn’t reread Calendar or send the earlier answer with the retry. Expand **How this was made** to see what Blot read.
 
 Calendar events are separate. Imported Calendar events can’t repeat in Blot. Changing a copy’s start time removes its end time and leaves Calendar unchanged.
 

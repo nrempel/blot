@@ -155,6 +155,47 @@ extension BlotUITests {
         assertSignedOutGate(app)
     }
 
+    @MainActor func testSignedOutGateAndConsentAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+        assertSignedOutGate(app)
+        let signIn = app.buttons["signin"]
+        keep("SignIn-LargestText")
+        XCTAssertTrue(app.frame.contains(signIn.frame))
+        // The old compact capsule cut into the outer letters even though its AX label was complete.
+        XCTAssertGreaterThanOrEqual(signIn.frame.width, app.frame.width - 2 * 24)
+        signIn.tap()
+
+        let proceed = app.buttons["consent-continue"]
+        let cancel = app.buttons["consent-cancel"]
+        XCTAssertTrue(proceed.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["What is sent"].exists)
+        let billing = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS %@", "Browser tasks are extra")
+        ).firstMatch
+        // Drag within the list, above the fixed actions. At maximum size the note spans screens.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.48))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        for _ in 0..<20 {
+            if billing.exists && billing.frame.maxY <= proceed.frame.minY { break }
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(billing.exists)
+        XCTAssertGreaterThan(billing.frame.maxY, app.navigationBars.firstMatch.frame.maxY)
+        XCTAssertLessThanOrEqual(billing.frame.maxY, proceed.frame.minY)
+        XCTAssertTrue(proceed.isHittable)
+        XCTAssertTrue(cancel.isHittable)
+        keep("SignIn-Billing-LargestText")
+        cancel.tap()
+        assertSignedOutGate(app)
+    }
+
     @MainActor func testLocalStopWithoutAnActiveTaskPreservesDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()
