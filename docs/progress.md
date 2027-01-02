@@ -14,6 +14,10 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 
 The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
 
+## Personal gallery refresh on 9916d9b
+
+Simulator only. Ran the light and dark personal tours and calendar approval tests on iPhone 17 with fictional data. Checked the conversation controls, sources, Needs you, Home’s Saved requests and the demo receipt at default text size. Physical iPhone and accessibility sizes remain unverified for this refresh.
+
 ## Delegate a public GitHub investigation
 
 An authorized ChatGPT plan enables **Investigate and answer** for a dated question in a channel with a saved public repository. The bounded, foreground-only worker sends commit and linked pull request evidence through the existing ChatGPT response stream. The answer records the reviewed dates, public scope and coverage gaps, and links only to reviewed identifiers. The local evidence-only option still works without ChatGPT.
