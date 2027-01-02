@@ -362,6 +362,10 @@ private func checkGroupedAttention() throws {
         text: "Documentation excerpt"
     ).excerpts[0]
     var watch = DocsWatch(excerpt, channel: home, owner: store.state.owner, now: now - 10)!
+    enum LegacyReceipt: Encodable { case docs(UUID, Date) }
+    let legacy = try JSONEncoder().encode(LegacyReceipt.docs(watch.id, watch.attempted))
+    let decoded = try JSONDecoder().decode(AttentionNoticeReceipt.self, from: legacy)
+    assert(decoded == .docs(watch.id, watch.attempted, nil))
     watch.outcome = .failed
     store.channel.docsWatch = watch
     let displayed = Attention(store.state, at: now)

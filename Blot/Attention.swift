@@ -203,7 +203,7 @@ enum AttentionNoticeReceipt: Codable, Hashable {
 
     case browser(UUID, Date)
     case page(UUID, Date)
-    case docs(UUID, Date, DocsOutcome)
+    case docs(UUID, Date, DocsOutcome?)
     case repository(UUID, RepositoryCheck.Stage, UUID?, Date)
 
     init?(_ item: AttentionItem) {
