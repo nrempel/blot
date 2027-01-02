@@ -2090,6 +2090,27 @@ Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
 
+## Live ChatGPT sign-in and agent loop on Simulator
+
+Revision `ddefce5`, 2027-01-01. Ran [verify-sign-in.md](verify-sign-in.md) Part A in the dedicated `Blot Sign-In` Simulator (`iOS 27.0`, `Xcode 26.6` build `17F113`) with the maintainer signing in directly on the desktop. Kept under 10 plan requests total, using fictional prompts only.
+
+- **Verified on Simulator (live ChatGPT plan):**
+  - Fresh browser callback and plan grant (`--verify-connection` observed `callback`, `browser-closed`, `plan-granted`, `models-loaded`, `plan-connected`).
+  - Account-specific model discovery: 9 eligible models listed under **Options → Using ChatGPT plan** (`GPT-6.3-Astra` selected by default).
+  - Streamed response (`text-delta`, `answer-complete`, `answer-restored`) with visible token streaming.
+  - Local device clock tool round trip (`clock-round-trip`, `Review activity` receipt, returned UTC time matched `date -u` within 1 second).
+  - Relaunch persistence (`--verify-session` relaunch opened signed in with no browser, observed `models-loaded`, and restored prior conversation history; see `docs/verify-sign-in-restored.png`).
+  - End-to-end agent loop: two concurrent fictional workers ran simultaneously, and steering one worker with a targeted **Reply** follow-up produced a revised answer (`revision-restored`).
+- **Observed issues / limitations:**
+  - **Mid-stream Stop / Review retry (A7):** While tokens stream rapidly, the `Writing` card and its `Stop` button sit at the bottom of the scrolling transcript and continuously scroll off-screen, making `Stop` very difficult to tap mid-stream. Tapping the `Working` row in **Work and results** also returns to the scrolling transcript rather than offering a pinned `Stop` control. Because `Stop` could not be reliably tapped mid-stream, **Review retry** screenshots were not captured.
+  - **Public GitHub investigation (`nrempel/blot`):** Triggering **Connections and context → Public GitHub** for `nrempel/blot` hit unauthenticated GitHub API rate limiting on the shared VM IP. Blot handled the failure cleanly, showing `Couldn’t check nrempel/blot` and `GitHub limited access. Try later or paste changes.` with recovery actions (`Check the same dates`, `Change source or dates`, `Dismiss check`).
+- **Not observed / skipped:**
+  - A1 (cancel keeps draft) was skipped during the interactive sign-in.
+  - A8 `session-renewed` (not due within the <1h window).
+  - A9 usage-limit plan-pause banner (not triggered; did not exhaust allowance).
+  - A10/A11 sign-out, revocation, and simulator erase were intentionally skipped to preserve the signed-in `Blot Sign-In` simulator as Blot's live test bench.
+- **Still requires a physical iPhone (Part B):** on-device Safari IPv4 loopback callback without custom scheme, on-device Keychain persistence across force-quit and reboot, on-device revocation, and real-device accessibility/VoiceOver checks.
+
 ## Keep Stop reachable while an answer streams
 The composer keeps **Stop answer** in reach while Blot writes, preserves the unsent draft and stops auto-following when you scroll up.
 The fictional streaming UI tests cover the stop action and draft preservation at default text size, the largest text size and in dark mode. No account or plan request is needed.
