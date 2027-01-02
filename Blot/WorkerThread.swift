@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Resolve the live worker on every render. The navigation stack retains IDs only.
 struct WorkerThread: View {
+    @Environment(\.workStatusTick) private var tick
     @State private var pausedFollowing = false
     @State private var stoppingGeneration: UUID?
     @EnvironmentObject private var store: Store
@@ -203,9 +204,9 @@ struct WorkerThread: View {
 
     private func result(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
+            Group {
                 let status = WorkStatus(
-                    worker: worker, now: max(context.date, .now),
+                    worker: worker, now: max(tick, .now),
                     isStopping: stoppingGeneration == worker.generation, canRecover: store.canRequest)
                 WorkStatusLine(status: status)
                     .accessibilityElement(children: .ignore)
@@ -578,6 +579,7 @@ struct WorkProvenance: View {
             if let started = worker.responseStarted {
                 Text("Response started " + started.formatted())
             }
+            if worker.stoppedOnRequest { Text(worker.note) }
             ToolHistory(worker: worker, instruction: worker.instructions.count - 1)
             if includePast {
                 ForEach(worker.attempts ?? []) { attempt in

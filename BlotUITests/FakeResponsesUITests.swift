@@ -111,6 +111,27 @@ final class FakeResponsesUITests: XCTestCase {
         capture("streamed-answer-settings", in: app)
     }
 
+    @MainActor func testAnswerMenu() async throws {
+        try await fixture("streamed-answer", action: "__reset")
+        let app = try launch("streamed-answer")
+        send("Show a streamed answer", in: app)
+        try await fixture("streamed-answer", action: "__release/finish")
+        let menu = app.buttons["answer-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        menu.tap()
+        let more = app.buttons["More"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Read aloud"].exists)
+        XCTAssertTrue(app.buttons["Remember this"].exists)
+        XCTAssertFalse(app.buttons["move-conversation"].exists)
+        capture("answer-actions", in: app)
+        more.tap()
+        XCTAssertTrue(app.buttons["move-conversation"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit a copy"].exists)
+        capture("more-actions", in: app)
+        try await fixture("streamed-answer", action: "__reset")
+    }
+
     @MainActor func testClockToolRoundTrip() throws {
         let app = try launch("clock-tool")
         send("Check the clock", in: app)
@@ -175,16 +196,16 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["composer-stop"].exists)
         capture("second-message-draft", in: app)
         key.tap()
-        XCTAssertTrue(key.waitForNonExistence(timeout: 12) || !key.isEnabled)
+        let answer = labelled("Second answer used both messages.", in: app.staticTexts)
+        XCTAssertTrue(answer.waitForExistence(timeout: 12))
         XCTAssertEqual(draft(app).value as? String, "")
-        try await Task.sleep(for: .seconds(4))
+        capture("second-message", in: app)
 
         // A relaunch shows what was saved: one copy of each message, the partial
         // first answer and a second answer that was given both.
         app.terminate()
         app.launch()
-        XCTAssertTrue(
-            labelled("Second answer used both messages.", in: app.staticTexts).waitForExistence(timeout: 12))
+        XCTAssertTrue(answer.waitForExistence(timeout: 12))
         XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).exists)
         XCTAssertFalse(labelled("First answer was not stopped.", in: app.staticTexts).exists)
         for prompt in ["Describe the tide table", "Also keep it to one line"] {
@@ -194,7 +215,7 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(status(", Stopped,", in: app).exists)
         XCTAssertFalse(app.buttons["working-stop"].exists)
         XCTAssertEqual(draft(app).value as? String, "")
-        capture("second-message", in: app)
+        capture("second-message-restored", in: app)
     }
 
     @MainActor func testStartersInGeneralAndANewChannel() throws {
@@ -203,6 +224,8 @@ final class FakeResponsesUITests: XCTestCase {
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
         }
         XCTAssertFalse(app.buttons["Options"].exists)
+        XCTAssertEqual(
+            app.navigationBars.buttons.matching(NSPredicate(format: "label == 'Channels'")).count, 1)
         capture("general-starters", in: app)
         app.buttons["channels"].tap()
         app.buttons["New channel"].tap()
@@ -212,6 +235,7 @@ final class FakeResponsesUITests: XCTestCase {
         name.tap()
         name.typeText("Home")
         app.buttons["Create"].tap()
+        XCTAssertFalse(labelled("Nothing scheduled", in: app.staticTexts).exists)
         XCTAssertEqual(app.staticTexts["channel-role"].label, "Keep track of the house.")
         for title in ["What’s due this week?", "Remind me about…", "Help me plan…"] {
             XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
@@ -222,17 +246,26 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Help me plan…"].exists)
     }
 
-    @MainActor func testCancelPreservesDraftOnRelaunch() throws {
+    @MainActor func testCancelPreservesDraftOnRelaunch() async throws {
+        try await fixture("cancel-draft", action: "__reset")
         let app = try launch("cancel-draft")
         send("Start a slow response", in: app)
         XCTAssertTrue(labelled("Slow worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
-        let assignment = app.buttons["assignment"]
         type("Keep this unsent draft", in: draft(app))
-        if assignment.value as? String != "Expanded" { tap(assignment, in: app) }
-        tap(app.buttons["Stop Start a slow response"], in: app)
+        capture("cancel-draft-before", in: app)
+        let stop = app.buttons["working-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
         XCTAssertEqual(draft(app).value as? String, "Keep this unsent draft")
+        // A stop the person asked for is one calm line, not a failure.
         XCTAssertTrue(
-            labelled("Stopped receiving on this iPhone.", in: app.staticTexts).waitForExistence(timeout: 8))
+            status("Start a slow response, Stopped, just now", in: app).waitForExistence(timeout: 8))
+        XCTAssertFalse(labelled("Couldn't check", in: app.staticTexts).exists)
+        XCTAssertFalse(labelled("Usage may still count", in: app.staticTexts).exists)
+        tap(app.buttons["assignment"], in: app)
+        tap(app.buttons["How this was made"], in: app)
+        XCTAssertTrue(labelled("Usage may still count", in: app.staticTexts).waitForExistence(timeout: 8))
+        capture("stopped-answer", in: app)
         app.terminate()
         app.launch()
         assertBadge(in: app.staticTexts)
@@ -325,8 +358,7 @@ final class FakeResponsesUITests: XCTestCase {
         try await fixture("offline-stop", action: "__release/disconnect")
         let paused = status(", Paused, Connection", in: app)
         XCTAssertTrue(paused.waitForExistence(timeout: 45))
-        if paused.value as? String != "Expanded" { tap(paused, in: app) }
-        tap(app.buttons["Stop Check the report"], in: app)
+        tap(app.buttons["working-stop"], in: app)
         XCTAssertTrue(status(", Stopped,", in: app).waitForExistence(timeout: 15))
         try await fixture("offline-stop", action: "__release/finish")
         send("Check connection recovery", in: app)

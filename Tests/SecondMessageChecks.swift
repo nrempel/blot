@@ -5,10 +5,38 @@ import Foundation
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try await checkComposerSend(in: folder.appendingPathComponent("Send"))
+        try await checkInterruptAnswer(in: folder.appendingPathComponent("Interrupt"))
         checkDraftContinuity(in: folder.appendingPathComponent("Drafts"))
         try checkLabels()
         checkExplicitRouting(in: folder.appendingPathComponent("Routing"))
         print("Composer target, draft continuity, independent sends and explicit routing passed")
+    }
+
+    private static func checkInterruptAnswer(in folder: URL) async throws {
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fixture")
+        store.model = "Current"
+        let first = "Plan a weekend trip"
+        let second = "Also include the train"
+        store.channel.draft = first
+        store.submit()
+        try await Responses.waitFor { Responses.calls[first] != nil }
+        Responses.calls[first]?.deliver("Friday evening")
+        try await Responses.waitFor { store.channel.composerStopAnswer != nil }
+        store.channel.draft = second
+        assert(store.channel.composerStopAnswer == nil)
+        store.submit()
+        store.submit()
+        try await Responses.waitFor { Responses.calls[second] != nil }
+        assert(store.channel.turns.map(\.prompt) == [first, second] && store.channel.draft.isEmpty)
+        let turn = store.channel.turns[0]
+        assert(turn.workers[0].stoppedOnRequest && turn.workers[0].isConversationContext)
+        assert(WorkStatus(turn: turn).statusLine == "Stopped · just now")
+        assert(WorkStatus.missingCoverageSummary(for: turn) == nil)
+        Responses.finish(first, "Stale")
+        Responses.finish(second, "Train at six")
+        try await Responses.waitFor { store.channel.runningCount == 0 }
+        assert(store.channel.turns.flatMap(\.workers).map(\.answer) == ["Friday evening", "Train at six"])
     }
 
     private static func checkComposerSend(in folder: URL) async throws {

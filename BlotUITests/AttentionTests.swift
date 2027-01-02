@@ -1,6 +1,34 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testLostAccessOffersReconnectOrSkip() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["assignment-menu"].tap()
+        app.buttons["reply-Checkout review"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        app.buttons["send"].tap()
+        app.buttons["channels"].tap()
+        let decision = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(decision.label.contains("Analytics access expired"))
+        decision.tap()
+        let reconnect = app.buttons["reconnect-access"]
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 8))
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "LostAccess"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(app.buttons["Close request"].exists)
+        reconnect.tap()
+        XCTAssertTrue(app.staticTexts["Demo only. There is nothing to reconnect in the tour."].exists)
+        app.buttons["skip-part"].tap()
+        XCTAssertTrue(reconnect.waitForNonExistence(timeout: 5))
+    }
+
     @MainActor func testReturnToGroupedUpdates() {
         continueAfterFailure = false
         let app = XCUIApplication()

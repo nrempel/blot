@@ -4,8 +4,15 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+// Share the conversation clock. A separate periodic timeline per card can
+// keep the compact navigation transition in a layout loop.
+extension EnvironmentValues {
+    @Entry var workStatusTick: Date = .distantPast
+}
+
 struct Assignment: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.workStatusTick) private var tick
     var turn: Turn
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
@@ -249,9 +256,9 @@ struct Assignment: View {
     private var taskCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 15)) { context in
+                Group {
                     let status = WorkStatus(
-                        turn: turn, now: max(context.date, .now), stoppingWorkers: stoppingWorkers,
+                        turn: turn, now: max(tick, .now), stoppingWorkers: stoppingWorkers,
                         canRecover: store.canRequest && !store.tour)
                     Button {
                         expanded.toggle()
@@ -389,7 +396,7 @@ struct Assignment: View {
             .buttonStyle(.plain)
             .accessibilityHint("Open worker thread")
             .accessibilityIdentifier("thread-" + worker.title)
-            if worker.canStop {
+            if worker.canStop, turn.workers.count > 1 {
                 Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
                     stoppingWorkers.insert(worker.generation)
                     store.stop(worker)
@@ -428,37 +435,43 @@ struct Assignment: View {
                     keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
                 }
             }
-            Menu("More", systemImage: "ellipsis.circle") {
-                if let worker = turn.ordinaryAnswer {
-                    NavigationLink(value: Route.worker(route(for: worker))) {
-                        Label("Open on its own page", systemImage: "arrow.turn.down.right")
-                    }
-                }
-                ForEach(turn.workers) { worker in
-                    if turn.workers.count > 1 {
-                        Section(worker.title) { moreWorkerActions(worker) }
-                    } else {
-                        moreWorkerActions(worker)
-                    }
-                }
-                if !store.tour {
-                    if !store.sourceTour, turn.ordinaryAnswer != nil {
-                        Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
-                            moving = ConversationMove(store.state, startingAt: turn.id)
-                            if moving == nil {
-                                store.issue =
-                                    "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
-                            }
-                        }.accessibilityIdentifier("move-conversation")
-                    }
-                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
-                }
+            if !store.tour || turn.ordinaryAnswer != nil {
+                moreMenu
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(turn.ordinaryAnswer == nil ? "Assignment actions" : "Answer actions")
         .accessibilityIdentifier(turn.ordinaryAnswer == nil ? "assignment-menu" : "answer-menu")
+    }
+
+    private var moreMenu: some View {
+        Menu("More", systemImage: "ellipsis.circle") {
+            if let worker = turn.ordinaryAnswer {
+                NavigationLink(value: Route.worker(route(for: worker))) {
+                    Label("Open on its own page", systemImage: "arrow.turn.down.right")
+                }
+            }
+            ForEach(turn.workers) { worker in
+                if turn.workers.count > 1 {
+                    Section(worker.title) { moreWorkerActions(worker) }
+                } else {
+                    moreWorkerActions(worker)
+                }
+            }
+            if !store.tour {
+                if !store.sourceTour, turn.ordinaryAnswer != nil {
+                    Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
+                        moving = ConversationMove(store.state, startingAt: turn.id)
+                        if moving == nil {
+                            store.issue =
+                                "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                        }
+                    }.accessibilityIdentifier("move-conversation")
+                }
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        }
     }
 
     @ViewBuilder private func workerActions(_ worker: Worker) -> some View {

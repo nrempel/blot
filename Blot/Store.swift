@@ -1515,12 +1515,16 @@ final class Store: ObservableObject {
         }
         guard !cancelled.isEmpty else { return }
         state = next
+        cancelReceiving(cancelled)
+        save()
+    }
+
+    private func cancelReceiving(_ cancelled: [UUID]) {
         cancelAttemptOptions(for: Set(cancelled))
         for id in cancelled {
             jobs.removeValue(forKey: id)?.cancel()
             computers?.stopHandoff(for: id)
         }
-        save()
     }
 
     @Published var docsChecks = [UUID: Task<Void, Never>]()
@@ -1987,23 +1991,22 @@ final class Store: ObservableObject {
                 return
             }
         }
-        // A second message ends the answer still being written. Its partial text
-        // stays in the channel and goes along as context for the new request.
-        if let writing = channel.writingAnswer {
-            stopReceiving([writing], keepVoiceContext: true)
-            if let stopped = channel.turns.flatMap(\.workers).first(where: { $0.id == writing.id }),
-                let i = next.turns.firstIndex(where: { $0.workers.contains { $0.id == writing.id } }),
-                let j = next.turns[i].workers.firstIndex(where: { $0.id == writing.id })
-            {
-                next.turns[i].workers[j] = stopped
-            }
+        // Commit the partial answer and new message together. Don't interrupt
+        // parallel work, targeted replies or a request with reviewed context.
+        let interrupted = review == nil && channel.target == nil ? channel.answerToInterrupt : nil
+        if let interrupted {
+            let index = channel.turns.count - 1
+            next.turns[index].workers[0].phase = .stopped
+            next.turns[index].workers[0].note = interrupted.stoppedNotice
+            next.turns[index].workers[0].updated = .now
+            next.turns[index].workers[0].voiceInterruptedContext = true
         }
         #if os(iOS)
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
         dispatch(
             assignment.workers, in: next, draftScope: scope,
-            allowSecondTool: review != nil && choices.allowSecondTool)
+            allowSecondTool: review != nil && choices.allowSecondTool, interrupting: interrupted?.id)
     }
 
     /// Update or clear the current channel's writing preference from channel details.
@@ -2146,7 +2149,7 @@ final class Store: ObservableObject {
 
     func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
-        allowSecondTool: Bool = false
+        allowSecondTool: Bool = false, interrupting: UUID? = nil
     ) {
         let before = channel
         var committed = next
@@ -2164,6 +2167,7 @@ final class Store: ObservableObject {
             channel = before
             return
         }
+        if let interrupting { cancelReceiving([interrupting]) }
         cancelFileSelection()
         #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--verify-session"), workers.count == 1,

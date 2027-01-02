@@ -1321,6 +1321,9 @@ struct Worker: Codable, Identifiable, Equatable {
             : "OpenAI started the follow-up. No complete answer was saved."
     }
 
+    /// The person asked for this stop, so it is not a failure to report.
+    var stoppedOnRequest: Bool { phase == .stopped && note == stoppedNotice }
+
     var stoppedNotice: String {
         if requestWithheld == true { return "Stopped before sending to OpenAI." }
         if currentReading?.followUpWithheld == true { return deliveryNotice }

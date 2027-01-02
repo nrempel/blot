@@ -3132,7 +3132,7 @@ extension WorkerChecks {
         channel.turns[0].workers[0].appendStreamText("Opening finding")
         assert(channel.composerStopAnswer?.id == main.id)
         channel.draft = "Keep this draft"
-        assert(channel.composerStopAnswer == nil && channel.writingAnswer?.id == main.id)
+        assert(channel.composerStopAnswer == nil && channel.answerToInterrupt == nil)
         assert(channel.composerSendLabel == "Send")
         assert(Channel(name: "Travel").composerStopAnswer == nil)
 

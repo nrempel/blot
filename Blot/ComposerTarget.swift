@@ -37,11 +37,16 @@ extension Channel {
         recipientLabel.map { "Send to " + $0 } ?? "Send"
     }
 
-    /// The ordinary answer still being written here, if any.
-    var writingAnswer: Worker? {
-        turns.reversed().lazy.compactMap { $0.workers.first }.first {
-            $0.specialist == nil && $0.isWriting
-        }
+    /// A follow-up can arrive before the first word of an ordinary answer.
+    var answerToInterrupt: Worker? {
+        guard let turn = turns.last, turn.workers.count == 1, let worker = turn.workers.first,
+            worker.phase == .running, worker.role == nil, worker.specialist == nil,
+            worker.repo == nil, worker.passage == nil, worker.references.isEmpty,
+            worker.instructions.count == 1, worker.handoffTask == nil, !worker.isWebSearch,
+            worker.currentReading == nil, worker.investigation == nil,
+            worker.isWriting || worker.responseStarted != nil || worker.requestModel != nil
+        else { return nil }
+        return worker
     }
 
     /// The composer key stops a writing answer only while the draft is empty.
@@ -50,6 +55,8 @@ extension Channel {
         guard target == nil, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
-        return writingAnswer
+        return turns.reversed().lazy.compactMap { $0.workers.first }.first {
+            $0.specialist == nil && $0.isWriting
+        }
     }
 }

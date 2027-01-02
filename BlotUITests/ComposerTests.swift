@@ -181,20 +181,20 @@ extension BlotUITests {
 
         draft.tap()
         draft.typeText("Keep this follow-up")
-        XCTAssertTrue(stop.isHittable)
-        XCTAssertFalse(send.exists)
-        capture(name, after: stop)
-        if checkScrolling {
+        XCTAssertFalse(stop.exists)
+        XCTAssertTrue(send.isHittable)
+        let rowStop = app.buttons["working-stop"]
+        for _ in 0..<5 where !rowStop.isHittable {
             scrollUp()
-            XCTAssertTrue(jump.waitForExistence(timeout: 5))
         }
-        stop.tap()
+        capture(name, after: rowStop)
+        rowStop.tap()
 
-        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(rowStop.waitForNonExistence(timeout: 5))
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.isEnabled)
         XCTAssertEqual(draft.value as? String, "Keep this follow-up")
-        XCTAssertEqual(writing.label, "Stopped locally")
+        XCTAssertTrue(writing.label.contains(", Stopped,"))
         if checkScrolling {
             XCTAssertTrue(jump.exists)
             send.tap()

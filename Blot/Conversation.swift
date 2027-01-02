@@ -96,6 +96,7 @@ struct Conversation: View {
                     } detail: {
                         conversationNavigation(attention)
                     }
+                    .environment(\.workStatusTick, tick.date)
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }

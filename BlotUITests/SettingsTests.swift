@@ -1,6 +1,32 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testSettingsAfterReturningFromAChannel() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        for channel in ["Studio", "General"] {
+            app.buttons["channels"].tap()
+            app.buttons["channel-" + channel].tap()
+            app.buttons["channels"].tap()
+            app.buttons["settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+            let connections = app.staticTexts["Connections"]
+            XCTAssertTrue(connections.waitForExistence(timeout: 5))
+            XCTAssertTrue(connections.isHittable)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "SettingsAfterReturn"
+            shot.lifetime = .keepAlways
+            add(shot)
+            connections.tap()
+            XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+            app.navigationBars["Connections"].buttons.firstMatch.tap()
+            app.navigationBars["Settings"].buttons.firstMatch.tap()
+            app.buttons["channel-General"].tap()
+        }
+    }
+
     @MainActor func testSettingsFitsAndSeparatesConnections() {
         continueAfterFailure = false
         let app = XCUIApplication()
