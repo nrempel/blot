@@ -955,7 +955,10 @@ extension Store {
         var scope = choice.review.snapshot
         scope.setReply(choice.draft.text, for: task.worker)
         submitReply(route, generation: task.generation, directionScope: scope)
-        guard let current = route.resolve(in: channel), current.generation != task.generation else {
+        guard let current = route.resolve(in: channel),
+            current.generation != task.generation
+                || (current.investigation != nil && channel.reply(to: task.worker).isEmpty)
+        else {
             return nil
         }
         return route.turn

@@ -463,6 +463,8 @@ extension Conversation {
             }
         } else if let purpose = store.microsoftOffer {
             MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+        } else if store.googleOffer {
+            GoogleOfferBar { router.present(.google(channel.id)) }
         } else if channel.needsFollowUpReview && !channel.requestsStop {
             Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                 focused = false
@@ -608,6 +610,7 @@ extension Conversation {
                 || channel.selection != nil || channel.repositoryCheck != nil
                 || channel.parallelReview == true,
             suggestion: store.incoming != nil || snapshotFailure != nil || store.microsoftOffer != nil
+                || store.googleOffer
                 || (channel.needsFollowUpReview && !channel.requestsStop)
                 || role != nil || weekly != nil || (reminder == nil && channel.capture != nil)
                 || docsNotice != nil
@@ -737,6 +740,13 @@ extension Conversation {
                 get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
             ), presenting: questionReview
         ) { review in
+            if store.canInvestigate(review) {
+                Button("Investigate and answer") {
+                    do { try store.investigate(review) } catch {
+                        store.issue = error.localizedDescription
+                    }
+                }
+            }
             Button("Save question and check") {
                 do { try store.checkChanges(review) } catch {
                     store.issue = error.localizedDescription
@@ -747,7 +757,9 @@ extension Conversation {
             }
             Button("Cancel", role: .cancel) {}
         } message: { review in
-            Text(verbatim: review.explanation)
+            Text(
+                verbatim: store.canInvestigate(review)
+                    ? review.investigationExplanation : review.explanation)
         }
         .alert(
             "This check can’t run here",

@@ -70,6 +70,13 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - **Limits.** Five pages for each request, one at a time, separate from the clock and calculator budget. A call identifier runs once.
 - **Receipts and citation.** Each call is saved before its result is sent, and appears in **Review activity** with the address, status and bytes, or the reason nothing was read. A receipt lists every host a request was sent to, including redirects, whether or not the page was read. The finished answer lists each page that was read as a link checked by `Untrusted.publicHost`.
 
+### Google Calendar
+
+- The model can request two read-only calls, and only in a channel the person bound to an account. Google’s server also lists write tools; Blot never forwards Google’s tool list, descriptions or schemas to the model, builds every argument itself from validated dates and a bounded search phrase, and calls only `list_events` or `search_events`, and only while Google lists that tool once and not as writing.
+- The bearer token is sent only to `calendarmcp.googleapis.com` and the refresh token only to Google’s token and revocation endpoints. Tokens never enter evidence, receipts, the workspace archive, errors or model input.
+- Event text is attacker-controlled: anyone can send an invitation. Only named structured fields are kept and Google’s free-text result is dropped. They pass through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. Links are kept only on Google Calendar’s hosts.
+- Sign-in replies are single use and checked for scheme, path, state, PKCE verifier, nonce, audience, issuer, granted scope and account before anything is saved.
+
 ### Permissions outside the model
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
@@ -91,6 +98,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
 - Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
 - Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
+- Google sign-ins are stored the same way under a Google-only service, one item per Google account. Disconnect deletes the item, then asks Google to revoke the refresh token; when that is not confirmed the dialog says so and links to Google’s connections page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging

@@ -37,6 +37,14 @@ When you ask about your Outlook mail or calendar in that channel, Blot requests 
 
 Disconnecting in Blot erases the sign-in from your iPhone. Microsoft does not let apps of this kind revoke it remotely, so to end access at Microsoft remove Blot under [My Apps](https://myapps.microsoft.com) for work or school accounts or [account consent](https://account.live.com/consent/Manage) for personal accounts. See the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
 
+## Google Calendar
+
+This is optional and off until you connect a Google account and choose it for a channel. You sign in on Google’s own page; Blot never receives your password. Your Google sign-in is stored only in your iPhone’s Keychain. It is not synced, not sent to OpenAI and not sent to any Blot server, because there is none.
+
+When you ask about your Google calendar in that channel, Blot requests read-only data from Google on your behalf: events on your primary calendar in a date range or events that match a search. Google receives the request and your IP address. Blot sends the event titles, times, places and organizers it read to OpenAI, under your ChatGPT account, so the AI can answer. Blot cannot create, change, answer or delete events. Blot’s use of information received from Google APIs is limited to showing it to you and answering your request.
+
+Disconnecting in Blot erases the sign-in from your iPhone and asks Google to revoke it. You can also remove Blot under [third-party connections](https://myaccount.google.com/connections). See the [Google Privacy Policy](https://policies.google.com/privacy).
+
 See the [OpenAI Privacy Policy](https://openai.com/policies/privacy-policy/) and the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how each provider handles the data it receives. Opening a source link in the browser contacts that website separately.
 
 ## What stays on your iPhone

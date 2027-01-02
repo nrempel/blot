@@ -184,6 +184,9 @@ struct Channel: Codable, Identifiable {
     /// The Microsoft account this channel may read. A local identifier, never a token.
     var microsoft: UUID?
     var microsoftDeclined: Bool?
+    /// The Google account whose calendar this channel may read. A local identifier, never a token.
+    var google: UUID?
+    var googleDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
@@ -636,7 +639,9 @@ struct Channel: Codable, Identifiable {
                 requestEffort: revised.requestEffort, effortUnsupported: revised.effortUnsupported,
                 autoModelFallback: revised.autoModelFallback,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
-                responseStarted: revised.responseStarted, continued: continuing ? true : nil)
+                responseStarted: revised.responseStarted, continued: continuing ? true : nil,
+                citationEvidence: revised.investigationCitationEvidence,
+                citationCoverage: revised.investigationCitationCoverage)
             revised.revisions = (revised.revisions ?? []) + [stamp]
         } else if revised.requestWithheld == true || revised.requestModel != nil
             || revised.responseStarted != nil
@@ -654,6 +659,13 @@ struct Channel: Codable, Identifiable {
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
+        if revised.investigation != nil {
+            revised.investigation?.answerEvidence = nil
+            revised.investigation?.answerCoverage = nil
+            revised.investigation?.modelPending = true
+            revised.investigation?.modelAttempted = true
+            revised.investigation?.modelRetryDenied = false
+        }
         revised.pageRequest = nil
         revised.requestModel = nil
         revised.requestEffort = nil
@@ -798,7 +810,9 @@ struct Channel: Codable, Identifiable {
         return earlier.filter { visible.contains($0.id) }
     }
 
-    func context(for worker: Worker, includingEvidence: Bool = true) -> [[String: String]] {
+    func context(
+        for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false
+    ) -> [[String: String]] {
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
@@ -826,12 +840,16 @@ struct Channel: Codable, Identifiable {
         }
         if let repo = worker.repo, !worker.coverage.isEmpty {
             let formatter = ISO8601DateFormatter()
+            func evidenceText(_ text: String) -> String {
+                quotingGitHubText ? text.debugDescription : text
+            }
             let lines = worker.evidence.map { item in
                 let date = item.committed.map { formatter.string(from: $0) } ?? "undated"
                 let prior = item.reviewedBefore == true ? " [previously reviewed]" : ""
-                let heading = String(item.id.prefix(8)) + prior + " " + date + " " + item.title
+                let heading = String(item.id.prefix(8)) + prior + " " + date + " " + evidenceText(item.title)
                 guard let pulls = item.pulls else { return heading + " [pull requests unchecked]" }
-                return ([heading, pulls.summary] + pulls.items.map(\.label)).joined(separator: "\n  ")
+                return ([heading, pulls.summary] + pulls.items.map { evidenceText($0.label) }).joined(
+                    separator: "\n  ")
             }
             input.append([
                 "role": "user",
@@ -854,7 +872,7 @@ struct ResponseWindow: Identifiable, Equatable {
         init?(route: WorkerRoute, worker: Worker) {
             guard route.worker == worker.id, worker.phase == .running, worker.responseStarted != nil,
                 worker.readings?.last?.instruction != worker.instructions.count - 1,
-                !worker.isWebSearch
+                !worker.isWebSearch, worker.investigation == nil
             else { return nil }
             self.route = route
             generation = worker.generation
@@ -1392,7 +1410,7 @@ struct Worker: Codable, Identifiable, Equatable {
     }
 
     var canRetry: Bool {
-        guard !isWebSearch, validReferences, !instructions.isEmpty,
+        guard investigation == nil, !isWebSearch, validReferences, !instructions.isEmpty,
             repo == nil || !coverage.isEmpty
         else { return false }
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
@@ -1499,6 +1517,7 @@ struct Worker: Codable, Identifiable, Equatable {
     var coverage = ""
     var limitedCoverage: Bool?
     var sourceWindow: DateInterval?
+    var investigation: InvestigationMetadata?
 }
 
 struct Evidence: Codable, Identifiable, Equatable {
@@ -1602,6 +1621,16 @@ struct PublicQuestion {
     }
 
     var explanation: String {
+        scopeExplanation
+            + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
+    }
+
+    var investigationExplanation: String {
+        scopeExplanation
+            + "\n\nInvestigate and answer uses public GitHub (no account). Blot sends your question, any corrections and the retrieved commit and linked pull request titles and identifiers to ChatGPT using your plan. No files are read or changed. Save question and check keeps the evidence on this iPhone."
+    }
+
+    private var scopeExplanation: String {
         var local = Date.FormatStyle.dateTime.year().month().day().hour().minute().second().timeZone()
         local.timeZone = zone
         let note: String
@@ -1615,7 +1644,6 @@ struct PublicQuestion {
         }
         return note + source.repo + "\n" + source.window.start.formatted(local) + " – "
             + source.window.end.formatted(local)
-            + "\n\nBlot saves your question here. GitHub receives the repository and dates for up to 40 public commits, then IDs for up to five pull request lookups. Review the results before sharing with ChatGPT."
     }
 }
 
@@ -2331,7 +2359,7 @@ struct ReminderSchedule {
     }
 }
 
-struct GitHubCitations {
+struct GitHubCitations: Equatable {
     let text: AttributedString
     let unmatched: [String]
 
@@ -2348,16 +2376,36 @@ struct GitHubCitations {
 }
 
 extension Worker {
+    var investigationCitationEvidence: [Evidence]? {
+        guard let investigation else { return nil }
+        return investigation.answerEvidence ?? evidence
+    }
+
+    var investigationCitationCoverage: String? {
+        guard let investigation else { return nil }
+        return investigation.answerEvidence == nil ? coverage : investigation.answerCoverage
+    }
+
+    func archivedCitationEvidence(_ stamp: RevisionStamp?) -> [Evidence]? {
+        stamp?.citationEvidence ?? (investigation == nil ? nil : [])
+    }
+
     /// Resolve references only within this worker's reviewed selection. A
     /// matching identifier says nothing about the truth of the surrounding claim.
-    func citations(in text: String) -> GitHubCitations {
+    func citations(in text: String, reviewing reviewed: [Evidence]? = nil) -> GitHubCitations {
         guard let repo, !coverage.isEmpty || !evidence.isEmpty, (try? PublicHistory(repo)) != nil else {
             return GitHubCitations(text: AttributedString(text), unmatched: [])
         }
         var result = AttributedString()
         var cursor = text.startIndex
         var unmatched = [String]()
-        let reviewedPulls = Set(evidence.flatMap { $0.pulls?.items.map(\.id) ?? [] })
+        let rows = reviewed ?? investigationCitationEvidence ?? evidence
+        let reviewedPulls = Set(
+            rows.flatMap {
+                $0.pulls?.items.compactMap { pull in
+                    pull.url.absoluteString == "https://github.com/\(repo)/pull/\(pull.id)" ? pull.url : nil
+                } ?? []
+            })
         for match in text.matches(of: #/\b(?i:PR #[1-9][0-9]{0,15}|(?:commit |SHA )?[0-9a-f]{8,40})\b/#) {
             let reference = String(match.output)
             let destination: URL?
@@ -2365,12 +2413,15 @@ extension Worker {
             if reference.lowercased().hasPrefix("pr #") {
                 let number = Int(reference.dropFirst(4))
                 destination = number.flatMap { id in
-                    reviewedPulls.contains(id) ? URL(string: "https://github.com/\(repo)/pull/\(id)") : nil
+                    guard let url = URL(string: "https://github.com/\(repo)/pull/\(id)"),
+                        reviewedPulls.contains(url)
+                    else { return nil }
+                    return url
                 }
             } else {
                 guard let prefix = reference.split(separator: " ").last?.lowercased() else { continue }
-                let rows = evidence.filter { $0.id.lowercased().hasPrefix(prefix) }
-                if rows.count == 1, let item = rows.first, item.id.utf8.count == 40,
+                let matches = rows.filter { $0.id.lowercased().hasPrefix(prefix) }
+                if matches.count == 1, let item = matches.first, item.id.utf8.count == 40,
                     item.id.allSatisfy({ $0.isASCII && $0.isHexDigit }),
                     item.url.absoluteString == "https://github.com/\(repo)/commit/\(item.id)"
                 {
@@ -2403,14 +2454,14 @@ extension Worker {
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
-    private(set) var proactiveKind: ProactiveNotification.Kind?
+    private(set) var proactiveKind: ScheduledProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
     let attempt: UUID?
 
     private(set) var version: String?
 
-    init?(identifier: String, attempt: String? = nil, version: String? = nil) {
+    init?(identifier: String, attempt: String? = nil, version: String? = nil, proactiveKind: String? = nil) {
         if let version {
             guard UUID(uuidString: identifier) != nil, UUID(uuidString: version) != nil else { return nil }
             self.version = version
@@ -2419,11 +2470,20 @@ struct ReminderTap: Equatable, Sendable {
             id = reminder
             scheduled = true
             self.attempt = nil
-        } else if let proactive = ProactiveNotification.parse(identifier: identifier) {
+        } else if identifier.hasPrefix("assignment."),
+            let turn = UUID(uuidString: String(identifier.dropFirst("assignment.".count)))
+        {
+            id = turn
+            scheduled = false
+            self.attempt = attempt.flatMap(UUID.init(uuidString:))
+            self.proactiveKind =
+                proactiveKind.flatMap(ScheduledProactiveNotification.Kind.init(rawValue:))
+                ?? .workFinished
+        } else if let proactive = ScheduledProactiveNotification.parse(identifier: identifier) {
             id = proactive.id
             scheduled = false
             self.attempt = attempt.flatMap(UUID.init(uuidString:))
-            proactiveKind = proactive.kind
+            self.proactiveKind = proactive.kind
         } else if identifier.hasPrefix("check."),
             let check = UUID(uuidString: String(identifier.dropFirst(6))),
             let attempt, let rule = UUID(uuidString: attempt)
