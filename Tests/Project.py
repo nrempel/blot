@@ -18,7 +18,9 @@ models = [path.name for path in Path(".").glob("*/*.swift") if "FoundationModels
 assert models == ["OnDeviceSuggester.swift"], "Keep Apple model use in one reviewed file"
 for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
     assert banned not in suggester, "Channel suggestions must stay on device"
-assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
+assert info["BGTaskSchedulerPermittedIdentifiers"] == [
+    "$(PRODUCT_BUNDLE_IDENTIFIER).public-history", "$(PRODUCT_BUNDLE_IDENTIFIER).task.*"
+]
 assert info["UIBackgroundModes"] == ["fetch"]
 assert info["NSSupportsLiveActivities"] is True
 assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
@@ -138,10 +140,16 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change.
+# The Release launch check runs on main pushes and manual dispatches, not pull requests.
 native = Path(".github/workflows/native.yml").read_text()
 native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "push", "workflow_dispatch"]
+assert "  push:\n    branches: [main]\n" in native_events
+compile_job, release_launch_job = native.split("\n  release-launch:\n", 1)
+assert "  compile:\n    if: github.event_name != 'push'\n" in compile_job
+assert "(github.event_name == 'push' && github.ref == 'refs/heads/main')" in release_launch_job
+assert "(github.event_name == 'workflow_dispatch' && inputs.checks_only != true)" in release_launch_job
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
@@ -170,9 +178,9 @@ print("Portable file list and test suite registration order passed")
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
-    "alerts": (r"\.alert\(", 43),
+    "alerts": (r"\.alert\(", 42),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 37),
+    "toggles": (r"\bToggle\(", 36),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -216,14 +224,14 @@ launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
 flags = launcher["verification_args"]
 assert flags([]) == []
-assert flags(["--verify-continuation"]) == ["--verify-continuation"]
 assert flags(["--verify-web-search"]) == ["--verify-web-search"]
-try:
-    flags(["--verify-web-search", "--tour"])
-except SystemExit:
-    pass
-else:
-    raise AssertionError("Unexpected launch arguments")
+for unsupported in (["--verify-web-search", "--tour"], ["--verify-continuation"]):
+    try:
+        flags(unsupported)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("Unexpected launch arguments")
 runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 phone = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 udid = "53212b39-07ed-4e05-a671-475daaed0238"

@@ -30,6 +30,12 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 - Verified [anonymous GitHub commits](https://docs.github.com/en/rest/commits/commits#list-commits) on the public project. Use a narrow direct public read, avoiding an OAuth registration or broader account permissions. Private accounts and MCP remain separate work.
 - Linux workspace. Use Swift for portable tests and the existing GitHub simulator workflow for a batched visual review. Leave distribution and Xcode Cloud disabled.
 
+## Continue a ChatGPT task after leaving Blot
+
+On an iPhone running iOS 26, Send requests immediate continued processing for the same ChatGPT plan. There is no separate setting or finishing consent. iOS can refuse or stop the work; Blot preserves the existing local pause and recovery path.
+
+Simulator only: `testSyntheticContinuedProcessing` sent “Reply with one word” to a fixture, pressed Home and showed the finished answer after returning. The fixture grants continuation in the app without using the OS scheduler or signing in. This does not verify task registration, system progress, expiration, or notification delivery on a physical iPhone; see [device checks](device-checks.md).
+
 ## Implementation through 34f0ef1
 
 - Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.
@@ -2782,3 +2788,8 @@ Bugs:
 4. **Use a computer accepts the key and a task, then does nothing, in a workspace where it cannot run.** In a test workspace, open **Use a computer**, paste a valid key, check it, enter a task and tap Start. The sheet closes, the prompt is untouched and no task or origin prompt appears. `Blot/ComputerCenter.swift` line 213 returns for fictional workspaces unless the computer test server is in use, and the ordinary signed-out workspace has no composer behind the login gate (`Blot/Conversation.swift` lines 80 and 211). The guard is correct; the missing piece is any explanation. A live run needs a Simulator signed in to ChatGPT, which this machine does not have. Screenshots: `.build/pass4/manual/04-computer-cost.png` to `.build/pass4/manual/07-no-live-task.png`.
 
 Still unverified: everything listed under the earlier passes, plus a live computer task, scheduled jobs, notification delivery and quiet hours, the GitHub device-code screen, and whether bug 1 appears outside the tour.
+
+## Release launch smoke check
+
+- The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
+- This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
