@@ -30,6 +30,12 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 - Verified [anonymous GitHub commits](https://docs.github.com/en/rest/commits/commits#list-commits) on the public project. Use a narrow direct public read, avoiding an OAuth registration or broader account permissions. Private accounts and MCP remain separate work.
 - Linux workspace. Use Swift for portable tests and the existing GitHub simulator workflow for a batched visual review. Leave distribution and Xcode Cloud disabled.
 
+## Continue a ChatGPT task after leaving Blot
+
+On an iPhone running iOS 26, Send requests immediate continued processing for the same ChatGPT plan. There is no separate setting or finishing consent. iOS can refuse or stop the work; Blot preserves the existing local pause and recovery path.
+
+Simulator only: `testSyntheticContinuedProcessing` sent “Reply with one word” to a fixture, pressed Home and showed the finished answer after returning. The fixture grants continuation in the app without using the OS scheduler or signing in. This does not verify task registration, system progress, expiration, or notification delivery on a physical iPhone; see [device checks](device-checks.md).
+
 ## Implementation through 34f0ef1
 
 - Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.

@@ -532,28 +532,22 @@ Estimate: 60–90 minutes. Stay signed in. Keep the iPhone on power with Backgro
 
 ### Finish one open response
 
-On a private Mac use `python3 scripts/sign-in.py --verify-continuation`. For a signed Debug build on an iPhone, use the launch argument `--verify-continuation`. The simulator alone cannot prove actual iOS scheduling. Use a test account with a plan grant. These requests use the account’s allowance.
+Use a signed iOS 26 build on iPhone and a test account with a ChatGPT plan grant. These requests use the account’s allowance. No optional API key is needed. A Simulator fixture cannot prove scheduling, lock-screen behavior or provider access on iPhone.
 
-1. Start a long text response with independent review. Open one worker thread after text starts. Choose **Try to finish if I leave** and confirm **Allow once** or **Just this reply** if the review has also started. Check that declining or turning it off leaves the foreground stream running.
-2. With permission active, switch to another app. Return after a few seconds. The independent worker should pause. If the selected response finished, check its text and status. Otherwise it can continue in the foreground until your next exit. Check the separate drafts and the earlier instruction.
-3. Repeat with a response long enough to exceed the system allowance, then separately with a locked phone and with force quit. On relaunch, verify completed text or the last checkpoint and a paused request. Check that no new request starts. Ordinary suspension, denial and cancellation can all occur.
-4. Verify that steering, stopping, changing accounts or deleting the assignment ends the permission. Confirm no device-clock operation or automatic second request starts while away. Test without the flag to verify that all open streams pause.
+1. Send a long harmless prompt and go to the Home Screen while it is still running. iOS may show a task with generic progress text. Return and check for either a saved result or a paused request; iOS can refuse or stop the task at any time.
+2. Repeat and cancel from the system’s task interface. Test locking the phone and force-quitting separately. Reopen Blot and check that the last saved work is present and no request automatically restarts.
 
 #### Keep two open replies together
 
-With the same private flag, start a request with **Add independent review** and wait for both replies to start. Open either thread, choose **Try to finish if I leave → Both replies** and check that both threads let you revoke the same permission. No alert toggle should appear while both replies are pending. Start an unrelated request, then leave Blot. The unrelated request should pause.
-
-Check both completion orders. If iOS allows enough time, review both results in the original channel. If time expires after one finishes, check its complete answer and the saved partial text of the other after relaunch. If ChatGPT asks for the clock or calculator while away, check that the blocked reply names the tool after relaunch. Verify no tool ran, no result went back to OpenAI and the other reply could still finish. Open **Review retry** and cancel. A retry starts a fresh request and may use the plan again. Stop either worker before leaving and check that extra time is off for both. If one reply finishes while the confirmation is open, approving the stale pair must fail. A new attempt needs fresh consent.
+Send a request with **Add independent review**. Each worker has its own system request. While away, check that a worker whose request was denied or stopped pauses without ending the other worker. Confirm the original drafts and earlier instructions are unchanged after relaunch.
 
 #### Prepare a waiting device result
 
-With a blocked clock or calculator request from the previous check, relaunch and tap **Open thread**. Leave a reply and confirm Blot never overwrites it. Clear it. Choose **Read clock and draft reply** or **Calculate and draft reply**. Verify the UTC time is from this tap or check each equation. Check VoiceOver reads the receipt and the draft. No model request should start. Return to the channel and check the sibling answer and unrelated draft. Quit and reopen again. The result and reply should survive together, with no second tool action. Edit or discard the reply. To continue, send it explicitly and verify a new response in this worker only. Repeat with a closed or replaced task and verify the pending action disappears.
+Ask for a Calendar or Reminders read, then leave before the tool starts. Expect **Needs you**, no read and no permission prompt. Reopen the thread and review the channel’s access choices. For an existing deferred clock or calculator from an older build, check that the thread can still prepare a local draft without sending a model request. Ordinary clock and calculator tools can now finish while away.
 
 #### Optional alert while away
 
-With extra time active, confirm **Alert me if it finishes while I’m away** starts off. Turn it on and grant notification access. Leave Blot before the response finishes. If iOS allows enough time for a result, expect one generic alert with no channel name or message text. Tap it and verify the saved worker thread opens with the other worker paused. Check that a blocked response requests attention without disclosing its contents.
-
-Repeat with the switch off, with permission denied, after muting the channel and after returning before completion. Check for no banner. Stop the response while the authorization request is outstanding and verify that a late grant cannot enable a later response. Check that expiration ends extra time once and causes no automatic retry. Use VoiceOver and large text to check both controls.
+With Blot notifications authorized and the channel unmuted, choose **When something changes** and leave before a task finishes or asks for approval. Expect a generic alert with no channel name, prompt or response text. Tap it and check it opens the matching saved worker. **When it needs me** should only alert for work that needs attention; **In Blot only** should not alert. Check that there is no immediate alert during quiet hours. Repeat with notifications denied, with the channel muted, and with lock-screen previews hidden. No alert should bypass the system or channel settings.
 
 ## Group 7: Private host and paired browser
 
