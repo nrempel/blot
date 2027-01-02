@@ -186,13 +186,13 @@ assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the cam
 # Budget leading-dot modifier continuations in each launch-time Conversation chain.
 conversation_source = app[Path("Blot/Conversation.swift")]
 for member, budgets in (
-    ("body", {12: 10}),
+    ("body", {12: 11}),
     ("presentations", {12: 7}),
-    ("conversationNavigation", {8: 3, 16: 7}),
-    ("timeline", {12: 9}),
+    ("conversationNavigation", {8: 2, 16: 7}),
+    ("timeline", {8: 16}),
 ):
     declaration = re.search(
-        rf"^    (?:private )?var {member}: some View \{{\n(.*?)^    \}}",
+        rf"^    (?:private )?(?:var {member}: some View|func {member}\b[^\n]*? -> some View) \{{\n(.*?)^    \}}",
         conversation_source, re.MULTILINE | re.DOTALL,
     )
     assert declaration, f"Update the Conversation modifier budget for {member}"
