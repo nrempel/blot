@@ -375,6 +375,46 @@ final class Store: ObservableObject {
         #endif
     }
 
+    /// Set by the app from the channel's GitHub binding. Store reads are anonymous only.
+    var usesPrivateGitHub: (UUID) -> Bool = { _ in false }
+
+    /// Why a saved or scheduled check can't run in this channel, or nil when it can.
+    /// Views ask this before offering an action, so no button leads to a refusal.
+    func anonymousCheckRefusal(in id: UUID) -> String? {
+        usesPrivateGitHub(id)
+            ? "This channel reads GitHub with a connected account, and saved checks run without one. Preview the commits again from the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            : nil
+    }
+
+    /// What the composer does with a recognized check command. It is always
+    /// handled locally: a command that can't run here is explained, never sent as chat.
+    enum TimingOffer: Equatable {
+        case review(CheckTiming)
+        case unavailable(CheckTiming, reason: String)
+
+        /// The repository to preview instead. Opening the commit review with it continues
+        /// from the same reviewed boundary the refused check would have used.
+        var proposal: CheckTiming {
+            switch self {
+            case .review(let proposal), .unavailable(let proposal, _): return proposal
+            }
+        }
+
+        var continuing: String? {
+            if case .unavailable(let proposal, _) = self { return proposal.permission.repo }
+            return nil
+        }
+    }
+
+    /// A one-time check typed in the composer is anonymous too.
+    func timingOffer(_ proposal: CheckTiming?) -> TimingOffer? {
+        guard let proposal else { return nil }
+        if case .once = proposal.action, let reason = anonymousCheckRefusal(in: proposal.channel) {
+            return .unavailable(proposal, reason: reason)
+        }
+        return .review(proposal)
+    }
+
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
         #if os(iOS)
             try await ReminderDelegate.post(notice)
@@ -2590,7 +2630,9 @@ final class Store: ObservableObject {
             guard let permission = origin.onReturn, permission.background == true,
                 permission.onAppReturn == true, permission.owner == state.owner,
                 permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
-                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true,
+                // A bound channel is never read anonymously. Skip it so the others keep their turn.
+                !usesPrivateGitHub(origin.id)
             else { return false }
             return origin.nextReview(for: permission.repo, now: now) != nil
         }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
@@ -2962,6 +3004,8 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
+        // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
+        if let refusal = anonymousCheckRefusal(in: destination) { throw Problem(refusal) }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),

@@ -776,8 +776,8 @@ extension GitHubWriteAccess {
             let info = Bundle.main.infoDictionary ?? [:]
             guard
                 let config = GitHubWriteConfig(
-                    clientID: info["BlotGitHubClientID"] as? String,
-                    slug: info["BlotGitHubAppSlug"] as? String)
+                    clientID: info["BlotGitHubWriteClientID"] as? String,
+                    slug: info["BlotGitHubWriteAppSlug"] as? String)
             else { return nil }
             return GitHubWriteAccess(
                 config: config, vault: GitHubWriteKeychain(), transport: GitHubWriteWire())

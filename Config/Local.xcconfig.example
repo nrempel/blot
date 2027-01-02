@@ -9,10 +9,16 @@ BLOT_BUNDLE_ID = com.example.blot
 // entitlement from both targets and disables the Share extension's handoff.
 // BLOT_FREE_TEAM = YES
 
-// Optional. Publishing reviewed comments and pull requests to GitHub needs your own GitHub App
-// with device flow enabled. See docs/providers.md#github-writes. Never put a client secret here.
-// BLOT_GITHUB_CLIENT_ID = Iv23liYOURCLIENTID
-// BLOT_GITHUB_APP_SLUG = your-app-name
+// Optional. Publishing reviewed comments and pull requests to GitHub needs a second GitHub App of
+// your own with device flow enabled, separate from the read-only one below.
+// See docs/providers.md#github-writes. Never put a client secret here.
+// BLOT_GITHUB_WRITE_CLIENT_ID = Iv23liYOURWRITECLIENTID
+// BLOT_GITHUB_WRITE_APP_SLUG = your-publishing-app-name
+
+// Optional: enable read-only private GitHub with your own GitHub App
+// registration (see docs/providers.md). The client ID is public, not a secret.
+// BLOT_GITHUB_CLIENT_ID = Iv23liYourClientID
+// BLOT_GITHUB_APP_SLUG = your-app-slug
 
 // Uncomment to build optional iCloud sync. It needs a paid team and an iCloud
 // container for this bundle ID. See docs/sync.md.
