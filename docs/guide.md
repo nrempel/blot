@@ -471,6 +471,14 @@ You can also search by request, repository, coverage note, commit or pull reques
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
 
+## Glance at work from iOS
+
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+
+Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.
+
+The widget picks its last answer from channel history Blot has already loaded. Open a quiet channel in Blot to load its saved history.
+
 ## Use Blot on a second device
 
 History stays on your iPhone unless you turn on sync. Open the channel title and choose **iCloud sync**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
