@@ -94,11 +94,6 @@ struct VoiceConversationEngine {
         }
     }
 
-    mutating func acceptConsent() {
-        guard state == .consent else { return }
-        beginListening()
-    }
-
     mutating func beginListening() {
         guard state != .idle else { return }
         state = .listening
@@ -156,26 +151,6 @@ struct VoiceConversationEngine {
         sentences.reset()
         state = .listening
         partialTranscript = partialText
-    }
-
-    mutating func handleInterruptionBegan() { pause(.interrupted) }
-
-    mutating func handleInterruptionEnded(shouldResume: Bool) {
-        if state == .paused(.interrupted), shouldResume { beginListening() }
-    }
-
-    mutating func handleRouteChange(oldDeviceUnavailable: Bool) {
-        if oldDeviceUnavailable { pause(.routeChanged) }
-    }
-
-    mutating func handleOffline() { pause(.offline) }
-
-    mutating func handleOnline() {
-        if state == .paused(.offline) { beginListening() }
-    }
-
-    mutating func handlePermissionDenied(canOpenSettings: Bool) {
-        pause(.permissionDenied(canOpenSettings: canOpenSettings))
     }
 
     mutating func pause(_ reason: VoicePauseReason) {
