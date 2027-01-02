@@ -460,6 +460,7 @@ enum ProactiveChecks {
 
         // Older builds could mute a channel without clearing its saved level.
         store.channel.muteResults = true
+        assert(store.channelAlerts(for: channelID).label(muted: true) == "Results muted")
         do {
             try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
                 store.channel.alerts = .inBlotOnly
@@ -515,6 +516,7 @@ enum ProactiveChecks {
 
         // Choosing an alert on a muted channel turns it back on and saves the choice
         try await reloaded.setChannelAlerts(.inBlotOnly, in: channelID, muted: true) { false }
+        assert(reloaded.channelAlerts(for: channelID).label(muted: true) == "Muted")
         assert(Store(localFolder: dir).channel.muteResults == true)
         assert(!reloaded.setChannelAlerts(.whenSomethingChanges, for: channelID))
         try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }

@@ -34,14 +34,22 @@ struct ChannelAlertsSection: View {
                 row(choice.label, selected: choice == alerts && !muted) { changeAlerts(choice) }
                     .accessibilityIdentifier(identifier(for: choice))
             }
-            row("Muted", selected: muted) { changeAlerts(.inBlotOnly, mute: true) }
+            row("Muted", selected: muted && !alerts.isEnabled) { changeAlerts(.inBlotOnly, mute: true) }
                 .accessibilityIdentifier("alerts-muted")
         } footer: {
-            Text(
-                notice
-                    ?? (muted
-                        ? "No notifications, and finished results stay out of Needs you. Decisions and reminders still show in Blot."
-                        : "Updates and receipts stay in Blot even when notifications are off."))
+            if let notice {
+                Text(notice)
+            } else if muted && alerts.isEnabled {
+                Text(
+                    "Results are muted, but you can still get alerts for decisions and reminders. Choose Muted to turn off channel alerts."
+                )
+            } else if muted {
+                Text(
+                    "No channel alerts, and finished results stay out of Needs you. Decisions and reminders still show in Blot."
+                )
+            } else {
+                Text("Updates and receipts stay in Blot even when notifications are off.")
+            }
         }
         .disabled(requesting || store.identityMismatch || store.locked)
         .deferReminderNavigation(while: requesting)

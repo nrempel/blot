@@ -164,6 +164,8 @@ Keep Blot open. Tap the alert to open the worker thread, then use Back to see th
 
 **Alerts.** Tap a channel title and open **Channel options → Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), **When something changes** (Needs you items plus finished results), or **Muted** (no channel notifications, and finished results stay out of Needs you). If a choice can’t be saved, Blot says “Couldn't save. Try again.” and keeps the earlier choice and your quiet hours. Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
 
+If you see **Results muted** from an earlier version, decisions and reminders can still trigger alerts. Choose **Muted** to turn off channel alerts as well.
+
 Use **Quiet hours** to set a shared quiet window. Reminders and scheduled alerts that fall inside move to the end of the window. Some repeating reminders resume when you reopen Blot.
 
 If OpenAI says your account or workspace is ineligible, new ChatGPT requests pause across its channels. Your drafts and history stay here. Tap **Check access → Choose account** to switch workspaces. If your eligibility changes, use **Check access** to reload models. Blot won’t repeat the rejected message. Any separate usage limit still applies.

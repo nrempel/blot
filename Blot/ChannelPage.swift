@@ -307,7 +307,7 @@ struct ChannelPage: View {
         } label: {
             LabeledContent(
                 "Alerts",
-                value: channel.muteResults == true ? "Muted" : store.channelAlerts(for: channel.id).label)
+                value: store.channelAlerts(for: channel.id).label(muted: channel.muteResults == true))
         }
         .accessibilityIdentifier("proactive-updates-link")
         if !store.tour || github.fictional {
