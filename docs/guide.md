@@ -39,15 +39,13 @@ Put the responsibility in Home’s **About this channel** and decide what Blot m
 
 Choose **Continue with ChatGPT** and review how Blot uses your plan. After sign-in, start in **General**. Choose a starter or write your own message, then tap **Send** when a model is ready. Choosing a starter only fills the draft.
 
-Open **Channels → New channel**. Answer **What should this channel look after?**, then give it a name. Leave the name blank to use the first words of your sentence. A newly written role is included in replies by default: OpenAI receives it with messages you send in that channel. Turn off **Use in replies** to keep it private. Writing a role grants no access and schedules no work.
-
-On an iPhone where Apple Intelligence is switched on and ready, **Suggest a name and shorter role** appears once you have described the role. It proposes a short name and a one-line version of the role using Apple’s model on the iPhone itself. Tap a suggestion to use it, or ignore it. Nothing happens until you tap, and the button is simply absent where the model is not available.
+Open **Channels → New channel**. Tap a suggestion such as **Trip** or **Home** to start immediately, or type what you’d like the channel to look after. Blot suggests a name and icon on this iPhone. Change either inline, then tap **Create** or press Return. A newly written role is included in replies by default: OpenAI receives it with messages you send in that channel. Turn off **Use in replies** on the channel page to keep it private. Writing a role grants no access and schedules no work.
 
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
 
-Tap the channel title to open its page. In an empty channel, tap **Tell Blot a little more…** to describe what it should look after. **About this channel** shows that description and whether it goes to OpenAI. **Coming up** shows follow-ups, checks, reminders and saved requests. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items.
+Tap the channel title to open its page. Choose **Add a purpose** in an empty channel, or **Change icon** to pick a different symbol. **About this channel** shows the purpose and whether it goes to OpenAI. **Coming up** shows follow-ups, checks, reminders and saved requests. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items.
 
 Expand **Channel options** for **Alerts**, **Connections**, **Memory** (recent messages and answer sharing) and **Manage** (rename, pin, share the transcript, archive, clear or delete). Archiving moves the channel to **Archive** in the sidebar. Scheduled reminders continue. You can restore the channel from **Manage**.
 
@@ -224,7 +222,9 @@ Speak, then tap the stop button. Your words follow anything already in the draft
 
 Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied the microphone, Blot links to Settings and leaves the draft alone.
 
-The waveform beside the microphone starts a voice conversation instead, which sends what you say. It’s hidden while you dictate.
+The waveform beside the microphone starts a full-screen voice conversation instead. Once you allow the microphone, Blot listens right away. The orb and live captions show when Blot is listening, thinking or speaking. Use **Mute** to turn off the microphone without ending the conversation, **Interrupt** to stop a reply, or **End** or **Show chat** to return to the channel. The text of what you said and Blot's reply stay there. Voice pauses if a decision needs you; choose **Review in chat** to review it on screen.
+
+The waveform is hidden while you dictate.
 
 Dictation uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
 

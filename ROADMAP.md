@@ -14,7 +14,12 @@ Blot is a free, open-source personal assistant for iPhone. [Install from source]
 
 ## Still open
 
+- **Multi-model accounts:** [Design and provider matrix](docs/research/multi-model-2027-01-02.md), then a behavior-preserving Swift provider layer, then Claude Messages/Managed Agents and Grok chat/Cloud Agents. ChatGPT plan chat stays the no-key default. One model picker and **Settings → Accounts** make user-owned OpenAI, Claude and Grok keys optional; chat uses a key only on explicit model selection. Each answer and hosted card shows provider and payer. No silent fallback or Blot server; keys stay per provider/account in device-only Keychain, never synced, logged, exported or sent to a model.
+
 - **Scheduled computer jobs ([#74](https://github.com/nrempel/blot/pull/74)):** new schedules are blocked until OpenAI supports a per-run spending limit. Verify capped creation, runs, receipts and alerts before enabling setup. The local test server simulates future support; [one-time repeats and existing job controls](docs/guide.md#repeat-a-computer-task-on-a-schedule) remain available.
 - [D9 cut and polish](docs/design.md#d9-cut-and-polish), [physical-iPhone verification](docs/device-checks.md), and [TestFlight](docs/release.md).
 
-**Parked:** Grok and Gemini.
+## Later
+
+- **Blot subscription:** Evaluate an opt-in, open-source offering with an open-weight/open-code model and hosted computers such as Cloudflare. It would plug into the same provider protocol with account type **Blot subscription**, its own payer label and capability flags. Not a fallback; no server or subscription is built in this rollout.
+- **Parked:** Gemini.

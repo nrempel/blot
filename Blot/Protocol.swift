@@ -1432,16 +1432,35 @@ struct DeviceCall {
     ) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
-        let invalid = Problem(
+        guard calls.count == 1, let call = calls.first,
+            call["namespace"] as? String == "blot",
+            let id = call["call_id"] as? String,
+            let args = call["arguments"] as? String
+        else { throw Self.invalid(round: round, pagesOpened: pagesOpened) }
+        try self.init(
+            function: ProviderFunctionCall(id: id, name: call["name"] as? String ?? "", arguments: args),
+            round: round, allowSecond: allowSecond, data: data, afterClock: afterClock,
+            remainingData: remainingData, pagesLeft: pagesLeft, pagesOpened: pagesOpened)
+    }
+
+    private static func invalid(round: Int, pagesOpened: Int) -> Problem {
+        Problem(
             round == 0 && pagesOpened == 0
                 ? "Unsupported tool request. Nothing was executed."
                 : "Blot stopped before running another device check.")
-        let name = calls.first?["name"] as? String ?? ""
+    }
+
+    init(
+        function: ProviderFunctionCall, round: Int, allowSecond: Bool = false, data: Bool = false,
+        afterClock: Bool = false, remainingData: Set<DeviceDataKind>? = nil,
+        pagesLeft: Int = 0, pagesOpened: Int = 0
+    ) throws {
+        let invalid = Self.invalid(round: round, pagesOpened: pagesOpened)
+        let name = function.name
+        let id = function.id
+        let args = function.arguments
         let chained = round == 1 && data && afterClock && DeviceDataQuery.names.contains(name)
-        guard calls.count == 1, let call = calls.first,
-            call["namespace"] as? String == "blot",
-            let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
-            let args = call["arguments"] as? String, args.utf8.count <= 2048,
+        guard !id.isEmpty, id.utf8.count <= 512, args.utf8.count <= 2048,
             Untrusted.withinDepth(Data(args.utf8)),
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }

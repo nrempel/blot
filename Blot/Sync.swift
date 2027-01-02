@@ -133,6 +133,7 @@ actor InMemorySyncBackend: SyncBackend {
 enum SyncFields {
     struct ChannelFields: Codable, Equatable {
         var name: String
+        var icon: String?
         var pinned: Bool
         var archived: Bool
         var archivedAt: Int64?
@@ -195,7 +196,7 @@ enum SyncFields {
     }
 
     static let keys: [SyncRecord.Kind: Set<String>] = [
-        .channel: ["name", "pinned", "archived", "archivedAt", "archivedBy", "recentMessages"],
+        .channel: ["name", "icon", "pinned", "archived", "archivedAt", "archivedBy", "recentMessages"],
         .draft: ["text"],
         .savedDraft: ["saved", "text", "position"],
         .turn: ["date", "prompt", "suggestedDate", "omitFromContext", "workers"],
@@ -283,7 +284,8 @@ struct SyncProjection {
 
     static func fields(_ channel: Channel) -> SyncFields.ChannelFields {
         .init(
-            name: channel.name, pinned: channel.pinned, archived: channel.archived == true,
+            name: channel.name, icon: channel.icon, pinned: channel.pinned,
+            archived: channel.archived == true,
             recentMessages: channel.recentMessages)
     }
 
@@ -580,6 +582,21 @@ struct SyncJournal: Codable {
         }
         waiting = [:]
         var applied = Set<String>()
+        var retainedIcons = Set<String>()
+
+        // An older build may already have advanced past the record carrying this icon.
+        for i in state.channels.indices {
+            let name = SyncRecord.name(.channel, state.channels[i].id)
+            guard let entry = entries[name], !entry.deleted, let extra = entry.extra,
+                let fields = (try? JSONSerialization.jsonObject(with: extra)) as? [String: Any],
+                let icon = fields["icon"] as? String
+            else { continue }
+            entries[name]?.extra = SyncFields.unknown(extra, kind: .channel)
+            guard state.channels[i].icon == nil else { continue }
+            state.channels[i].icon = icon
+            applied.insert(name)
+            outcome.changed = true
+        }
 
         func index(_ channel: UUID) -> Int? { state.channels.firstIndex { $0.id == channel } }
         func location(_ turn: UUID, in channel: Int) -> Int? {
@@ -865,11 +882,17 @@ struct SyncJournal: Codable {
                 if let i = index(record.id) {
                     let optedOut = contested && state.channels[i].recentMessages == false
                     state.channels[i].name = fields.name
+                    if let icon = fields.icon {
+                        state.channels[i].icon = icon
+                    } else if state.channels[i].icon != nil {
+                        retainedIcons.insert(record.name)
+                    }
                     state.channels[i].pinned = fields.pinned
                     state.channels[i].archived = fields.archived ? true : nil
                     state.channels[i].recentMessages = optedOut ? false : fields.recentMessages
                 } else {
-                    var channel = Channel(id: record.id, name: fields.name, pinned: fields.pinned)
+                    var channel = Channel(
+                        id: record.id, name: fields.name, icon: fields.icon, pinned: fields.pinned)
                     channel.archived = fields.archived ? true : nil
                     channel.recentMessages = fields.recentMessages
                     state.channels.append(channel)
@@ -1123,10 +1146,17 @@ struct SyncJournal: Codable {
             refused.refused = true
             return refused
         }
-        // Record what the local copy now holds, so applying a change is never an edit to send back.
+        // Record what was synced. An icon retained over an older payload still needs to upload.
         let projection = SyncProjection(state)
         for name in applied {
             guard let item = projection.items[name], entries[name]?.deleted == false else { continue }
+            if retainedIcons.contains(name),
+                var fields = SyncFields.decode(SyncFields.ChannelFields.self, from: item.payload)
+            {
+                fields.icon = nil
+                entries[name]?.digest = SyncFields.digest(SyncFields.encode(fields))
+                continue
+            }
             entries[name]?.digest = SyncFields.digest(item.payload)
         }
         outcome.state = state
@@ -1185,7 +1215,7 @@ struct SyncJournal: Codable {
 /// docs/sync.md both use these lines.
 enum SyncDisclosure {
     static let synced = [
-        "Channel names, pins, archive state and whether a channel uses earlier messages",
+        "Channel names, icons, pins, archive state and whether a channel uses earlier messages",
         "Messages: your requests, answers, task notes and source links",
         "The unsent draft in each channel and saved drafts",
         "Channel briefs, including decisions and follow-ups",
