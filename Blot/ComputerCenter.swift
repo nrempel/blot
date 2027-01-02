@@ -7,19 +7,22 @@ import Foundation
 struct ComputerNotice: Equatable, Sendable {
     let task: UUID
     let state: ComputerTask.State
+    /// The alerts choice of the channel that holds the task.
+    var alerts = ChannelAlerts.inBlotOnly
 
     var identifier: String { "computer." + task.uuidString }
 
     static func target(_ identifier: String) -> UUID? {
         identifier.hasPrefix("computer.") ? UUID(uuidString: String(identifier.dropFirst(9))) : nil
     }
-    /// The shared fixed alert text, held back during quiet hours. No prompt,
-    /// answer, site or account detail leaves the app.
+    /// The shared fixed alert text, posted only when the channel's alerts
+    /// choice allows it and never in quiet hours. No prompt, answer, site or
+    /// account detail leaves the app.
     func notification(quietHours: QuietHours, at date: Date, calendar: Calendar = .current)
         -> ProactiveNotification?
     {
         ProactiveNotification.plan(
-            kind: state == .ready ? .resultReady : .needsYou, channelAlerts: .whenSomethingChanges,
+            kind: state == .ready ? .resultReady : .needsYou, channelAlerts: alerts,
             quietHours: quietHours, at: date, assignmentID: task, calendar: calendar
         ).map {
             ProactiveNotification(
@@ -151,7 +154,9 @@ struct ComputerSetup: Identifiable, Equatable {
             if store.state.selected != store.state.channels[place.channel].id || store.wasInBackground {
                 store.state.channels[place.channel].unread = true
             }
-            let notice = ComputerNotice(task: id, state: task.state)
+            let notice = ComputerNotice(
+                task: id, state: task.state,
+                alerts: store.channelAlerts(for: store.state.channels[place.channel].id))
             let notify = services.notify
             Task { await notify(notice) }
         }
