@@ -2563,3 +2563,10 @@ Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blo
 **Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
 
 No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
+
+## 2027-01-02 — D2 Ink and glass
+
+- Reused the type, ink, motion and haptic tokens, glass fallback, BrushLine, and previewable seal press, drying beads, count drop, receipt stamp and nap in `Blot/Ink/`. `Ink.swift` uses the shared companion haptic and writing-surface glass while retaining the solid, outlined Increase Contrast surface.
+- Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
+- `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
+- D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
