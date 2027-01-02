@@ -8,6 +8,8 @@ import Foundation
 enum Route: Hashable {
     case worker(WorkerRoute)
     case docs(UUID)
+    case channelPage(UUID, item: UUID?)
+    case channelResults(UUID)
 
     var worker: WorkerRoute? {
         if case .worker(let route) = self { route } else { nil }
@@ -54,23 +56,23 @@ enum Sheet: Identifiable {
         let channel: UUID
         let draft: String?
         let item: BriefItem
+        var editing = false
     }
 
     case accounts
     case answerCapture(AnswerCapture)
     case attachment
-    case brief(item: UUID? = nil)
     case briefEntry(Capture)
     case channels
     case computer(ComputerSetup)
-    case details
+    case consent(SearchConsent?)
     case docsWatch(DocsWatch)
     case document(DocumentChoice)
     case documentation
     case draftReview(DraftReview)
-    case drafts
     case followUpDraft(FollowUpReview)
     case format(FormatRequest)
+    case google(UUID)
     case home(HomeRequest)
     case microsoft(UUID)
     case newChannel(ChannelDraft)
@@ -95,18 +97,17 @@ enum Sheet: Identifiable {
         case .accounts: "accounts"
         case .answerCapture(let capture): "answerCapture-" + capture.id.uuidString
         case .attachment: "attachment"
-        case .brief: "brief"
         case .briefEntry(let capture): "briefEntry-" + capture.item.id.uuidString
         case .channels: "channels"
         case .computer(let setup): "computer-" + setup.id.uuidString
-        case .details: "details"
+        case .consent: "consent"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
         case .document(let choice): "document-" + choice.id.uuidString
         case .documentation: "documentation"
         case .draftReview(let review): "draftReview-" + review.id.uuidString
-        case .drafts: "drafts"
         case .followUpDraft(let review): "followUpDraft-" + review.id.uuidString
         case .format(let request): "format-" + request.id.uuidString
+        case .google(let channel): "google-" + channel.uuidString
         case .home(let request): "home-" + request.id.uuidString
         case .microsoft(let channel): "microsoft-" + channel.uuidString
         case .newChannel(let draft): "newChannel-" + draft.id.uuidString
@@ -131,7 +132,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .computer, .microsoft, .voice: true
+        case .accounts, .computer, .google, .microsoft, .voice: true
         default: false
         }
     }

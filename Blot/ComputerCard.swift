@@ -57,6 +57,13 @@ private struct ComputerCard: View {
                     .secondary)
             }
             Text(task.prompt).font(.subheadline)
+            if let connections = task.connections, !connections.isEmpty {
+                Text(
+                    "Can read from " + connections.map { $0.host + " · " + $0.label }.joined(separator: ", ")
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("computer-connections")
+            }
             if task.note != task.state.rawValue {
                 Text(task.note).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("computer-note")
@@ -102,7 +109,7 @@ private struct ComputerCard: View {
             step.shot.flatMap { folder.url($0, task: task.id) }.map { (step, $0) }
         }
         if task.session != nil || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
-            || !task.files.isEmpty
+            || !task.files.isEmpty || task.connections?.isEmpty == false
         {
             DisclosureGroup("How this was made · untrusted") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -117,6 +124,16 @@ private struct ComputerCard: View {
                         .font(.footnote)
                     } else if task.testServer != true {
                         Text(ComputerConfiguration.unreportedCost).font(.footnote)
+                    }
+                    if let connections = task.connections, !connections.isEmpty {
+                        Text("Servers you let this task read from").font(.caption).foregroundStyle(.secondary)
+                        ForEach(connections) { connection in
+                            Text(connection.host + " · " + connection.tools.joined(separator: ", "))
+                                .font(.footnote)
+                        }
+                        Text(
+                            "OpenAI connected with the sign-in in your vault. Blot didn’t see the calls, so it can’t confirm which were made."
+                        ).font(.footnote)
                     }
                     if !task.approvedOrigins.isEmpty {
                         Text("Sites you allowed for this task").font(.caption).foregroundStyle(.secondary)
@@ -316,6 +333,25 @@ private struct ComputerRequest: View {
                         .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("Decline", role: .destructive) { reply(.decline) }
                 }
+            case .tool:
+                let known = task.connections?.first { $0.name == action.server }
+                Text("Allow this read from a connected server?").font(.subheadline.weight(.semibold))
+                Text((known.map { $0.host + " · " + $0.label } ?? action.server ?? "Unknown server"))
+                    .font(.footnote)
+                Text(action.name ?? "Unnamed tool").font(.body.monospaced())
+                    .accessibilityIdentifier("computer-tool")
+                if let arguments = action.arguments {
+                    Text("Sent with it (untrusted): " + arguments).font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                if !task.permits(action) {
+                    Text("This isn’t a read-only tool you allowed for this task, so it can only be denied.")
+                        .font(.footnote)
+                }
+                HStack(spacing: 16) {
+                    Button("Allow once") { reply(.tool(approve: true)) }.disabled(!task.permits(action))
+                    Button("Deny", role: .destructive) { reply(.tool(approve: false)) }
+                }
             case .function:
                 Text("The agent asked for a tool Blot doesn’t offer").font(.subheadline.weight(.semibold))
                 Text(action.name ?? "").font(.footnote.monospaced())
@@ -335,15 +371,12 @@ private struct ComputerRequest: View {
     }
 }
 
-/// The only place the optional key is entered. Shown when a request needs a
-/// computer, never at onboarding.
 struct ComputerSetupSheet: View {
     @ObservedObject var computers: ComputerCenter
     let setup: ComputerSetup
     @Environment(\.dismiss) private var dismiss
-    @State private var key = ""
-    @State private var problem: String?
-    @State private var confirmingDelete = false
+    @State private var sources = [ComputerConnection]()
+    @State private var reading = Set<UUID>()
 
     var body: some View {
         NavigationStack {
@@ -372,82 +405,150 @@ struct ComputerSetupSheet: View {
                             "Organization", value: computers.identity?.organization ?? "Not reported")
                         LabeledContent(
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
-                        if confirmingDelete {
-                            let open = computers.openTasks.count
-                            Text(
-                                open == 0
-                                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
-                                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
-                            ).font(.footnote)
-                            if open > 0 {
-                                Button(
-                                    "Stop " + String(open) + " task(s), then delete key", role: .destructive
-                                ) {
-                                    confirmingDelete = false
-                                    Task { problem = await computers.disconnect(stopping: true) }
+                        ComputerKeyRemoval(computers: computers, title: "Delete key from this iPhone")
+                    }
+                    if !sources.isEmpty {
+                        Section {
+                            ForEach(sources) { source in
+                                let chosen = reading.contains(source.account)
+                                Button {
+                                    if chosen {
+                                        reading.remove(source.account)
+                                    } else {
+                                        reading.insert(source.account)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(source.host + " · " + source.label)
+                                        Spacer()
+                                        if chosen { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                    }
                                 }
+                                .accessibilityAddTraits(chosen ? .isSelected : [])
                             }
-                            Button(open > 0 ? "Delete key only" : "Delete key", role: .destructive) {
-                                confirmingDelete = false
-                                Task { problem = await computers.disconnect(stopping: false) }
-                            }.accessibilityIdentifier("computer-delete-confirm")
-                            Button("Keep key") { confirmingDelete = false }
-                        } else {
-                            Button("Delete key from this iPhone", role: .destructive) {
-                                confirmingDelete = true
-                            }
-                        }
-                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+                        } header: {
+                            Text("Let this task read from")
+                        } footer: {
+                            Text(
+                                "Not used unless you choose it here. OpenAI connects with the sign-in in your vault and may call only that server’s read-only tools. What it reads goes to the model, and a page the task opens could try to make it repeat that elsewhere."
+                            )
+                        }.accessibilityIdentifier("computer-sources")
                     }
                     Section {
                         Button("Start on OpenAI’s computer") {
-                            computers.start(setup)
-                            dismiss()
+                            if reading.isEmpty {
+                                computers.start(setup)
+                                dismiss()
+                            } else {
+                                // The sheet closes itself once the task is saved.
+                                let chosen = reading
+                                Task { await computers.start(setup, reading: chosen) }
+                            }
                         }.accessibilityIdentifier("computer-start")
                     }
                 } else {
-                    Section {
-                        Link(
-                            "1. Create a key at platform.openai.com/api-keys",
-                            destination: URL(string: "https://platform.openai.com/api-keys")!)
-                        Text(
-                            "2. Choose Restricted and allow only api.agents.read, api.agents.write and api.responses.write."
-                        )
-                        Text(
-                            "3. Set a monthly hard spend limit on the key, and on its project under Limits, before you paste it."
-                        )
-                        Link(
-                            "Pro and Business plans may include API credits",
-                            destination: URL(
-                                string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
-                    } header: {
-                        Text("Set up your own API key")
-                    }.font(.footnote)
-                    Section {
-                        SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled().accessibilityIdentifier("computer-key")
-                        Button(computers.checking ? "Checking…" : "Check and save key") {
-                            let entered = key
-                            Task {
-                                problem = await computers.connect(entered)
-                                if problem == nil { key = "" }
-                            }
-                        }
-                        .disabled(key.isEmpty || computers.checking)
-                        .accessibilityIdentifier("computer-connect")
-                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
-                    } footer: {
-                        Text(
-                            "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
-                        )
-                    }
+                    ComputerKeyEntry(computers: computers)
                 }
             }
             .navigationTitle("Use a computer")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: computers.connected) { sources = await computers.sources() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+        }
+    }
+}
+
+struct ComputerKeyEntry: View {
+    @ObservedObject var computers: ComputerCenter
+    var onSaved: () -> Void = {}
+    @State private var key = ""
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Link(
+                "1. Create a key at platform.openai.com/api-keys",
+                destination: URL(string: "https://platform.openai.com/api-keys")!)
+            Text(
+                "2. Choose Restricted and allow only api.agents.read, api.agents.write and api.responses.write."
+            )
+            Text(
+                "3. Set a monthly hard spend limit on the key, and on its project under Limits, before you paste it."
+            )
+            Link(
+                "Pro and Business plans may include API credits",
+                destination: URL(
+                    string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
+        } header: {
+            Text("Set up your own API key")
+        }.font(.footnote)
+        Section {
+            SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
+                .autocorrectionDisabled().accessibilityIdentifier("computer-key")
+            Button(computers.checking ? "Checking…" : "Check and save key") {
+                let entered = key
+                Task {
+                    problem = await computers.connect(entered)
+                    if problem == nil {
+                        key = ""
+                        onSaved()
+                    }
+                }
+            }
+            .disabled(key.isEmpty || computers.checking)
+            .accessibilityIdentifier("computer-connect")
+            if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+        } footer: {
+            Text(
+                "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
+            )
+        }
+    }
+}
+
+struct ComputerKeyRemoval: View {
+    @ObservedObject var computers: ComputerCenter
+    let title: String
+    @State private var problem: String?
+    @State private var confirmingDelete = false
+    @State private var removing = false
+
+    var body: some View {
+        if confirmingDelete {
+            let open = computers.openTasks.count
+            Text(
+                open == 0
+                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
+                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
+            ).font(.footnote)
+            if open > 0 {
+                Button(
+                    "Stop " + String(open) + " task(s), then delete key", role: .destructive
+                ) {
+                    remove(stopping: true)
+                }.disabled(removing)
+            }
+            Button(open > 0 ? "Delete key only" : "Delete key", role: .destructive) {
+                remove(stopping: false)
+            }.disabled(removing).accessibilityIdentifier("computer-delete-confirm")
+            Button("Keep key") { confirmingDelete = false }.disabled(removing)
+        } else {
+            Button(title, role: .destructive) {
+                confirmingDelete = true
+            }
+        }
+        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+    }
+
+    private func remove(stopping: Bool) {
+        guard !removing else { return }
+        removing = true
+        Task {
+            problem = await computers.disconnect(stopping: stopping)
+            removing = false
+            confirmingDelete = problem != nil
         }
     }
 }

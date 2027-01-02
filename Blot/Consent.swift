@@ -1,6 +1,63 @@
 import SwiftUI
 
+struct ConsentSheet: View {
+    let proposal: ConsentProposal
+    var canContinue = true
+    var primaryIdentifier = "consent-continue"
+    var extra: String? = nil
+    var relatedLink: (title: String, destination: URL)? = nil
+    let proceed: () -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        List {
+            Section("What is sent") { Text(verbatim: proposal.whatIsSent) }
+            Section("To whom") { Text(verbatim: proposal.toWhom) }
+            Section("Who pays") { Text(verbatim: proposal.whoPays) }
+            if let relatedLink { Link(relatedLink.title, destination: relatedLink.destination) }
+            if let extra { Section { Text(extra).foregroundStyle(.secondary) } }
+        }
+        .navigationTitle(proposal.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 0) {
+                Button(action: proceed) {
+                    Text(proposal.primaryAction)
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(uiColor: .label))
+                .foregroundStyle(Color(uiColor: .systemBackground))
+                .disabled(!canContinue)
+                .accessibilityIdentifier(primaryIdentifier)
+                Button(proposal.cancelAction, role: .cancel, action: cancel)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("consent-cancel")
+            }
+            .padding([.horizontal, .top])
+            .background(.bar)
+        }
+    }
+}
+
 extension Conversation {
+    func consentContent(_ search: SearchConsent?) -> some View {
+        let proposal =
+            search.map {
+                ConsentProposal.webSearch(account: $0.account, model: $0.model.label, query: $0.draft.text)
+            } ?? .chatGPTPlan(includesWebSearch: store.searchEnabled)
+        return NavigationStack {
+            ConsentSheet(
+                proposal: proposal,
+                proceed: {
+                    router.dismiss()
+                    if let search { store.search(search) } else { signIn() }
+                },
+                cancel: { router.dismiss() }
+            )
+        }
+    }
+
     var resumeMessage: String {
         #if DEBUG
             if store.testServerMode {
@@ -24,7 +81,7 @@ extension Conversation {
                 return
             }
         #endif
-        consent = true
+        router.present(.consent(nil))
     }
 
     func signIn() {

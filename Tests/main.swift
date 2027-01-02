@@ -19,6 +19,11 @@ if CommandLine.arguments.contains("--storage") {
     exit(EXIT_SUCCESS)
 }
 
+if CommandLine.arguments.contains("--archive-compatibility") {
+    try ArchiveCompatibilityChecks.run()
+    exit(EXIT_SUCCESS)
+}
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -588,6 +593,7 @@ assert(decisionRoom.turns[1].ordinaryAnswer == nil)
 print("Conversation presentation, blocked priority and generation-safe resolution passed")
 
 // Registered suites — one call per line, sorted alphabetically by symbol.
+try ArchiveCompatibilityChecks.run()
 try await ChannelPageChecks.run()
 try await ComposerChecks.run()
 try await ConnectorChecks.run()
@@ -598,6 +604,8 @@ try await EvidenceCardChecks.run()
 try await FakeResponsesChecks.run()
 try await GitHubChecks.run()
 try await GitHubWriteChecks.run()
+try await GoogleChecks.run()
+try await HandoffChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()
@@ -624,6 +632,7 @@ try await HistoryChecks.weeklyInstructions()
 try await InferenceChecks.checkBrokenResponses()
 try await InferenceChecks.checkWeb()
 try await InferenceChecks.run()
+try await InvestigationChecks.run()
 try LiveSurfaceChecks.check()
 try LivingDocumentChecks.run()
 try LivingDocumentChecks.store()
@@ -633,7 +642,7 @@ try await ProactiveChecks.run()
 try await PropertyChecks.run()
 try await RecoveryChecks.run()
 try RouterChecks.run()
-try RoutineChecks.run()
+try await RoutineChecks.run()
 try await SecondMessageChecks.run()
 try await SecurityChecks.run()
 try await SessionChecks.checkPlanJourney()
@@ -663,6 +672,7 @@ try WorkerChecks.checkDraftCheckpoints()
 try await WorkerChecks.checkDraftReview()
 try await WorkerChecks.checkErasure()
 try await WorkerChecks.checkFormatExample()
+try await WorkerChecks.checkGoogleReads()
 try await WorkerChecks.checkImport()
 try await WorkerChecks.checkIncompleteResponse()
 try await WorkerChecks.checkLiveComparisonReply()
@@ -720,6 +730,7 @@ try await checkSnapshots()
 try checkSoloPlan()
 try await checkSuccessorAlerts()
 try checkTextComparison()
+try await checkVaults()
 try await checkVoiceConversation()
 
 // Optional remote checks run last so a network outage cannot mask local failures.

@@ -20,6 +20,8 @@ This is off unless you choose **Use a computer** and add an API key from your ow
 
 When you start a computer task, Blot sends your request directly to OpenAI’s Agents API under your API account. OpenAI runs a web browser on its computer and bills your API account. Blot also sends your decisions about which websites the browser may open, answers you type and, if you choose to sign in to a site, the sign-in details you enter. Blot does not keep those sign-in details. Results, screenshots and files you download are saved on your iPhone. OpenAI keeps the session on your API account until it is deleted or expires. Stopping a task in Blot asks OpenAI to delete it. Deleting the key from Blot does not stop tasks already running. Websites the hosted browser visits receive requests from OpenAI’s computer, not from your iPhone.
 
+If you turn on **Use in background jobs** for a server you connected, Blot asks you to sign in to that server again and sends that sign-in to a credential vault in your own OpenAI API project. OpenAI stores and refreshes it and uses it to read from that server during computer tasks you choose. Turning it off deletes the vault. Blot’s developers never receive it.
+
 ## Public OpenAI Docs and GitHub reads
 
 - **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.
@@ -32,6 +34,14 @@ This is optional and off until you connect a Microsoft account and choose it for
 When you ask about your Outlook mail or calendar in that channel, Blot requests read-only data from Microsoft Graph on your behalf: upcoming events in a date range, message subjects and previews that match a search, or the body of one message. Microsoft receives the request and your IP address. Blot sends the events or messages it read to OpenAI, under your ChatGPT account, so the AI can answer. Blot cannot send mail or change your mailbox or calendar.
 
 Disconnecting in Blot erases the sign-in from your iPhone. Microsoft does not let apps of this kind revoke it remotely, so to end access at Microsoft remove Blot under [My Apps](https://myapps.microsoft.com) for work or school accounts or [account consent](https://account.live.com/consent/Manage) for personal accounts. See the [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement).
+
+## Google Calendar
+
+This is optional and off until you connect a Google account and choose it for a channel. You sign in on Google’s own page; Blot never receives your password. Your Google sign-in is stored only in your iPhone’s Keychain. It is not synced, not sent to OpenAI and not sent to any Blot server, because there is none.
+
+When you ask about your Google calendar in that channel, Blot requests read-only data from Google on your behalf: events on your primary calendar in a date range or events that match a search. Google receives the request and your IP address. Blot sends the event titles, times, places and organizers it read to OpenAI, under your ChatGPT account, so the AI can answer. Blot cannot create, change, answer or delete events. Blot’s use of information received from Google APIs is limited to showing it to you and answering your request.
+
+Disconnecting in Blot erases the sign-in from your iPhone and asks Google to revoke it. You can also remove Blot under [third-party connections](https://myaccount.google.com/connections). See the [Google Privacy Policy](https://policies.google.com/privacy).
 
 See the [OpenAI Privacy Policy](https://openai.com/policies/privacy-policy/) and the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement) for how each provider handles the data it receives. Opening a source link in the browser contacts that website separately.
 

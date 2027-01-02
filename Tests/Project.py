@@ -39,6 +39,8 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
+# The invitation scanner is Debug-only, so the Release text must not mention it.
+assert not any("invitation" in line for line in camera if "name = Release;" in line)
 share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
 assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
 share = share_info["NSExtension"]
@@ -95,7 +97,8 @@ assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
 # OpenAI Docs searches carry no account or identifier, so only they are unlinked.
 assert {row["NSPrivacyCollectedDataType"]: row["NSPrivacyCollectedDataTypeLinked"]
         for row in privacy["NSPrivacyCollectedDataTypes"]} == {
-    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypeDeviceID": True,
+    "NSPrivacyCollectedDataTypeOtherUserContent": True, "NSPrivacyCollectedDataTypePhotosorVideos": True,
+    "NSPrivacyCollectedDataTypeDeviceID": True,
     "NSPrivacyCollectedDataTypeSearchHistory": False}
 for row in privacy["NSPrivacyCollectedDataTypes"]:
     assert row["NSPrivacyCollectedDataTypeTracking"] is False
@@ -166,10 +169,10 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 36),
-    "alerts": (r"\.alert\(", 52),
-    "confirmation dialogs": (r"\.confirmationDialog\(", 29),
-    "toggles": (r"\bToggle\(", 46),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
+    "alerts": (r"\.alert\(", 43),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 27),
+    "toggles": (r"\bToggle\(", 37),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -249,7 +252,8 @@ handoff = Path(".github/workflows/sign-in.yml").read_text()
 assert "github.ref == 'refs/heads/main'" in handoff
 assert "if existing or not create:" in handoff and '["create", *create]' in handoff
 assert "secrets." not in handoff and "upload-artifact" not in handoff
-assert "-configuration Release" in handoff and "SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK" in handoff
+assert "-configuration Release" in handoff
+assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK'" in handoff
 assert "SWIFT_OPTIMIZATION_LEVEL=-Onone" in handoff and "timeout-minutes: 14" in handoff
 assert handoff.index("build-for-testing") < handoff.index("simctl bootstatus") < handoff.index("test-without-building")
 assert '["boot", phone]' not in handoff and "timeout-minutes: 8" in handoff
@@ -264,7 +268,7 @@ assert 'XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")' in pro
 assert "let close = safari.coordinate(" in probe
 dismissal = probe.split("close.tap()", 1)[1].split('print("BlotCheck browser-dismissed")', 1)[0]
 assert "signIn.wait(for: \\.isHittable" in dismissal
-assert 'XCTAssertEqual(draft.value as? String, "Save this draft")' in dismissal
+assert "assertSignedOutGate(app)" in dismissal
 print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
 
 from contextlib import redirect_stdout
@@ -281,9 +285,9 @@ assert output.getvalue().splitlines() == [
     "Error in BlotUITests.swift at line 17",
 ]
 with redirect_stdout(StringIO()):
-    assert milestones(["BlotCheck draft-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
+    assert milestones(["BlotCheck gate-restored", "BlotCheck login-page", "BlotCheck browser-dismissed",
                        "Executed 1 test, with 0 failures"])
-    assert not milestones(["BlotCheck draft-restored", "BlotCheck browser-dismissed",
+    assert not milestones(["BlotCheck gate-restored", "BlotCheck browser-dismissed",
                            "Executed 1 test, with 0 failures"])
 print("Signed-out test logs suppress browser output and require restoration, login, dismissal and a pass")
 

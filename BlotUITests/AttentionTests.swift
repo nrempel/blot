@@ -8,37 +8,43 @@ extension BlotUITests {
             "--tour", "--review-updates", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
         ]
         app.launch()
-        let summary = app.buttons["review-channel-updates"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 12))
-        app.buttons["minimize-updates"].tap()
-        let expand = app.buttons["expand-updates"]
-        XCTAssertTrue(expand.waitForExistence(timeout: 5))
-        XCTAssertFalse(summary.exists)
-        expand.tap()
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        summary.tap()
-        let decision = app.buttons["return-update-Needs you"].firstMatch
-        XCTAssertTrue(decision.waitForExistence(timeout: 5))
-        XCTAssertTrue(decision.label.contains("Funnel comparison"))
-        app.buttons["Done"].tap()
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        summary.tap()
-        XCTAssertTrue(decision.waitForExistence(timeout: 5))
-        decision.tap()
-        let draft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 8))
-        app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(app.buttons["Dismiss summary"].waitForExistence(timeout: 5))
-        XCTAssertFalse(summary.exists)
 
-        // Reading the update leaves its decision pending in Channels.
-        app.buttons["channels"].tap()
-        let shortcut = app.buttons["open-update-Studio"]
-        XCTAssertTrue(shortcut.waitForExistence(timeout: 8))
-        XCTAssertTrue(shortcut.label.contains("Funnel comparison"))
-        shortcut.tap()
-        XCTAssertTrue(draft.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 5))
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        XCTAssertEqual(channels.value as? String, "1 need you")
+        channels.tap()
+        let rows = app.buttons.matching(identifier: "attention-item")
+        let decision = rows.matching(NSPredicate(format: "label CONTAINS %@", "Trial figures are missing"))
+            .firstMatch
+        XCTAssertTrue(decision.waitForExistence(timeout: 8))
+        XCTAssertTrue(decision.label.contains("Studio"))
+        XCTAssertTrue(app.staticTexts["Needs you"].exists)
+        XCTAssertTrue(app.staticTexts["Since you left"].exists)
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertFalse(app.switches["needs-you"].exists)
+        for heading in ["Working", "Scheduled", "Catch Up"] {
+            XCTAssertFalse(app.staticTexts[heading].exists)
+        }
+
+        let markSeen = app.buttons["Mark all seen"]
+        for _ in 0..<4 where !markSeen.isHittable { app.swipeUp() }
+        XCTAssertTrue(markSeen.isHittable)
+        markSeen.tap()
+        XCTAssertTrue(markSeen.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Since you left"].exists)
+        XCTAssertEqual(rows.count, 1)
+
+        for _ in 0..<4 where !decision.isHittable { app.swipeDown() }
+        decision.tap()
+        let close = app.buttons["Close request"]
+        XCTAssertTrue(close.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+
+        // Reading the worker thread leaves its decision pending in Channels.
+        XCTAssertTrue(channels.waitForExistence(timeout: 8))
+        channels.tap()
+        XCTAssertTrue(decision.waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 1)
     }
 
     @MainActor func testReturnReviewAtLargestTextSize() {
@@ -49,17 +55,34 @@ extension BlotUITests {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ]
         app.launch()
-        let summary = app.buttons["review-channel-updates"]
-        XCTAssertTrue(summary.waitForExistence(timeout: 12))
-        summary.tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 5))
-        let decision = app.buttons["return-update-Needs you"].firstMatch
-        XCTAssertTrue(decision.waitForExistence(timeout: 5))
-        for _ in 0..<4 where !decision.isHittable { app.swipeUp() }
+
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        let studio = app.buttons["channel-Studio"]
+        for _ in 0..<5 where !studio.isHittable { app.swipeUp() }
+        XCTAssertTrue(studio.isHittable)
+        studio.tap()
+
+        let pill = app.buttons["attention-pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 8))
+        XCTAssertEqual(pill.label, "1 needs you")
+        pill.tap()
+        XCTAssertTrue(pill.waitForNonExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["Channels"].exists)
+        XCTAssertFalse(app.buttons["review-channel-updates"].exists)
+
+        channels.tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        search.tap()
+        search.typeText("Trial figures")
+        let decision = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(decision.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "attention-item").count, 1)
+        XCTAssertTrue(decision.label.contains("Trial figures are missing"))
         XCTAssertTrue(decision.isHittable)
-        XCTAssertTrue(decision.label.contains("Funnel comparison"))
         decision.tap()
-        let draft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))
     }
 }

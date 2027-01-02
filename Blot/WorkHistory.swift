@@ -15,84 +15,196 @@ func highlighted(_ text: String, matching search: String) -> AttributedString {
 }
 
 struct WorkHistory: View {
-    @EnvironmentObject private var store: Store
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var query = ""
-    @State private var matches: [WorkMatch]?
     let reuse: (Revisit) -> Void
     let open: (UUID) -> Void
+    let close: () -> Void
+
+    var body: some View {
+        List {
+            ChannelResultRows(latestOnly: false, query: query, reuse: reuse, open: open, close: close)
+        }
+        .navigationTitle("All results").navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "Search results")
+    }
+}
+
+private enum ChannelResult: Identifiable {
+    enum Key: Hashable {
+        case work(WorkMatch.Key)
+        case file(WorkerRoute)
+        case check(UUID)
+        case draft(UUID)
+        case comparison
+    }
+
+    case work(WorkMatch)
+    case file(ChannelFile)
+    case check(CommitCheck)
+    case draft(SavedDraft)
+    case comparison(Passage)
+
+    var id: Key {
+        switch self {
+        case .work(let row): .work(row.id)
+        case .file(let row): .file(row.id)
+        case .check(let row): .check(row.id)
+        case .draft(let row): .draft(row.id)
+        case .comparison: .comparison
+        }
+    }
+
+    var date: Date {
+        switch self {
+        case .work(let row): row.date
+        case .file(let row): row.date
+        case .check(let row): row.date
+        case .draft(let row): row.saved
+        case .comparison(let row): row.source?.fetched ?? .distantPast
+        }
+    }
+}
+
+struct ChannelResultRows: View {
+    @EnvironmentObject private var store: Store
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let latestOnly: Bool
+    var query = ""
+    let reuse: (Revisit) -> Void
+    let open: (UUID) -> Void
+    let close: () -> Void
+    @State private var work: [WorkMatch]?
 
     private struct Search: Equatable {
         let query: String
         let channel: UUID
-        let running: [UUID]
+        let activity: [Date?]
     }
 
     var body: some View {
-        List {
-            if let matches {
-                if matches.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                }
-                ForEach(matches) { row in
-                    if let key = row.answerID {
-                        NavigationLink {
-                            AnswerReview(
-                                route: row.route, initial: key, open: open, search: row.search, reuse: reuse)
-                        } label: {
-                            summary(row)
-                        }.accessibilityIdentifier("saved-answer")
-                    } else {
-                        Button {
-                            open(row.route.turn)
-                        } label: {
-                            summary(row)
-                        }
+        let channel = store.channel
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasResults =
+            !channel.turns.isEmpty || channel.savedDrafts?.isEmpty == false
+            || channel.commitChecks?.isEmpty == false
+            || channel.comparisonPage != nil
+        if hasResults || !latestOnly {
+            Group {
+                if latestOnly {
+                    Section("Results") {
+                        rows(term)
+                        NavigationLink("All results") { WorkHistory(reuse: reuse, open: open, close: close) }
+                            .accessibilityIdentifier("work-history")
                     }
+                } else {
+                    rows(term)
                 }
-            } else {
-                ProgressView("Finding work…")
             }
-        }
-        .navigationTitle("Work and results").navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Search requests and versions")
-        .task(
-            id: Search(
-                query: query, channel: store.channel.id,
-                running: store.channel.workers.filter { $0.phase == .running }.map(\.generation))
-        ) {
-            if !query.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
-            guard !Task.isCancelled else { return }
-            let channel = store.channel
-            let search = query
-            let task = Task.detached(priority: .userInitiated) { channel.work(matching: search) }
-            let found = await withTaskCancellationHandler(
-                operation: { await task.value }, onCancel: { task.cancel() })
-            if !Task.isCancelled && channel.id == store.channel.id { matches = found }
+            .task(id: Search(query: term, channel: channel.id, activity: channel.workers.map(\.updated))) {
+                if !term.isEmpty { try? await Task.sleep(for: .milliseconds(150)) }
+                guard !Task.isCancelled else { return }
+                let lookup = Task.detached(priority: .userInitiated) { channel.work(matching: term) }
+                let found = await withTaskCancellationHandler(
+                    operation: { await lookup.value }, onCancel: { lookup.cancel() })
+                if !Task.isCancelled && channel.id == store.channel.id { work = found }
+            }
         }
     }
 
-    private func summary(_ row: WorkMatch) -> some View {
+    @ViewBuilder private func rows(_ term: String) -> some View {
+        if let work {
+            let rows = results(work, term: term)
+            if rows.isEmpty && !latestOnly {
+                if term.isEmpty {
+                    ContentUnavailableView("No results yet", systemImage: "tray")
+                } else {
+                    ContentUnavailableView.search(text: term)
+                }
+            }
+            ForEach(latestOnly ? Array(rows.prefix(3)) : rows) { row in
+                switch row {
+                case .work(let result):
+                    if let key = result.answerID {
+                        NavigationLink {
+                            AnswerReview(
+                                route: result.route, initial: key, open: open, search: result.search,
+                                reuse: reuse)
+                        } label: {
+                            summary(
+                                result.title, kind: result.status, date: result.date,
+                                preview: result.preview, search: result.search)
+                        }.accessibilityIdentifier("saved-answer")
+                    } else {
+                        Button {
+                            open(result.route.turn)
+                        } label: {
+                            summary(
+                                result.title, kind: result.status, date: result.date, preview: result.preview)
+                        }
+                    }
+                case .file(let file):
+                    NavigationLink {
+                        FileReview(row: file, close: close)
+                    } label: {
+                        summary(file.title, kind: "File", date: file.date, preview: file.request)
+                    }
+                case .check(let check):
+                    SavedCheckRow(entry: check)
+                case .draft(let draft):
+                    NavigationLink {
+                        SavedDraftReview(
+                            item: draft, channel: store.channel.id, owner: store.state.owner, close: close)
+                    } label: {
+                        summary(draft.text, kind: "Saved draft", date: draft.saved)
+                    }.accessibilityIdentifier("saved-draft-result")
+                case .comparison(let file):
+                    NavigationLink {
+                        SavedComparisonPage(file: file, channel: store.channel.id, owner: store.state.owner)
+                    } label: {
+                        Label("Saved page for comparison", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+        } else {
+            ProgressView("Finding results…")
+        }
+    }
+
+    private func results(_ work: [WorkMatch], term: String) -> [ChannelResult] {
+        let channel = store.channel
+        var rows = work.map(ChannelResult.work)
+        rows += channel.files.filter { $0.matches(term) }.map(ChannelResult.file)
+        rows += (channel.commitChecks ?? []).filter {
+            term.isEmpty || $0.repo.localizedStandardContains(term)
+                || $0.result.record.localizedStandardContains(term)
+                || !Evidence.matchingTitles(term, in: $0.commits ?? []).isEmpty
+        }.map(ChannelResult.check)
+        if !store.identityMismatch {
+            rows += (channel.savedDrafts ?? []).filter {
+                term.isEmpty || $0.text.localizedStandardContains(term)
+            }.map(ChannelResult.draft)
+        }
+        if let comparison = channel.comparisonPage,
+            term.isEmpty
+                || [comparison.name, comparison.source?.address ?? ""].contains(where: {
+                    $0.localizedStandardContains(term)
+                })
+        {
+            rows.append(.comparison(comparison))
+        }
+        return rows.sorted { $0.date > $1.date }
+    }
+
+    private func summary(_ title: String, kind: String, date: Date, preview: String = "", search: String = "")
+        -> some View
+    {
         VStack(alignment: .leading, spacing: 6) {
-            ViewThatFits(in: .horizontal) {
-                HStack {
-                    Text(row.status)
-                    Spacer()
-                    Text(row.date, style: .date)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.status)
-                    Text(row.date, style: .date)
-                }
-            }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
-            Text(row.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
-            Text(highlighted(row.preview, matching: row.search)).lineLimit(
-                typeSize.isAccessibilitySize ? 4 : 2
-            )
-            .foregroundStyle(.secondary)
-            if let source = row.source {
-                Label(source, systemImage: "point.3.connected.trianglepath.dotted")
-                    .font(.footnote).foregroundStyle(.secondary)
+            Text(title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            Text(kind + " · " + date.formatted(date: .abbreviated, time: .omitted))
+                .font(.caption).foregroundStyle(.secondary)
+            if !preview.isEmpty {
+                Text(highlighted(preview, matching: search))
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2).foregroundStyle(.secondary)
             }
         }.padding(.vertical, 4).multilineTextAlignment(.leading)
     }
@@ -106,14 +218,27 @@ struct AnswerReview: View {
     var search = ""
     var reuse: ((Revisit) -> Void)? = nil
     @State private var selected: SavedAnswer.Key?
+    @State private var comparing = false
     @State private var sources = false
     @State private var joinedVersion: SavedAnswer.Key?
     @State private var exporting = false
     @State private var failure = false
     @State private var document: AnswerFile?
-    @State private var capture: AnswerCapture?
-    @State private var outline: AnswerCapture?
-    @State private var reminder: Revisit?
+    @State private var action: AnswerAction?
+
+    private enum AnswerAction: Identifiable {
+        case capture(AnswerCapture)
+        case outline(AnswerCapture)
+        case reminder(Revisit)
+
+        var id: String {
+            switch self {
+            case .capture: "capture"
+            case .outline: "outline"
+            case .reminder: "reminder"
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -130,23 +255,22 @@ struct AnswerReview: View {
                 unavailable
             }
         }
-        .navigationTitle(store.tour ? "Review answer · Tour" : "Review answer").navigationBarTitleDisplayMode(
-            .inline
-        )
-        .deferReminderNavigation(
-            while: capture != nil || outline != nil || reminder != nil || exporting || failure
-        )
-        .sheet(item: $reminder) { review in
-            if case .generation(let generation) = review.choice?.version {
-                ReminderSheet(
-                    id: review.id, prompt: review.turn.prompt, channel: review.name,
-                    previewOnly: false, generation: generation)
-            }
-        }
-        .sheet(item: $capture) { AnswerCaptureSheet(capture: $0, search: search) }
-        .sheet(item: $outline) { selection in
-            if let item = selection.outline {
-                BriefEditor(channelID: selection.route.channel, item: item, answer: selection)
+        .navigationBarTitleDisplayMode(.inline)
+        .deferReminderNavigation(while: action != nil || exporting || failure)
+        .sheet(item: $action) { action in
+            switch action {
+            case .reminder(let review):
+                if case .generation(let generation) = review.choice?.version {
+                    ReminderSheet(
+                        id: review.id, prompt: review.turn.prompt, channel: review.name,
+                        previewOnly: false, generation: generation)
+                }
+            case .capture(let selection):
+                AnswerCaptureSheet(capture: selection, search: search)
+            case .outline(let selection):
+                if let item = selection.outline {
+                    BriefEditor(channelID: selection.route.channel, item: item, answer: selection)
+                }
             }
         }
         .fileExporter(
@@ -164,107 +288,53 @@ struct AnswerReview: View {
     private var unavailable: some View {
         ContentUnavailableView(
             "Answer unavailable", systemImage: "doc",
-            description: Text("Reopen work and results to check the latest version."))
+            description: Text("Reopen Results to check the latest version."))
     }
 
     private func review(_ worker: Worker, _ versions: [SavedAnswer], _ answer: SavedAnswer) -> some View {
         let comparison = worker.passage?.comparisonLink
         let earlier = worker.earlierParts(before: answer)
         let included = joinedVersion == answer.id ? earlier : []
+        let reviewed = answer.citationEvidence ?? worker.evidence
         let output = answer.export(
-            including: sources ? worker.evidence : [], coverage: worker.coverage,
+            including: sources ? reviewed : [], coverage: worker.coverage,
             snapshot: sources ? worker.passage?.source : nil, comparison: sources ? comparison : nil,
             earlierParts: included)
+        let number = versions.count - (versions.firstIndex(where: { $0.id == answer.id }) ?? 0)
+        let selection = AnswerCapture(route: route, answer: answer)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if versions.count > 1 {
-                    let number = versions.count - (versions.firstIndex(where: { $0.id == answer.id }) ?? 0)
-                    Menu {
-                        Picker(
-                            "Version",
-                            selection: Binding(
-                                get: { answer.id },
-                                set: {
-                                    selected = $0
-                                    sources = false
-                                    joinedVersion = nil
-                                })
-                        ) {
-                            ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
-                                Text(versionLabel(value, number: versions.count - index)).tag(value.id)
-                            }
-                        }
-                    } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Text(versionLabel(answer, number: number)).multilineTextAlignment(.leading)
-                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
-                        }
+                Group {
+                    if let web = worker.webAnswer, output == web.plain {
+                        Text(web.cited).tint(.blue).lineSpacing(3).textSelection(.enabled)
+                    } else {
+                        Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
                     }
-                    .accessibilityLabel("Version")
-                    .accessibilityValue(versionLabel(answer, number: number))
-                    .accessibilityIdentifier("answer-version")
-                }
-                if versions.count == 1 {
-                    Text(versionLabel(answer, number: 1)).font(.subheadline).foregroundStyle(.secondary)
+                }.accessibilityIdentifier("result-answer")
+                if !included.isEmpty {
+                    Text("Includes earlier parts. Check for gaps or repetition before sharing.")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
                 if let instruction = answer.instruction {
                     DisclosureGroup("Request for this version") {
                         Text(instruction).padding(.vertical, 6).textSelection(.enabled)
                     }
                 }
-                if let open {
-                    Button("Show in conversation", systemImage: "arrow.up.left") { open(route.turn) }
-                }
-                if !store.tour, !store.sourceTour, let selection = AnswerCapture(route: route, answer: answer)
-                {
-                    if let index = versions.firstIndex(where: { $0.id == answer.id }),
-                        versions.count > 1 || store.channel.turns.count > 1 || store.channel.workers.count > 1
-                    {
-                        NavigationLink {
-                            CompareAnswers(selected: selection, number: versions.count - index)
-                        } label: {
-                            Label("Compare answers", systemImage: "arrow.left.arrow.right")
-                        }.accessibilityIdentifier("compare-answers")
-                    }
-                    if store.channel.archived != true,
-                        let proposal = store.revisit(
-                            route.turn, choice: .init(route: route, version: answer.id))
-                    {
-                        if let reuse {
-                            Button("Reuse instructions", systemImage: "doc.on.doc") { reuse(proposal) }
-                                .accessibilityHint(
-                                    "Review a new draft using your instructions through this version."
-                                )
-                                .accessibilityIdentifier("reuse-answer-instructions")
-                        }
-                        if case .generation = answer.id {
-                            Button("Remind me about this version", systemImage: "bell") {
-                                reminder = proposal
-                            }
-                            .accessibilityIdentifier("remind-answer-version")
-                        }
-                    }
-                    Button("Make a follow-up", systemImage: "calendar.badge.plus") { capture = selection }
-                    if selection.outline != nil {
-                        Button("Keep this outline", systemImage: "list.bullet.indent") {
-                            outline = selection
-                        }
-                        .accessibilityHint("Review the section titles before saving to this channel’s brief")
-                        .accessibilityIdentifier("keep-answer-outline")
-                    }
-                }
                 if let source = worker.sourceSummary {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(source).font(.subheadline.weight(.medium))
-                        Text(worker.coverage).font(.footnote).foregroundStyle(.secondary)
+                        Text(answer.sourceCoverage(fallback: worker.coverage))
+                            .font(.footnote).foregroundStyle(.secondary)
                         CitationWarning(
-                            review: worker.citations(in: (included + [answer.text]).joined(separator: "\n")))
+                            review: worker.citations(
+                                in: (included + [answer.text]).joined(separator: "\n"),
+                                reviewing: answer.citationEvidence))
                     }
                 }
-                if !worker.evidence.isEmpty {
+                if !reviewed.isEmpty {
                     DisclosureGroup("Review sources") {
                         VStack(alignment: .leading, spacing: 14) {
-                            ForEach(worker.evidence) { item in
+                            ForEach(reviewed) { item in
                                 if store.tour || store.sourceTour {
                                     Label(item.title, systemImage: "doc.text")
                                 } else {
@@ -278,50 +348,115 @@ struct AnswerReview: View {
                 {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }
                 }
-                if !earlier.isEmpty {
-                    Toggle(
-                        "Include earlier parts",
-                        isOn: Binding(
-                            get: { joinedVersion == answer.id },
-                            set: { joinedVersion = $0 ? answer.id : nil })
-                    )
-                    .accessibilityIdentifier("include-earlier-parts")
-                    Text(
-                        "This answer continued after an interruption. Check for gaps or repetition in the preview before sharing."
-                    )
-                    .font(.footnote).foregroundStyle(.secondary)
-                }
-                if !worker.evidence.isEmpty || worker.passage?.source != nil || comparison != nil {
-                    Toggle(
-                        comparison != nil && worker.evidence.isEmpty
-                            ? "Include source link" : "Include source links and titles", isOn: $sources)
-                }
-                Divider()
-                Text("Text to save or share").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                if let web = worker.webAnswer, output == web.plain {
-                    Text(web.cited).tint(.blue).lineSpacing(3).textSelection(.enabled)
-                } else {
-                    Text(highlighted(output, matching: search)).lineSpacing(3).textSelection(.enabled)
-                }
             }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .safeAreaInset(edge: .bottom) {
-            let save = Button("Save to Files", systemImage: "folder") {
-                document = AnswerFile(text: output)
-                exporting = true
+        .navigationTitle("Version " + String(number) + (store.tour ? " · Tour" : ""))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu("Answer options", systemImage: "ellipsis") {
+                    if versions.count > 1 {
+                        Section("Versions") {
+                            ForEach(Array(versions.enumerated()), id: \.element.id) { index, value in
+                                Button {
+                                    selected = value.id
+                                    sources = false
+                                    joinedVersion = nil
+                                } label: {
+                                    let title = versionLabel(value, number: versions.count - index)
+                                    Label(title, systemImage: answer.id == value.id ? "checkmark" : "doc")
+                                }
+                            }
+                        }
+                    }
+                    if let open {
+                        Button("Show in conversation", systemImage: "arrow.up.left") { open(route.turn) }
+                    }
+                    if !store.tour && !store.sourceTour {
+                        Button("Save to Files", systemImage: "folder") {
+                            document = AnswerFile(text: output)
+                            exporting = true
+                        }
+                        if let selection {
+                            if versions.count > 1 || store.channel.turns.count > 1
+                                || store.channel.workers.count > 1
+                            {
+                                Button("Compare answers", systemImage: "arrow.left.arrow.right") {
+                                    comparing = true
+                                }
+                                .accessibilityIdentifier("compare-answers")
+                            }
+                            if store.channel.archived != true,
+                                let proposal = store.revisit(
+                                    route.turn, choice: .init(route: route, version: answer.id))
+                            {
+                                if let reuse {
+                                    Button("Reuse instructions", systemImage: "doc.on.doc") {
+                                        reuse(proposal)
+                                    }
+                                    .accessibilityIdentifier("reuse-answer-instructions")
+                                }
+                                if case .generation = answer.id {
+                                    Button("Remind me about this version", systemImage: "bell") {
+                                        action = .reminder(proposal)
+                                    }
+                                    .accessibilityIdentifier("remind-answer-version")
+                                }
+                            }
+                            Button("Make a follow-up", systemImage: "calendar.badge.plus") {
+                                action = .capture(selection)
+                            }
+                            if selection.outline != nil {
+                                Button("Keep this outline", systemImage: "list.bullet.indent") {
+                                    action = .outline(selection)
+                                }
+                                .accessibilityIdentifier("keep-answer-outline")
+                            }
+                        }
+                    }
+                    if !earlier.isEmpty {
+                        Button {
+                            joinedVersion = joinedVersion == answer.id ? nil : answer.id
+                        } label: {
+                            Label(
+                                "Include earlier parts",
+                                systemImage: joinedVersion == answer.id ? "checkmark" : "text.append")
+                        }.accessibilityIdentifier("include-earlier-parts")
+                    }
+                    if !reviewed.isEmpty || worker.passage?.source != nil || comparison != nil {
+                        Button {
+                            sources.toggle()
+                        } label: {
+                            Label(
+                                comparison != nil && reviewed.isEmpty
+                                    ? "Include source link" : "Include source links and titles",
+                                systemImage: sources ? "checkmark" : "link"
+                            )
+                        }
+                    }
+                }
+                .accessibilityIdentifier("answer-version")
             }
+        }
+        .navigationDestination(isPresented: $comparing) {
+            if let selection { CompareAnswers(selected: selection, number: number) }
+        }
+        .safeAreaInset(edge: .bottom) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    save
+                    copy(output)
                     Spacer()
                     ShareLink(item: output)
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    save
+                    copy(output)
                     ShareLink(item: output)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.font(.headline).padding().background(.bar).disabled(store.tour || store.sourceTour)
         }
+    }
+
+    private func copy(_ text: String) -> some View {
+        Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
     }
 
     private func versionLabel(_ answer: SavedAnswer, number: Int) -> String {
@@ -346,41 +481,6 @@ private struct AnswerFile: FileDocument {
     }
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
         FileWrapper(regularFileWithContents: Data(text.utf8))
-    }
-}
-
-struct ChannelFiles: View {
-    @EnvironmentObject private var store: Store
-    @State private var query = ""
-    let close: () -> Void
-
-    var body: some View {
-        let rows = store.channel.files.filter { $0.matches(query) }
-        List {
-            if rows.isEmpty {
-                ContentUnavailableView.search(text: query)
-            }
-            ForEach(rows) { row in
-                NavigationLink {
-                    FileReview(row: row, close: close)
-                } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Image(systemName: row.file.symbol)
-                            Text(row.date, style: .date)
-                        }.font(.caption).foregroundStyle(.secondary)
-                        Text(verbatim: row.title).font(.headline).lineLimit(2)
-                        if let source = row.file.source {
-                            Text(source.address).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text(verbatim: row.request).lineLimit(2).foregroundStyle(.secondary)
-                    }.padding(.vertical, 4)
-                }
-            }
-        }
-        .navigationTitle("Channel files")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "Find a file, page or request")
     }
 }
 
@@ -452,7 +552,10 @@ struct TextComparisonReview: View {
                 Section {
                     Text(verbatim: draft.isEmpty ? TextComparison.question : draft)
                         .textSelection(.enabled)
-                    Toggle("Include both saved texts", isOn: $full)
+                    Picker("Include", selection: $full) {
+                        Text("First difference").tag(false)
+                        Text("Both saved texts").tag(true)
+                    }
                 } header: {
                     Text("Draft in " + store.channel.name)
                 }

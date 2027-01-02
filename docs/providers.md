@@ -100,6 +100,8 @@ Blot operates no hosted computer of its own. [Use a computer](#use-a-computer-th
 
 Maintainer decision, 2027-01-01: the agent’s computer, browser, long-running jobs and scheduled jobs use OpenAI’s [Agents API](https://developers.openai.com/api/docs/guides/agents-api) with an optional API key from the person’s own OpenAI API organization. Blot runs no server and no user-owned runner. Chat stays on the ChatGPT sign-in and never falls back to the key.
 
+ChatGPT Pro and Business subscriptions include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) of $20–$500, depending on the plan, covering the Agents API and hosted sandboxes.
+
 **Status: implemented; requests probed live once, app not run live.** On 2027-01-01 a separate session sent Blot’s exact request bodies to OpenAI with curl on Linux, using a spend-limited key. The key check, create, lookup by request ID, list, events, items, turns, two origin approvals, cancel and delete all worked and matched Blot’s parsers. No Simulator or iPhone run has used OpenAI. No sign-in handoff was reached, and the artifacts list was empty, so sign-in and file download remain unverified. Other statements below about OpenAI’s behavior come from the linked documentation, read on 2027-01-01, and from portable tests against a scripted transport.
 
 What the probe showed that the documentation did not:
@@ -135,9 +137,33 @@ What differs from the maintainer’s brief, per the documentation:
 - Sign-in requests expire after five minutes and support typed fields only, not passkeys or QR codes.
 - Published files come only from `/workspace/outputs`, after a turn completes.
 
-The environment is configuration. `ComputerEnvironment` defaults to `openai_hosted`. A later pull request can add a [self-hosted environment](https://developers.openai.com/api/docs/guides/agents-api/environments/self-hosted), such as the [Cloudflare reference Worker](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/cloudflare), by supplying a different type and settings. The documentation ties the desktop browser to OpenAI-hosted environments, so Blot only offers `computer_use` there. Session creation also accepts `vault_ids` and extra tool definitions for [vaults](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) and MCP. Both are unused. [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) have a saved shape only: `ComputerSchedule` holds a schedule and the list of tasks it started, so one job can keep a log of many runs.
+The environment is configuration. `ComputerEnvironment` defaults to `openai_hosted`. A later pull request can add a [self-hosted environment](https://developers.openai.com/api/docs/guides/agents-api/environments/self-hosted), such as the [Cloudflare reference Worker](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/cloudflare), by supplying a different type and settings. The documentation ties the desktop browser to OpenAI-hosted environments, so Blot only offers `computer_use` there. Session creation also accepts `vault_ids` and MCP tool definitions, used only for [connected servers](#connected-servers-in-hosted-jobs) the person chooses for a task. [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) have a saved shape only: `ComputerSchedule` holds a schedule and the list of tasks it started, so one job can keep a log of many runs.
 
 For a first end-to-end test, give one worker an isolated workspace and a fresh browser profile. Ask it to check a public page and return a dated source link. Show the execution location and permissions before starting. Require approval for new website origins. Verify a second worker cannot read the first worker’s files or cookies. Disconnect the phone, reconnect to the same job and check its actual status before retrying. Stop the worker and verify cleanup. Keep private sign-in and consequential actions disabled until exclusive human control, sensitive-input protection and exact action review are proven.
+
+### Connected servers in hosted jobs
+
+**Status: implemented, not verified live.** Read on 2027-01-01: [vaults](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults), [MCP connections](https://developers.openai.com/api/docs/guides/agents-api/tools/mcp), and the reference for [creating](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/vaults/subresources/credentials/methods/create), [updating](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/vaults/subresources/credentials/methods/update) and [deleting](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/vaults/methods/delete) vault credentials.
+
+| Step | What Blot sends | What the documentation says |
+| --- | --- | --- |
+| Make a vault | `POST /v1/vaults` with a name of `Blot · host` and metadata `app` and `blot_link` (a random identifier). | A vault belongs to the current project. Metadata can be matched later with `GET /v1/vaults?metadata[key]=value`, which is eventually consistent. |
+| Store the sign-in | `POST /v1/vaults/{id}/credentials` with `auth.type` `mcp_oauth`, `mcp_server_url`, `access_token`, `expires_at` when known, and `refresh` with `token_endpoint`, `client_id`, `refresh_token`, `resource` and `token_endpoint_auth` `none`. A token with no refresh and no expiry is stored as `static_bearer`. | Secrets are write-only and never returned. `refresh` lets the Agents API refresh the token. `none`, `client_secret_basic` and `client_secret_post` are supported. |
+| Replace it | `POST /v1/vaults/{id}/credentials/{id}` with `access_token`, `expires_at` and `refresh.refresh_token`. | An update keeps the ID, type and server URL. The client and token endpoint cannot change, so Blot recreates the vault when they do. |
+| Use it | `vault_ids` on the session and an `mcp` tool with `transport.type` `http`, `server_url`, `allowed_tools`, `credential_id`, `connection_origin` `service` and `required` true. No `authorization` or `headers`. | Vault-backed MCP authentication applies only to connections from OpenAI. `allowed_tools` limits what the agent can discover and call. `required` fails the turn if the server cannot initialize. |
+| Remove it | `DELETE /v1/vaults/{id}`, then RFC 7009 revocation at the server. | Deleting a vault removes its credentials. It does not revoke the tokens with the provider or stop a running session. |
+
+A restricted key needs `api.vaults.read` and `api.vaults.write` as well as the three permissions above. Blot’s setup sheet does not ask for them, because most people will not use this. A key without them gets a plain refusal and nothing is stored.
+
+What differs from the brief, per the documentation and the MCP specification:
+
+- Blot makes a second sign-in for the vault instead of copying the iPhone’s tokens. [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) has a public client’s refresh token rotated on use, so OpenAI and the iPhone cannot both refresh the same one.
+- The vault is in the API key’s **project**, not the whole organization. Other keys in that project can attach it to their own sessions. None can read the sign-in back.
+- OpenAI reads the server’s tool list and descriptions itself. Blot’s on-phone checks of each tool’s inputs and its refusal of server-written descriptions do not apply there. Only the tool names the person saw are allowed.
+- Revocation is best effort. Once OpenAI has refreshed the sign-in, Blot no longer holds the current tokens and the vault never returns them.
+- The documentation gives no idempotency guarantee for vault creation. After a lost reply Blot looks for the `blot_link` marker and deletes what it finds. The filter is eventually consistent, so an empty result keeps the record listed to try again.
+- The `mcp` tool has no documented `require_approval` field, so Blot sends none. The default approval behavior is unverified.
+- OpenAI documents no response field for the key’s project. Blot treats a vault as its own only for the same organization and project, or for the very same key when no project is reported.
 
 ## Public GitHub history
 
@@ -150,6 +176,8 @@ Identical public reads use [ETags and conditional requests](https://docs.github.
 When GitHub reports [a rate limit](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api), Blot saves results already received and shows when more checks can be made if the server provides a valid reset time or `Retry-After`. Otherwise it shows the existing limited-access notice. It does not retry automatically within the read, and a known reset pauses subsequent automatic return checks until then while the app is running. Public reads remain anonymous.
 
 The optional [associated pull requests](https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit) check uses the selected commit’s full SHA on the same fixed origin. A single page contains at most ten entries. Additional pages and failed checks have explicit partial coverage. A confirmed group checks up to five distinct selected commits in order. It skips successful lookups and stops on the first failure or when no quota remains. An empty result describes the associations returned for that commit. It cannot rule out other related work. The anonymous adapter verified an empty association in Blot and merged Swift PRs [95757](https://github.com/swiftlang/swift/pull/95757) and [95783](https://github.com/swiftlang/swift/pull/95783).
+
+**Investigate and answer** authorizes one bounded foreground investigation and sends the question, corrections and retrieved evidence through the existing ChatGPT plan stream without model-callable tools. GitHub never receives the question or a plan token. Model retries perform no GitHub reads. GitHub retries reuse the approved time window and completed reads. The evidence adapter boundary supports a future bound private connection, but the shipped path offers anonymous public access only and never substitutes it for another account. Authenticated model use for this flow is unverified.
 
 ## Public OpenAI Docs
 
@@ -233,6 +261,31 @@ Each list reads at most two pages of ten and reports **partial** when more remai
 **Test server.** A Debug Simulator build launched with `--microsoft-test-server` and a `BLOT_UI_TEST` identifier replaces Microsoft with an in-process stand-in that holds fictional mail, keeps its sign-in in memory and is labelled **Test server · Not Microsoft**. Portable checks use the same stand-in. It proves nothing about a real account.
 
 Unverified: a real registration, Microsoft’s sign-in sheet, consent in a work tenant, Keychain storage and any live Graph read on an iPhone.
+
+## Google Calendar
+
+`Blot/Google.swift` reads Google Calendar through Google’s [Calendar MCP server](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server) at `https://calendarmcp.googleapis.com/mcp/v1self`, the endpoint Google documents for clients without form elicitation, directly from the iPhone using the existing `MCPServer` client. Phase 2 of the [connector plan](connectors-plan.md). It is in progress and not in the curated directory because no sign-in or live read on a physical iPhone has been recorded.
+
+**Client.** Google’s MCP servers offer no dynamic client registration, so a build needs a static OAuth client, and Blot commits none. `BLOT_GOOGLE_CLIENT_ID` is empty in `Config/Base.xcconfig` and can be set in the ignored `Config/Local.xcconfig`. Empty, malformed or unexpanded values leave the connector showing **Not configured in this build**. The [README](../README.md#optional-google-calendar) lists the Google Cloud steps: enable the Calendar API and the Calendar MCP API, create an OAuth client of type **iOS** for the bundle ID with **Use this client for an AI-powered agent** selected, and add `calendar.readonly`. There is no client secret and no Blot server.
+
+**Testing mode.** A self-builder’s project normally stays in Google’s [Testing](https://support.google.com/cloud/answer/15549945) publishing status: only listed test users (at most 100) can sign in, Google shows an unverified-app notice, and refresh tokens [expire after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration) because a non-profile scope is requested. Blot then shows the account as **Reconnect**. `calendar.readonly` is a [sensitive scope](https://developers.google.com/workspace/calendar/api/auth), not a restricted one, so publishing requires Google’s sensitive-scope verification but no CASA security assessment.
+
+**Sign-in.** [Authorization code with PKCE for installed apps](https://developers.google.com/identity/protocols/oauth2/native-app) in a private `ASWebAuthenticationSession`: `https://accounts.google.com/o/oauth2/v2/auth`, S256, a random state and nonce, `prompt=consent select_account`, and the redirect `com.googleusercontent.apps.<client number>:/oauth2redirect` derived from the client ID. The scopes are `openid email https://www.googleapis.com/auth/calendar.readonly`. A reply is accepted once, only on that exact scheme and path with the matching state and no repeated fields. The code is exchanged at `https://oauth2.googleapis.com/token` with the verifier and no secret. The ID token comes straight from the token endpoint over TLS; Blot requires the audience, Google issuer, expiry and nonce to match and uses `sub` to identify the account. If the person unticks the calendar permission, nothing is kept and the partial grant is revoked. Reconnect must return the same `sub`.
+
+**Tokens.** One Keychain item per account under a Google-only service (see [security](security.md#keychain)), tied to the ChatGPT workspace that connected it. An access token is renewed shortly before it expires or once after a 401, by one shared request per account. `invalid_grant` erases the tokens and leaves the account row asking to reconnect. Nothing falls back to another account. **Disconnect** erases the Keychain item first, then posts the refresh token to `https://oauth2.googleapis.com/revoke`. If Google does not confirm, Blot says so and links to Google’s third-party connections page. Revoking ends the whole grant, so it is skipped while another ChatGPT workspace on the same iPhone still uses that Google account. A sign-in Blot refuses or cannot save is revoked too, unless a saved sign-in uses the same account.
+
+**Reads.** Google’s server also lists tools that create, change and answer events. Blot never forwards Google’s tool list, descriptions or schemas to the model. It offers two definitions of its own, only in a channel bound to a connected account, and calls a Google tool only if Google lists it exactly once and does not mark it as writing:
+
+| Tool | Google MCP tool | Fields kept |
+| --- | --- | --- |
+| `gcal__list_events` | `list_events` on the primary calendar, local day start to local day end inclusive, at most 31 days, with the device’s IANA time zone and every event type, including birthdays and working locations | title, start, end, all-day, location, organizer, link |
+| `gcal__search_events` | `search_events` with a query of at most 200 characters | the same |
+
+Each read fetches at most two pages of 25 and reports **partial** when more remained, an item was malformed or a later page failed, distinct from **empty**. A page token that repeats or is not text fails the read. Only structured output is read; Google’s free text, descriptions, guests, attachments and conference data are dropped. Source links are kept only on Google Calendar’s web hosts. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No other or shared calendars and no changes.
+
+**Test server.** A Debug Simulator build launched with `--google-test-server` and a `BLOT_UI_TEST` identifier replaces Google with an in-process stand-in that holds fictional events, keeps its sign-in in memory and is labelled **Test server · Not Google**. Portable checks use the same stand-in. It proves nothing about a real account.
+
+Unverified: a real Google Cloud client, Google’s sign-in sheet and the custom-scheme redirect, that Google issues a token for `/mcp/v1self` to this client type with `calendar.readonly` alone, the exact shape of live tool results, whether Google asks for approval on these reads, revocation, Keychain storage and any live read on an iPhone.
 
 ## Private GitHub and MCP
 
@@ -326,6 +379,10 @@ Access tokens last eight hours and refresh tokens six months by default. Refresh
 ### Verified and unverified
 
 Verified with `scripts/test.sh` against an in-memory transport only: see [the log](progress.md#connect-github-for-reviewed-writes-stubbed-only). Unverified: every real GitHub request and response, including device flow with a real app, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML policies, rate and secondary limits, more than 1,000 installations or repositories, and Keychain behavior on a device.
+
+### Hand off to a coding agent
+
+A third adapter, also off, starts a [Copilot cloud agent task](https://docs.github.com/en/rest/agent-tasks/agent-tasks) through the same approval path. That API is in public preview, accepts only user tokens with the “Agent tasks” permission, and documents the start endpoint for Copilot Business and Enterprise. GitHub bills the person’s Copilot plan. Blot sends `prompt`, `base_ref` and `create_pull_request: true` once, then only reads the task and its pull request while the card is on screen and once each time Blot comes to the foreground. `WriteCapability` does not include this adapter by default, and the entry point needs an authorizer that also names the acting account. Only `--tour --handoff-tour` in Debug builds installs a stand-in. See the [hand-off research](research/coding-handoff.md) for the comparison with Codex cloud tasks and issue assignment. Verified against stubbed HTTP only.
 
 ## Spoken answers
 

@@ -1,12 +1,12 @@
 # First run: a cited answer in under a minute
 
-Research date: January 1, 2027. This proposes what a new user sees between opening Blot and getting one good answer, and when Blot offers anything more. It refines [First launch](../design.md#first-launch) in the design plan. Nothing here is built, and every time target is an assumption until someone measures it.
+Research date: January 1, 2027. This proposes what a new user sees between opening Blot and getting one good answer, and when Blot offers anything more. It records the signed-out gate decision in [First launch](../design.md#first-launch). Every time target is an assumption until someone measures it.
 
 ## The short version
 
 1. **One screen, then the answer.** No tour, profile questions, connection list or permission request. Blot adds one consent sheet and one confirmation, both around the ChatGPT sign-in.
-2. **Let people write first.** ChatGPT, Gemini and Perplexity let people skip sign-in. Blot can't, because every answer uses the person's own plan. Blot can still keep their question ready while they sign in.
-3. **Show starters after sign-in, not before.** Three at most. They take the place of the sign-in button and disappear after the first finished answer.
+2. **Sign in before opening a conversation.** The non-scrolling gate has only the ink companion, “What’s on your *mind?*”, and **Continue with ChatGPT**. No composer, role or responsibilities, sidebar, channel menu or Settings.
+3. **Show starters after sign-in, not before.** Three at most in an empty General. **Read a document** is first. Starters fill the composer without sending, hide while a draft exists, and don't return after the first finished answer.
 4. **Offer one thing at a time, and only after an answer.** A channel, a routine, a connection and an API key each wait for the moment that needs them.
 5. **Two things block the goal today.** Cited web search is limited to a private Simulator check, and the sign-in browser may not reuse a ChatGPT session from Safari. Resolve both before promising "under a minute".
 
@@ -39,26 +39,23 @@ First-launch details come mainly from App Flow Library, which records a fresh in
 
 | Step | The person | Blot | Blot taps |
 | --- | --- | --- | --- |
-| 1. Open | Sees "What's on your *mind?*", **Continue with ChatGPT** and the composer | Opens General. Asks for nothing. | 0 |
-| 2. Write, or don't | Types a question, pastes text or attaches a file | Saves the draft on the iPhone. Shows "Your draft stays here." | 0 |
-| 3. Continue | Taps **Continue with ChatGPT**, or the arrow while signed out | Opens the consent sheet. The arrow never sends from here. | 1 |
-| 4. Agree | Reads a short sheet and taps **Continue with ChatGPT** | Opens OpenAI's page in the sign-in browser | 1 |
-| 5. Sign in | Signs in and approves plan use. OpenAI also lets them name the app. | Waits for the callback, checks identity and plan permission, loads models | OpenAI's |
-| 6. Confirm | Taps **Got it** | Shows OpenAI's required first-time message once per account | 1 |
-| 7. Ask | Taps the arrow on the waiting draft, or picks a starter and then taps the arrow | Sends only now | 1 or 2 |
-| 8. Read | Sees text arrive, with sources beside the claims | Shows an ordinary answer with no card and no setup offer | 0 |
-| 9. Continue | Replies, or taps one suggested next question | Hides starters for good. Later offers follow [the order below](#after-the-first-answer). | 0 |
-
-With a draft waiting, this takes four taps in Blot plus OpenAI's own steps. Step 7 costs a tap, but it keeps a promise Blot already makes: signing in never sends a draft.
+| 1. Open | Sees the ink companion, “What’s on your *mind?*” and **Continue with ChatGPT** | Shows a non-scrolling gate. | 0 |
+| 2. Continue | Taps **Continue with ChatGPT** | Shows plan consent before opening the browser. | 1 |
+| 3. Agree | Reviews what OpenAI receives and whose plan pays, then confirms | Opens OpenAI's page in the sign-in browser | 1 |
+| 4. Sign in | Signs in and approves plan use. OpenAI also lets them name the app. | Waits for the callback, checks identity and plan permission, loads models | OpenAI's |
+| 5. Confirm | Taps **Got it** | Shows OpenAI's required first-time message once per account | 1 |
+| 6. Ask | Writes a question or picks a starter in General, then taps the arrow | Sends only now | 1 or 2, plus any typing |
+| 7. Read | Sees text arrive, with sources beside the claims | Shows an ordinary answer with no card and no setup offer | 0 |
+| 8. Continue | Replies, or taps one suggested next question | Hides starters for good. Later offers follow [the order below](#after-the-first-answer). | 0 |
 
 ### A time budget to test
 
 | Part | Target |
 | --- | --- |
-| Open to keyboard ready | 2 seconds |
-| Write a short question | 12 seconds |
+| Open to sign-in gate ready | 2 seconds |
 | Read and accept the sheet | 6 seconds |
 | OpenAI sign-in, already signed in | 15 seconds |
+| Write a short question after sign-in | 12 seconds |
 | **Got it** and the arrow | 4 seconds |
 | Arrow to first words | 6 seconds |
 | First words to a finished, cited answer | 15 seconds |
@@ -70,39 +67,25 @@ Someone who needs a password, a code or a new ChatGPT account will take longer. 
 
 Each is 40 characters wide, for an iPhone 17-sized screen in portrait. Sizes and spacing come from the [ink tokens](../design.md#ink-type-scale), not from these drawings.
 
-### 1. First open, with a draft
+### 1. First open, signed out
 
 ```text
 ┌──────────────────────────────────────┐
 │ 9:41                                 │
-│ ☰              General               │
-│                                      │
 │                                      │
 │                                      │
 │   ( ink companion, leaning in )      │
 │                                      │
-│   What's on your                     │
-│   mind?                              │
+│   What’s on your mind?               │
 │                                      │
 │  ┌────────────────────────────────┐  │
 │  │     Continue with ChatGPT      │  │
 │  └────────────────────────────────┘  │
-│   Your draft stays here.             │
 │                                      │
-│                                      │
-│  ┌────────────────────────────────┐  │
-│  │ What's the best time of year   │  │
-│  │ to visit Kyoto?                │  │
-│  │ +                            ↑ │  │
-│  └────────────────────────────────┘  │
-│  q  w  e  r  t  y  u  i  o  p        │
-│   a  s  d  f  g  h  j  k  l          │
-│  ⇧  z  x  c  v  b  n  m  ⌫           │
-│  123        space         return     │
 └──────────────────────────────────────┘
 ```
 
-The caption appears only when there is a draft. Without one, the keyboard stays down and the composer reads "Ask anything".
+The gate does not scroll, and the keyboard stays down. There's no **Give Blot a role** prompt or other setup.
 
 ### 2. Signed in, with no draft
 
@@ -212,7 +195,7 @@ One sheet, shown before the browser opens:
 
 - Include the web sentence only in a build where web search works.
 - A **What's shared** link may open the full list. It must include the channel's role and writing preferences, which the sheet calls "save for replies".
-- **Not now** and closing the browser both return to the same draft, with the cursor where it was.
+- On first launch, declining consent or closing the browser returns to the same gate. A returning user's existing draft stays on the device.
 - Don't add plan prices, a comparison or a pre-ticked choice.
 
 After the first successful sign-in with plan use:
@@ -227,13 +210,13 @@ After the first successful sign-in with plan use:
 
 | What happened | Copy | Action |
 | --- | --- | --- |
-| Browser closed | Sign-in didn't finish. Your draft is saved. | **Continue with ChatGPT** |
+| Browser closed on first launch | Return to the sign-in gate. | **Continue with ChatGPT** |
 | Signed in, plan declined | You're signed in, but plan use is off. Your draft is saved. | **Enable ChatGPT plan** |
 | Plan or workspace not eligible | This ChatGPT account can't be used with Blot. Your draft is saved. | **Use another account** |
 | Service unavailable | OpenAI isn't available right now. Your draft is saved. | **Try again** |
 | Usage limit | You've reached a usage limit. Your draft is saved. | **Manage usage** |
 
-Each appears as the composer's one line, not an alert. An API key is never offered as a way around these for chat.
+Keep sign-in failures on the sign-in path, not in a composer shown before sign-in. An API key is never offered as a way around these for chat.
 
 ### Test whether Safari's session carries over
 
@@ -315,17 +298,15 @@ Blot [collects no analytics](../privacy-policy.md), and this should not change t
 | Time to first cited answer, already signed in to ChatGPT | First frame to a finished answer with at least one working source | Median under 60 seconds |
 | The same, excluding OpenAI's pages | Subtract browser open to callback | Median under 45 seconds |
 | Reached a finished answer without help | 8 people who have never used Blot, each with an eligible plan | 7 of 8 |
-| Sign-ins that return to an intact draft | Success, cancel, decline and failure, repeated in tests | Every time |
+| Unfinished first sign-ins return to the gate | Cancel consent, close the browser or exercise a refusal | Every time |
 | The first answer's claims match its sources | A reviewer opens each link | Every cited claim |
 | Understands consent | Ask: "Who gets your message? What does it use up? Has anything been sent?" | 7 of 8 get all three |
 | Permission prompts before the first answer | Count, unless they chose the Calendar starter | 0 |
-| Controls on first launch | The design plan's count | 5 or fewer |
+| Controls on first launch | The design plan's count | 1 |
 | Finds channels later | After a week, ask them to keep a topic separate | 6 of 8, without help |
 | Offers feel welcome | Dismissed offers in a one-week diary | Fewer than half dismissed |
 
 With eight people these results show problems, not percentages. The numbers are starting points for a decision, and none comes from a benchmark.
-
-Two comparisons are worth running: starters before or after sign-in, and a starter that fills the composer or sends at once. Keep the simpler version unless the other clearly helps more people finish.
 
 ## Folding this into the redesign
 
@@ -333,8 +314,8 @@ D3, D6 and D8 carry most of this. Owners follow [the file table](../design.md#wh
 
 | Stream | Add | Done when |
 | --- | --- | --- |
-| **D3** One list | First launch as in wireframe 1. Starters replace the sign-in button once models load. Remove **Give Blot a role**. | Five controls at most on first launch. A relaunch after the first finished answer shows no starters. |
-| **D6** Composer | Starters and the signed-out arrow use the normal draft. The plan label is the lowest-priority line, shown only in an empty conversation. Sign-in problems use the same line. | Cancel, decline, failure and relaunch all keep the draft, files and cursor. No starter sends. |
+| **D3** One list | Hard sign-in gate as in wireframe 1. Up to three starters in an empty General only after sign-in. | One button on the non-scrolling gate. A relaunch after the first finished answer shows no starters. |
+| **D6** Composer | Starters use the normal signed-in draft. The plan label is the lowest-priority line, shown only in an empty conversation. | Existing drafts, files and cursor survive relaunch. No starter sends. |
 | **D8** Settings and consent | The sheet and welcome copy above, and the plan label beside the model in Settings. | No text mentions the removed **…** menu. The button that opens the browser reads **Continue with ChatGPT**. |
 | **D4** Channel page | **Make a channel** opens New channel with the exchange selected and the role drafted. | Nothing moves until the person confirms. |
 | **D5** Evidence card | Sources beside claims, and one offer in the order above. | The first answer never shows a setup offer. |
@@ -347,7 +328,7 @@ The sign-in alerts live in files frozen until D9. D1 should move them to `Consen
 
 Approved on January 1, 2027 and applied to [design.md](../design.md):
 
-1. First launch stays "nothing else", but a signed-in, empty General shows up to three starters. **Read a document** leads until web search is verified.
+1. First launch is a non-scrolling sign-in gate. A signed-in, empty General shows up to three starters. **Read a document** leads until web search is verified.
 2. The sheet's button is **Continue with ChatGPT**, not **Continue**.
 3. The plan sheet also covers web search once it is available, so a first web question doesn't open a second sheet.
 4. The composer line gains a lowest-priority plan label, also shown in Settings.

@@ -13,6 +13,7 @@ struct Assignment: View {
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
+    let showAnswer: (AttentionItem.Target, Bool) -> Void
     let reply: (Worker) -> Void
     @State private var example = false
     @State private var copying: Worker?
@@ -72,6 +73,9 @@ struct Assignment: View {
                 LivingDocumentLinks(turn: turn)
             } else {
                 taskCard
+            }
+            if let primary = turn.workers.first, let part = store.investigationRecovery(primary) {
+                InvestigationRetryButton(worker: primary, part: part, route: route(for: primary))
             }
             if let worker = turn.workers.first(where: { preferenceOffered(for: $0) }) {
                 KeepPreference(route: route(for: worker), expanded: expanded)
@@ -216,6 +220,14 @@ struct Assignment: View {
         .accessibilityHint("Resolve " + worker.title + " without sending another request")
     }
 
+    private func trackedAnswer<Content: View>(_ worker: Worker, content: () -> Content) -> some View {
+        let target = AttentionItem.Target.active(route(for: worker), generation: worker.generation)
+        return content()
+            .onScrollVisibilityChange(threshold: 0.01) { showAnswer(target, $0) }
+            .onDisappear { showAnswer(target, false) }
+            .id(target)
+    }
+
     private func answer(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 6) {
@@ -227,7 +239,7 @@ struct Assignment: View {
                     Text(worker.role == nil ? "Blot" : worker.title).bold()
                 }
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
-            ResultText(worker: worker, text: worker.answer)
+            trackedAnswer(worker) { ResultText(worker: worker, text: worker.answer) }
             if !worker.coverage.isEmpty {
                 Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
             }
@@ -269,9 +281,11 @@ struct Assignment: View {
                     if expanded && turn.workers.count > 1 {
                         Text(worker.title).font(.subheadline.weight(.semibold))
                     }
-                    EvidenceFinding(
-                        worker: worker, linked: expanded && !store.tour,
-                        compact: !expanded && worker.phase != .running)
+                    trackedAnswer(worker) {
+                        EvidenceFinding(
+                            worker: worker, linked: expanded && !store.tour,
+                            compact: !expanded && worker.phase != .running)
+                    }
                 }
                 if expanded {
                     EvidenceSources(worker: worker, tour: store.tour, showExample: { example = true })
@@ -450,6 +464,35 @@ struct Assignment: View {
         let title = (resume ? "Resume draft for " : "Reply to ") + worker.title
         return Button(title, systemImage: "arrowshape.turn.up.left") { reply(worker) }
             .accessibilityIdentifier("reply-" + worker.title)
+    }
+}
+
+struct InvestigationRetryButton: View {
+    @EnvironmentObject private var store: Store
+    let worker: Worker
+    let part: InvestigationRecovery
+    let route: WorkerRoute
+    private var action: String {
+        part == .modelSynthesis && worker.investigation?.modelAttempted == false
+            ? "Update ChatGPT answer" : part.action
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(
+                part == .modelSynthesis
+                    ? "Sends the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
+                    : "Retries only the missing GitHub read. Nothing is sent to ChatGPT."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+            Button(action, systemImage: "arrow.clockwise") {
+                do { try store.retryInvestigation(worker, at: route) } catch {
+                    store.issue = error.localizedDescription
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

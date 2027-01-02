@@ -106,6 +106,16 @@ In a bound channel, ChatGPT can ask Blot for upcoming events in a date range, ma
 
 Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel and erases the sign-in from the phone. Microsoft gives apps like Blot no way to revoke it, so remove Blot on Microsoft’s consent page to end access there. Answers already in history and data already sent to OpenAI remain.
 
+## Google Calendar
+
+Off until you connect an account and choose it for a channel. Blot offers it inline only when your draft asks about a Google calendar; that check runs on the phone and sends nothing.
+
+Signing in opens Google’s page in a private system sheet. Google receives the app’s client ID, the requested read-only permission and your sign-in. Blot never sees your password. The resulting sign-in stays in this iPhone’s Keychain, is not synced or backed up to another device and is never sent to OpenAI.
+
+In a bound channel, ChatGPT can ask Blot for events on your primary calendar in a date range or events matching a search. Blot asks Google’s Calendar service directly, so Google receives the date range and time zone or the search phrase, and your IP address. Blot keeps the title, times, place, organizer and link, and sends them to OpenAI as untrusted evidence to answer that request. Descriptions, guests and attachments are dropped. The answer stays in channel history. Blot saves a receipt of each read (tool, coverage and number of sources), not the events themselves. Other calendars are never read, and nothing is created, changed or deleted.
+
+Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel, erases the sign-in from the phone and asks Google to revoke it. If Google can’t be reached, Blot says so and links to Google’s connections page. Answers already in history and data already sent to OpenAI remain.
+
 ## GitHub
 
 **Check when I return** is off by default. After a complete review, you can authorize repeat public reads of that repository for this channel. Opening the channel or returning to it in the foreground can send the repository name and time window to GitHub, at most once every 24 hours while enabled. A separate **Also when another channel is open** switch permits the same read when Blot opens elsewhere in the same workspace. It starts off, including for existing permissions.
@@ -189,6 +199,12 @@ OpenAI keeps the session, its history and its files on your API account until th
 A local notification says only that a computer task needs you or is ready. It carries no request, site or answer.
 
 Not verified against OpenAI. No live session has been run.
+
+### Connected servers in computer tasks
+
+Off until you turn on **Use in background jobs** for one account under **Your servers**, review what it does and sign in again in the browser. That second sign-in is sent to OpenAI and stored in a vault in your own OpenAI API project. OpenAI refreshes it and uses it to connect to that server. The sign-in already on your iPhone is not sent. Blot keeps a copy of what it handed over in this iPhone’s Keychain, only to ask the server to revoke it.
+
+A task reads from that server only if you choose it for that task. OpenAI then connects to the server directly, may call the read-only tools you saw listed, and gives what they return to the model. Blot does not see those calls. Turning the switch off, disconnecting the account or deleting your API key deletes the vault. A task that is already running keeps its access until it ends. This has not been checked against OpenAI’s live service.
 
 ## Result alerts
 
