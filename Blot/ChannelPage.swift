@@ -284,8 +284,10 @@ struct ChannelPage: View {
                     ).font(.footnote).foregroundStyle(.secondary)
                 }
                 if !channel.files.isEmpty {
-                    NavigationLink("Find files in results", systemImage: "doc") {
+                    NavigationLink {
                         WorkHistory(reuse: reuse, open: open, close: close)
+                    } label: {
+                        Label("Find files in results", systemImage: "doc")
                     }
                 }
             }
