@@ -56,6 +56,15 @@ func checkReminderQuickAdd() {
     let record = SavedReminder(what: item.text, schedule: weekly, version: nil, createdInReminders: true)
     assert(successor.flatMap(record.successor(for:))?.schedule.date == date(18, 9))
     assert(successor.flatMap(record.successor(for:))?.schedule.frequency == .weekly)
+    let snoozed = SavedReminder(
+        what: item.text, schedule: weekly, version: nil, createdInReminders: true, snoozedUntil: date(11, 11))
+    let editSchedule = snoozed.editSchedule(after: date(11, 10))
+    assert(editSchedule.date == date(18, 9))
+    let renamed = snoozed.applyingEdit(title: "Weekly review", schedule: editSchedule, from: editSchedule)
+    assert(
+        renamed.what == "Weekly review" && renamed.schedule == weekly && renamed.snoozedUntil == date(11, 11))
+    let rescheduled = snoozed.applyingEdit(title: snoozed.what, schedule: upcoming, from: editSchedule)
+    assert(rescheduled.schedule == upcoming && rescheduled.snoozedUntil == nil)
     upcoming.applyToFollowUp(&item)
     assert(item.valid && item.recurrence == nil && item.alertOnRepeat == nil)
 

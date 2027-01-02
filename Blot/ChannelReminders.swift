@@ -333,10 +333,14 @@ struct ChannelReminders: View {
         .disabled(!canChange || busy)
 
         if editing == row.id {
+            let initial = record.editSchedule(after: now)
             ChannelReminderEditor(
-                title: record.what, schedule: row.schedule,
+                title: record.what, schedule: initial,
                 save: { title, schedule in
-                    revise(row, record: record, title: title, schedule: schedule)
+                    let edited = record.applyingEdit(title: title, schedule: schedule, from: initial)
+                    revise(
+                        row, record: record, title: title, schedule: edited.schedule,
+                        snoozedUntil: edited.snoozedUntil)
                 },
                 remove: { remove(row, record: record, complete: false) }
             )
@@ -567,7 +571,7 @@ private struct ChannelReminderEditor: View {
         remove: @escaping () -> Void
     ) {
         _title = State(initialValue: title)
-        _date = State(initialValue: max(schedule.date, Date.now.addingTimeInterval(60)))
+        _date = State(initialValue: schedule.date > .now ? schedule.date : Date.now.addingTimeInterval(60))
         _frequency = State(initialValue: schedule.frequency)
         zone = schedule.zone
         self.save = save

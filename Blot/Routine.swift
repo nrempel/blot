@@ -45,6 +45,22 @@ struct SavedReminder: Codable {
 
 }
 
+extension SavedReminder {
+    func editSchedule(after now: Date) -> ReminderSchedule {
+        ReminderSchedule(
+            date: schedule.nextDate(after: now), frequency: schedule.frequency, zone: schedule.zone)
+    }
+
+    func applyingEdit(title: String, schedule edited: ReminderSchedule, from initial: ReminderSchedule)
+        -> Self
+    {
+        let rescheduled = edited != initial
+        return Self(
+            what: title, schedule: rescheduled ? edited : schedule, version: version, proposalID: proposalID,
+            createdInReminders: createdInReminders, snoozedUntil: rescheduled ? nil : snoozedUntil)
+    }
+}
+
 extension ReminderSchedule {
     var nextDate: Date {
         nextDate(after: .now)
