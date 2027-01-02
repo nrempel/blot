@@ -93,7 +93,7 @@
                         startup = nil
                     }
                 }
-                guard await AVAudioApplication.requestRecordPermission() else {
+                guard await SpeechInput.requestAccess() == .granted else {
                     if attempt == id { pause(.permissionDenied(canOpenSettings: true)) }
                     return
                 }
@@ -106,11 +106,7 @@
                             "On-device speech is unavailable in this language.")
                     }
                     let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
-                    if let installer = try await AssetInventory.assetInstallationRequest(supporting: [
-                        transcriber
-                    ]) {
-                        try await installer.downloadAndInstall()
-                    }
+                    try await SpeechInput.install(transcriber, locale: locale)
                     guard attempt == id else { return }
                     if let reason = onAvailability?() {
                         pause(reason)
@@ -163,7 +159,11 @@
                 do {
                     try await analyzer.prepareToAnalyze(in: format)
                     guard attempt == id else { return }
-                    try installTap(format: format, input: stream.continuation)
+                    let lastVoiceActivity = lastVoiceActivity
+                    try SpeechInput.tap(audio, as: format, into: stream.continuation) { buffer in
+                        if Self.hasVoiceActivity(buffer) { lastVoiceActivity.withLock { $0 = .now } }
+                    }
+                    tapped = true
                     if !audio.isRunning { try audio.start() }
                     try await analyzer.start(inputSequence: stream.stream)
                     var finalized = [String]()
@@ -188,22 +188,6 @@
             }
         }
 
-        private func installTap(format: AVAudioFormat, input: AsyncStream<AnalyzerInput>.Continuation) throws
-        {
-            let node = audio.inputNode
-            let natural = node.outputFormat(forBus: 0)
-            guard natural.channelCount > 0, natural.sampleRate > 0,
-                let converter = AVAudioConverter(from: natural, to: format)
-            else { throw VoicePauseReason.unavailable("The microphone route is unavailable.") }
-            let lastVoiceActivity = self.lastVoiceActivity
-            node.installTap(onBus: 0, bufferSize: 1024, format: natural) { buffer, _ in
-                if Self.hasVoiceActivity(buffer) { lastVoiceActivity.withLock { $0 = .now } }
-                guard let output = Self.convert(buffer, using: converter) else { return }
-                input.yield(AnalyzerInput(buffer: output))
-            }
-            tapped = true
-        }
-
         private nonisolated static func hasVoiceActivity(_ buffer: AVAudioPCMBuffer) -> Bool {
             guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return false }
             var sum: Float = 0
@@ -213,26 +197,6 @@
                 sum += sample * sample
             }
             return sum / Float(buffer.frameLength) > 0.0004
-        }
-
-        private nonisolated static func convert(_ buffer: AVAudioPCMBuffer, using converter: AVAudioConverter)
-            -> AVAudioPCMBuffer?
-        {
-            let ratio = converter.outputFormat.sampleRate / buffer.format.sampleRate
-            let capacity = AVAudioFrameCount((Double(buffer.frameLength) * ratio).rounded(.up)) + 32
-            guard let output = AVAudioPCMBuffer(pcmFormat: converter.outputFormat, frameCapacity: capacity)
-            else { return nil }
-            var supplied = false
-            let status = converter.convert(to: output, error: nil) { _, state in
-                if supplied {
-                    state.pointee = .noDataNow
-                    return nil
-                }
-                supplied = true
-                state.pointee = .haveData
-                return buffer
-            }
-            return status != .error && output.frameLength > 0 ? output : nil
         }
 
         private func receive(_ text: String, analyzer: SpeechAnalyzer) {
@@ -344,7 +308,9 @@
                     if converter == nil {
                         converter = AVAudioConverter(from: buffer.format, to: playbackFormat)
                     }
-                    guard let converter, let output = Self.convert(buffer, using: converter) else { continue }
+                    guard let converter, let output = SpeechInput.convert(buffer, using: converter) else {
+                        continue
+                    }
                     playingBuffers += 1
                     player.scheduleBuffer(output, completionCallbackType: .dataPlayedBack) { [weak self] _ in
                         Task { @MainActor in
