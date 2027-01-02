@@ -86,7 +86,7 @@ struct DeviceCoverage {
         }
         // Match the whole request, not an embedded infinitive like “what do I need to read…”.
         let request = lead.replacing(
-            #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me),?\s+)*/#,
+            #/^\s*(?:(?:please|(?:can|could|would|will) you|today|tomorrow|tell me|for me|just|quickly|briefly|kindly),?\s+)*/#,
             with: "")
         if request.wholeMatch(of: #/how many\s+(?:of my\s+)?/#) != nil {
             return tail.firstMatch(of: #/^\s+(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
