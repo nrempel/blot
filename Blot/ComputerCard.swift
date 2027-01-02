@@ -198,7 +198,7 @@ private struct ComputerCard: View {
         }
     }
 
-    private var choices: some View {
+    @ViewBuilder private var choices: some View {
         HStack(spacing: 16) {
             if task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }

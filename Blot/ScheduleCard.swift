@@ -285,8 +285,12 @@ struct ScheduleSheet: View {
             .navigationTitle("Do this every…")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }.disabled(starting)
+                }
             }
+            // The request can’t be taken back, so the sheet waits for its answer.
+            .interactiveDismissDisabled(starting)
         }
     }
 }

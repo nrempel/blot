@@ -230,7 +230,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
             return (
                 .needsYou,
                 orphan
-                    + "OpenAI didn’t confirm deleting the schedule, so Blot paused it. Delete this job to try again."
+                    + "Blot paused the schedule on OpenAI but hasn’t deleted it yet. Check now or delete this job to finish."
             )
         case .running:
             return (
@@ -832,10 +832,11 @@ extension ComputerCenter {
             }
             adopt(id)
             var end = ComputerSchedule.Stranded.running
-            do {
-                try await runner.api.unschedule(automation)
+            // A queued run has no session yet. Deleting now would lose it, so pause and look again.
+            let queued = self.job(id)?.receipts.contains { !$0.settled && $0.session == nil } == true
+            if !queued, (try? await runner.api.unschedule(automation)) != nil {
                 end = .deleted
-            } catch {
+            } else {
                 if state == .paused {
                     end = .paused
                 } else if (try? await runner.api.hold(automation, paused: true)) != nil {

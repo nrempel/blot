@@ -671,8 +671,26 @@ private func checkScheduleModel() {
     demand(
         again.jobs[0].stranded == .running && again.jobs[0].status.fact.contains("may still run"),
         "neither confirmed says it may still run")
-    agents.handler.value = script
+    // A run OpenAI accepted but hasn’t started would be lost with the schedule.
+    let late = Box("queued")
+    agents.handler.value = { sent in
+        guard sent.method == "GET", sent.path.hasSuffix("/invocations") else { return try script(sent) }
+        return json([
+            "data": [
+                [
+                    "id": "ainv_late", "status": late.value, "created_at": Int(Date().timeIntervalSince1970),
+                    "scheduled_at": NSNull(), "source": ["type": "manual"], "session_id": NSNull(),
+                    "error": NSNull(),
+                ]
+            ], "has_more": false,
+        ])
+    }
     let deletes = agents.count("DELETE", path)
+    await again.retire([stranded])
+    demand(
+        again.jobs[0].stranded == .paused && agents.count("DELETE", path) == deletes,
+        "a queued run keeps the schedule, paused, until it is found")
+    late.value = "failed"
     await again.checkJob(stranded)
     demand(
         again.jobs[0].stranded == .deleted && agents.count("DELETE", path) == deletes + 1
