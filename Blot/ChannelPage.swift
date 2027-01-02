@@ -74,6 +74,7 @@ struct ChannelPage: View {
                 canUse
                 LivingDocumentRows()
                 ChannelResultRows(latestOnly: true, reuse: reuse, open: open, close: close)
+                HandoffEntry(done: close)
                 Section {
                     DisclosureGroup("Channel options", isExpanded: $options) { channelOptions }
                 }
