@@ -200,6 +200,7 @@ enum DeviceDataChecks {
         let narrow = try await DeviceDataReader.read(
             named, allowed: ["work", "home"], from: source, now: start, zone: zone)
         assert((object(narrow.output)["events"] as! [[String: Any]]).count == 2)
+        assert(narrow.receipt.missingContainers == true)
         assert(!narrow.output.contains("Diary") && !narrow.output.contains("Planning"))
         let before = source.reads
         let unknown = DeviceDataQuery.events(
@@ -345,6 +346,7 @@ enum DeviceDataChecks {
         let prompt = "What is on my calendar and reminders today? Check both. One line."
         for other in [
             "Check my calendar.", "Which reminders are overdue?", "Explain Calendar and Reminders.",
+            "How do I check my Calendar and Reminders?",
             "Check Google Calendar and Reminders.", "Don't read Calendar and Reminders today.",
         ] {
             assert(DeviceCoverage(Worker(title: "Calendar and Reminders", instructions: [other])) == nil)
@@ -403,6 +405,9 @@ enum DeviceDataChecks {
         assert(restored.deviceGaps == [.reminders])
         restored.readings?[1].data = .init(
             kind: .reminders, containers: ["Errands"], count: 50, truncated: true)
+        assert(WorkStatus(worker: restored).fact == "Calendar checked · Reminders partly checked")
+        restored.readings?[1].data = .init(
+            kind: .reminders, containers: ["Errands"], count: 0, truncated: false, missingContainers: true)
         assert(WorkStatus(worker: restored).fact == "Calendar checked · Reminders partly checked")
         restored.instructions.append("Check reminders and calendar tomorrow")
         assert(restored.deviceGaps == [.calendar, .reminders])

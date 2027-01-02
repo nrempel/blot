@@ -165,7 +165,7 @@ final class FakeResponsesUITests: XCTestCase {
         send("Show my calendar and reminders for September 22, 2026.", in: app)
         let transcript = app.scrollViews["conversation-transcript"]
         if app.keyboards.firstMatch.exists {
-            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
             start.press(
                 forDuration: 0.05,
                 thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))

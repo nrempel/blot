@@ -50,7 +50,7 @@ struct DeviceCoverage {
     }
 
     private static func combined(_ text: String) -> Bool {
-        guard text.contains("reminders"),
+        guard text.contains("reminders"), !text.hasPrefix("how "),
             text.firstMatch(of: #/\b(not|never|without|skip|ignore|don['’]t|avoid|no)\b/#) == nil,
             text.firstMatch(of: #/\b(google|outlook|microsoft|create|delete|explain|difference|sync)\b/#)
                 == nil,
@@ -88,7 +88,7 @@ struct DeviceCoverage {
             guard reading.responseCompleted, reading.followUpWithheld != true,
                 let receipt = reading.data, !receipt.containers.isEmpty
             else { continue }
-            if receipt.truncated || receipt.capped == true {
+            if receipt.truncated || receipt.capped == true || receipt.missingContainers == true {
                 partial.insert(receipt.kind)
             } else {
                 complete.insert(receipt.kind)
@@ -404,6 +404,7 @@ struct DeviceDataReceipt: Codable, Equatable, Sendable {
     let count: Int
     let truncated: Bool
     var capped: Bool?
+    var missingContainers: Bool?
     var start: Date?
     var end: Date?
     var dueBefore: Date?
@@ -464,9 +465,13 @@ enum DeviceDataReader {
         case .reminders(let list, _, _, _): wanted = list.map { [$0] }
         }
         var chosen = present
+        let missingContainers: Bool
         if let wanted {
             let keys = Set(wanted.map { Untrusted.line($0).lowercased() })
             chosen = present.filter { keys.contains(Untrusted.line($0.title).lowercased()) }
+            missingContainers = !keys.isSubset(of: chosen.map { Untrusted.line($0.title).lowercased() })
+        } else {
+            missingContainers = !Set(allowed).isSubset(of: present.map(\.id))
         }
         let ids = Set(chosen.map(\.id))
         let titles = Dictionary(present.map { ($0.id, text(Untrusted.line($0.title))) }) { first, _ in first }
@@ -539,6 +544,10 @@ enum DeviceDataReader {
                 kind: kind, containers: chosen.map { titles[$0.id] ?? "" }, count: rows.count,
                 truncated: found.count > rows.count, dueBefore: dueBefore, dueFrom: dueFrom,
                 includeCompleted: includeCompleted)
+        }
+        if missingContainers {
+            receipt.missingContainers = true
+            body["missing_containers"] = true
         }
         let data = try JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])
         return DeviceDataReading(output: String(decoding: data, as: UTF8.self), receipt: receipt)

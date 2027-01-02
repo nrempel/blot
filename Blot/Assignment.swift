@@ -288,7 +288,7 @@ struct Assignment: View {
                     trackedAnswer(worker) {
                         EvidenceFinding(
                             worker: worker, linked: expanded && !store.tour,
-                            compact: !expanded && worker.phase != .running && worker.deviceGaps.isEmpty)
+                            compact: !expanded && worker.phase != .running && DeviceCoverage(worker) == nil)
                     }
                 }
                 if expanded {
