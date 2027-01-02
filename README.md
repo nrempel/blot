@@ -66,6 +66,8 @@ In Blot, sign in with **your own ChatGPT account** and explicitly authorize use 
 
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 
+Optional iCloud sync is compiled out of the default build. To try it, set **BLOT_ICLOUD_SYNC** to `YES` and create an iCloud container for your own bundle identifier. This needs a paid Apple Developer membership. See [sync setup](docs/sync.md#enable-sync-in-your-own-build). Sync between two devices has not been verified yet.
+
 ## Run locally
 
 Use a Mac with **Xcode 26 or newer**. Blot has no third-party package dependencies.
@@ -126,7 +128,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
 | **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -143,7 +145,7 @@ Blot doesn’t ship a hosted computer, scheduled investigations while closed, a 
 
 </details>
 
-[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
+[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Optional iCloud sync](docs/sync.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Contribute
 
