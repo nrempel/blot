@@ -137,7 +137,7 @@ extension Conversation {
         }
         if let count = channel.savedDrafts?.count, count > 0 {
             Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
-                perform { router.present(.drafts) }
+                perform { router.path.append(.channelResults(channel.id)) }
             }.accessibilityIdentifier("saved-drafts")
         }
         if !store.readingFile, let draft = channel.movableDraft {

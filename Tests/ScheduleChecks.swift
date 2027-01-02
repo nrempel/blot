@@ -565,6 +565,17 @@ private func checkScheduleModel() {
     demand(store.issue == ComputerSchedule.dailyLimitReached, "says why")
     demand(computers.jobs[0].hold == nil && computers.jobs[0].receipts.count == 3, "not paused, no receipt")
     store.issue = nil
+    // A check that never finishes doesn’t leave Run now waiting, and nothing starts.
+    computers.checkingJobs.insert(job.id)
+    computers.checkPatience = .milliseconds(100)
+    await computers.runNow(job.id)
+    demand(
+        agents.count("POST", "/v1/agents/automations/auto_1/invocations") == before
+            && store.issue?.contains("still checking") == true && computers.startingRuns.isEmpty,
+        "a stuck check ends the wait with a reason")
+    computers.checkingJobs.remove(job.id)
+    computers.checkPatience = .seconds(30)
+    store.issue = nil
     // Run now waits for a check already under way and then reads the log itself.
     let reads = agents.count("GET", "/v1/agents/automations/auto_1/invocations")
     computers.checkingJobs.insert(job.id)

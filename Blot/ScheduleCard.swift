@@ -47,7 +47,7 @@ private struct StrayJobs: View {
                     if busy { ProgressView().controlSize(.small) }
                 }
                 Text(
-                    "Your API account has \(computers.strays.count) scheduled job(s) made by Blot that this iPhone doesn’t have. They may be from another device or from before Blot was reinstalled. Those not paused keep running and are billed to your API account."
+                    "Your API account has ^[\(computers.strays.count) scheduled job](inflect: true) made by Blot that this iPhone doesn’t have, from another device or from before Blot was reinstalled. Any that isn’t paused keeps running and is billed to your API account."
                 ).font(.footnote).accessibilityIdentifier("stray-fact")
                 ForEach(computers.strays) { stray in
                     VStack(alignment: .leading, spacing: 6) {
@@ -252,6 +252,15 @@ private struct ReceiptRow: View {
 }
 
 /// Turns one finished result into a job. Nothing is sent until Start.
+struct ScheduleSheetHost: View {
+    @EnvironmentObject private var store: Store
+    let draft: ScheduleDraft
+
+    var body: some View {
+        if let computers = store.computers { ScheduleSheet(computers: computers, draft: draft) }
+    }
+}
+
 struct ScheduleSheet: View {
     private enum Repeat: String, CaseIterable, Identifiable {
         case daily = "Every day"

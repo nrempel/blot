@@ -60,6 +60,8 @@ struct ComputerSetup: Identifiable, Equatable {
     /// Jobs being checked now, so two passes never adopt the same run twice.
     var checkingJobs = Set<UUID>()
     var startingRuns = Set<UUID>()
+    /// How long Run now waits for a check already under way.
+    var checkPatience = Duration.seconds(30)
     /// Schedules Blot made on OpenAI that this iPhone holds no job for.
     @Published var strays = [StraySchedule]()
 

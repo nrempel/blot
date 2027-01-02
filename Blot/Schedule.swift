@@ -895,7 +895,16 @@ extension ComputerCenter {
         startingRuns.insert(id)
         defer { startingRuns.remove(id) }
         // A check already under way finishes first. Its answer alone could miss a run.
-        while checkingJobs.contains(id) { try? await Task.sleep(for: .milliseconds(50)) }
+        let patience = ContinuousClock.now + checkPatience
+        while checkingJobs.contains(id) {
+            guard ContinuousClock.now < patience else {
+                // A check that never ends must not leave this waiting. Nothing starts on an old log.
+                store.issue =
+                    "Blot is still checking today’s runs with OpenAI, so it didn’t start another. Try again."
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         // Runs this iPhone has not seen yet count toward today’s limit.
         await checkJob(id)
         guard self.job(id)?.stale == nil else {

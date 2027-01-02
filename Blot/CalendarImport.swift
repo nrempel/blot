@@ -155,7 +155,9 @@ struct CalendarImport: View {
                     )
                     Button("Choose calendar") { load(nil) }
                 } footer: {
-                    Text("You can revoke access in Settings. Delete saved copies separately in the brief.")
+                    Text(
+                        "You can revoke access in Settings. Delete saved copies separately under Looking after."
+                    )
                 }
             }
             if let issue { Text(issue).foregroundStyle(.secondary) }
@@ -179,7 +181,7 @@ struct CalendarImport: View {
                     }
                 } label: {
                     Text(
-                        (review == nil ? "Review selection" : "Save to brief") + " · "
+                        (review == nil ? "Review selection" : "Save to channel") + " · "
                             + String(selected.count)
                     )
                     .frame(maxWidth: .infinity)
