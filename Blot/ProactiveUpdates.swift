@@ -184,10 +184,10 @@ struct ProactiveScheduler {
 
     /// Record existing live turns as already seen so turning on alerts
     /// or reopening the app never replays stale work.
-    mutating func markExistingWorkSeen(in workspace: Workspace, channelID: UUID? = nil) {
+    mutating func markExistingWorkSeen(in workspace: Workspace, channelID: UUID? = nil, turnID: UUID? = nil) {
         for channel in workspace.channels {
             if let channelID, channel.id != channelID { continue }
-            for turn in channel.liveTurns {
+            for turn in channel.liveTurns where turnID == nil || turn.id == turnID {
                 if let decisionKey = Self.decisionKey(channelID: channel.id, turn: turn) {
                     deliveredKeys.insert(decisionKey.key)
                 }

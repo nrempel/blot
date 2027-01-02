@@ -12,6 +12,10 @@ struct BlotApp: App {
     @State private var presented = false
     @State private var surfaces = LiveSurfaceController()
 
+    init() {
+        SystemContinuedProcessing.shared.register()
+    }
+
     private var surfacePreview: Bool {
         #if DEBUG
             ProcessInfo.processInfo.arguments.contains("--widget-preview")
@@ -80,7 +84,7 @@ struct BlotApp: App {
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
                         ) { _ in
                             store.cancelPublicRefresh()
-                            if store.responseWindow != nil { store.interrupt() }
+                            if store.hasContinuedWork { store.interrupt() }
                             surfaces.endLiveActivities()
                         }
                         .onChange(of: phase, initial: true) { _, value in

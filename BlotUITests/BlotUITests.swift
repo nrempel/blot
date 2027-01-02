@@ -57,6 +57,43 @@ final class BlotUITests: XCTestCase {
                 app.staticTexts["Test transcript: What should I review today?"].waitForExistence(timeout: 5))
         }
 
+        @MainActor func testSyntheticContinuedProcessing() throws {
+            guard ProcessInfo.processInfo.environment["BLOT_VERIFY_CONTINUED_PROCESSING"] == "1" else {
+                throw XCTSkip("Opt-in check for the app lifecycle with a stubbed background grant.")
+            }
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+            app.launchArguments = [
+                "--synthetic-stream-recovery", "--synthetic-continued-processing", "-AppleLanguages", "(en)",
+                "-AppleLocale", "en_US", "-planAcknowledged", "YES",
+            ]
+            app.launch()
+            let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+            XCTAssertTrue(draft.waitForExistence(timeout: 12))
+            draft.tap()
+            draft.typeText("Reply with one word")
+            app.buttons["send"].tap()
+            let partial = app.staticTexts.containing(
+                NSPredicate(format: "label == %@", "Synthetic test starting.")
+            ).firstMatch
+            XCTAssertTrue(partial.waitForExistence(timeout: 12))
+            XCUIDevice.shared.press(.home)
+            XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+            let elapsed = expectation(description: "Fixture finishes before returning")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 22) { elapsed.fulfill() }
+            wait(for: [elapsed], timeout: 25)
+            app.activate()
+            let answer = app.staticTexts.containing(
+                NSPredicate(format: "label == %@", "Synthetic test starting. Done.")
+            ).firstMatch
+            XCTAssertTrue(answer.waitForExistence(timeout: 12))
+            let screenshot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screenshot.name = "Synthetic finished while away"
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
+        }
+
         @MainActor func testSyntheticStreamRecovery() {
             continueAfterFailure = false
             for (prompt, reason) in [

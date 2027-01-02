@@ -18,7 +18,9 @@ models = [path.name for path in Path(".").glob("*/*.swift") if "FoundationModels
 assert models == ["OnDeviceSuggester.swift"], "Keep Apple model use in one reviewed file"
 for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
     assert banned not in suggester, "Channel suggestions must stay on device"
-assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
+assert info["BGTaskSchedulerPermittedIdentifiers"] == [
+    "$(PRODUCT_BUNDLE_IDENTIFIER).public-history", "$(PRODUCT_BUNDLE_IDENTIFIER).task.*"
+]
 assert info["UIBackgroundModes"] == ["fetch"]
 assert info["NSSupportsLiveActivities"] is True
 assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
@@ -167,9 +169,9 @@ print("Portable file list and test suite registration order passed")
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 36),
-    "alerts": (r"\.alert\(", 50),
+    "alerts": (r"\.alert\(", 49),
     "confirmation dialogs": (r"\.confirmationDialog\(", 29),
-    "toggles": (r"\bToggle\(", 45),
+    "toggles": (r"\bToggle\(", 44),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -193,14 +195,14 @@ launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]
 flags = launcher["verification_args"]
 assert flags([]) == []
-assert flags(["--verify-continuation"]) == ["--verify-continuation"]
 assert flags(["--verify-web-search"]) == ["--verify-web-search"]
-try:
-    flags(["--verify-web-search", "--tour"])
-except SystemExit:
-    pass
-else:
-    raise AssertionError("Unexpected launch arguments")
+for unsupported in (["--verify-web-search", "--tour"], ["--verify-continuation"]):
+    try:
+        flags(unsupported)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("Unexpected launch arguments")
 runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-2"
 phone = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
 udid = "53212b39-07ed-4e05-a671-475daaed0238"

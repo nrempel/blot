@@ -835,6 +835,10 @@ struct Inference {
 
 #if DEBUG && targetEnvironment(simulator)
     struct StreamFixture: PlanGrant {
+        static var verifiesContinuedProcessing: Bool {
+            enabled && ProcessInfo.processInfo.arguments.contains("--synthetic-continued-processing")
+        }
+
         static var enabled: Bool {
             ProcessInfo.processInfo.arguments.contains("--synthetic-stream-recovery")
                 && ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:)) != nil
@@ -850,7 +854,16 @@ struct Inference {
             let last = input.last?["content"] as? String ?? ""
             let (stream, pipe) = AsyncThrowingStream<String, Error>.makeStream()
             let producer = Task {
-                if last.hasPrefix("Continue the interrupted answer") {
+                if last == "Reply with one word", verifiesContinuedProcessing {
+                    pipe.yield(
+                        #"data: {"type":"response.output_text.delta","delta":"Synthetic test starting."}"#
+                    )
+                    try await Task.sleep(for: .seconds(20))
+                    pipe.yield(
+                        #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic test starting. Done."}]}]}}"#
+                    )
+                    pipe.finish()
+                } else if last.hasPrefix("Continue the interrupted answer") {
                     pipe.yield(
                         #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Synthetic continuation complete."}]}]}}"#
                     )

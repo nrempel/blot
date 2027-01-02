@@ -3057,266 +3057,154 @@ extension WorkerChecks {
 }
 
 extension WorkerChecks {
-    static func checkResponseWindow() async throws {
+    static func checkContinuedProcessing() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
         store.accountStatus = .enabled("Fixture")
         store.model = "Current"
+        store.continuedBundleID = "org.example.Blot"
         let wire = StreamWire()
         let partial = #"data: {"type":"response.output_text.delta","delta":"Beginning"}"#
         let done =
             #"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning to end."}]}]}}"#
         let clock =
-            #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Beginning"}]},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
-        var ended = 0
-        var expire: (@MainActor () -> Void)?
-        func start(_ text: String, parallel: Bool = false, both: Bool = false) async throws -> ResponseWindow
-        {
-            store.channel.draft = text
-            store.channel.parallelReview = parallel
-            store.submit()
-            try await Responses.waitFor {
-                wire.calls[text] != nil && (!parallel || wire.calls[text + "-review"] != nil)
-            }
-            let turn = store.channel.turns.last!
-            let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: turn.workers[0].id)
-            assert(ResponseWindow(route: route, worker: turn.workers[0]) == nil)
-            wire.calls[text]!.yield(partial)
-            try await Responses.waitFor { route.resolve(in: store.channel)?.answer == "Beginning" }
-            var choice = ResponseWindow(route: route, worker: route.resolve(in: store.channel)!)!
-            assert(choice.includingReview(in: store.channel) == nil)
-            if both {
-                wire.calls[text + "-review"]!.yield(partial)
-                try await Responses.waitFor { store.channel.turns.last?.workers.last?.answer == "Beginning" }
-                choice = choice.includingReview(in: store.channel)!
-                var stale = store.state
-                let index = stale.channels[0].turns.count - 1
-                stale.channels[0].turns[index].workers[1].generation = UUID()
-                assert(!choice.current(in: stale))
-            }
-            assert(!store.allowFinish(choice) { _ in nil })
-            assert(
-                store.allowFinish(choice) { expiration in
-                    expire = expiration
-                    return { ended += 1 }
-                })
-            assert(!store.allowFinish(choice) { _ in fatalError() })
-            return choice
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+        let page =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"open_page","arguments":"{\"url\":\"https://example.org/private\"}","call_id":"page"}]}}"#
+        let calendar =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"calendar_events","arguments":"{\"start\":\"2027-01-01T00:00:00Z\",\"end\":\"2027-01-02T00:00:00Z\",\"calendars\":null}","call_id":"calendar"}]}}"#
+        var requests = [ContinuedProcessingRequest]()
+        var accepted = [ContinuedProcessingRun]()
+        var progress = [ContinuedProcessingProgress]()
+        var outcomes = [Bool]()
+        var refuse = false
+        store.submitContinuedRun = { run in
+            assert(!store.away)
+            requests.append(run.request)
+            guard !refuse else { return false }
+            accepted.append(run)
+            run.track(report: { progress.append($0) }, completion: { outcomes.append($0) })
+            return true
         }
+        var notices = [ResultAlert.Notice]()
+        store.postResult = { notice in
+            let saved = Store(localFolder: root)
+            let tap = ReminderTap(identifier: notice.identifier, attempt: notice.attempt.uuidString)!
+            assert(saved.channel.resultThread(for: tap) != nil)
+            notices.append(notice)
+        }
+        func start(_ text: String) async throws -> (WorkerRoute, Worker) {
+            store.channel.draft = text
+            store.submit()
+            let turn = store.channel.turns.last!
+            let worker = turn.workers[0]
+            assert(requests.last?.runID == worker.generation)
+            try await Responses.waitFor { wire.calls[text] != nil }
+            return (WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id), worker)
+        }
+
         try await StreamTest.$wire.withValue(wire) {
-            var notices = [ResultAlert.Notice]()
-            store.postResult = { notice in
-                assert(store.responseWindow != nil && store.windowAlert == nil)
-                let saved = Store(localFolder: root)
-                let tap = ReminderTap(identifier: notice.identifier, attempt: notice.attempt.uuidString)!
-                assert(saved.channel.resultThread(for: tap) == store.responseWindow?.route)
-                notices.append(notice)
-            }
-            let first = try await start("Continue", parallel: true)
-            assert(store.windowAlert == nil)
-            await store.setWindowAlert(true, for: first) { false }
-            assert(store.windowAlert == nil && store.issue != nil)
-            store.issue = nil
-            await store.setWindowAlert(true, for: first) { true }
-            assert(store.windowAlert == first.id)
-            await store.setWindowAlert(false, for: first) { fatalError() }
-            assert(store.windowAlert == nil)
-            await store.setWindowAlert(true, for: first) { true }
-            let lateExpiration = expire
+            assert(!store.hasContinuedWork)
+            let (first, original) = try await start("Private prompt")
+            let request = requests[0]
+            assert(request.strategy == .fail)
+            assert(ContinuedProcessingRequest.pattern(request.bundleID) == "org.example.Blot.task.*")
+            assert(request.identifier == "org.example.Blot.task." + original.generation.uuidString)
+            assert(request.title == "Blot is working on a task" && request.subtitle == "Getting started")
             store.channel.draft = "Keep me"
             store.enterBackground()
             assert(!store.canRequest && store.channel.runningCount == 1)
-            assert(store.channel.workers[1].phase == .paused)
-            wire.calls["Continue"]!.yield(done)
-            try await Responses.waitFor { store.responseWindow == nil }
-            assert(store.channel.workers[0].answer == "Beginning to end." && ended == 1)
-            assert(store.channel.changes.contains { $0.route == first.route })
-            let copy = Store(localFolder: root)
-            assert(copy.channel.draft == "Keep me" && copy.channel.workers[0].phase == .finished)
-            assert(copy.responseWindow == nil && copy.windowAlert == nil)
-            assert(notices == [.init(turn: first.route.turn, attempt: first.generation, needsReview: false)])
-            store.enterForeground()
-            let next = try await start("Expire")
-            await store.setWindowAlert(true, for: next) { true }
-            store.enterBackground()
-            lateExpiration?()
-            assert(store.responseWindow == next)
-            expire?()
-            expire?()
-            wire.calls["Expire"]!.yield(done)
-            assert(ended == 2 && store.channel.runningCount == 0)
-            let original = next.route.resolve(in: Store(localFolder: root).channel)!
-            assert(original.answer == "Beginning" && original.phase == .paused)
-            store.enterForeground()
-            let returning = try await start("Return")
-            await store.setWindowAlert(true, for: returning) { true }
-            store.enterBackground()
-            store.enterForeground()
-            assert(ended == 3 && store.responseWindow == nil && store.channel.runningCount == 1)
-            expire?()
-            wire.calls["Return"]!.yield(done)
-            try await Responses.waitFor { returning.route.resolve(in: store.channel)?.phase == .finished }
-            assert(store.windowAlert == nil && notices.count == 1)
-            let tool = try await start("No tool")
-            await store.setWindowAlert(true, for: tool) { true }
-            store.enterBackground()
-            let completion = try StreamCompletion(line: clock, received: "Beginning")
-            let validCall = try DeviceCall(output: completion.output, round: 0)
-            assert(validCall?.id == "c1")
-            wire.calls["No tool"]!.yield(clock)
-            try await Responses.waitFor { store.responseWindow == nil }
-            let blocked = tool.route.resolve(in: store.channel)!
-            assert(blocked.phase == .blocked && blocked.readings == nil && ended == 4)
-            assert(blocked.canRetry && blocked.note.contains("device clock") && blocked.pendingTool == .clock)
-            rejects { try store.prepareDeviceReply(tool.route, worker: blocked, owner: store.state.owner) }
-            let clockStore = Store(localFolder: root)
-            let heldClock = tool.route.resolve(in: clockStore.channel)!
-            assert(heldClock == blocked && heldClock.pendingTool == .clock && heldClock.currentReading == nil)
-            clockStore.channel.draft = "Keep the channel draft"
-            clockStore.channel.setReply("Existing reply", for: heldClock.id)
-            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil) }
-            assert(clockStore.channel.reply(to: heldClock.id) == "Existing reply")
-            clockStore.channel.setReply("", for: heldClock.id)
-            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: UUID()) }
-            var resolved = clockStore.channel
-            assert(resolved.resolve(heldClock, in: tool.route.turn))
-            assert(tool.route.resolve(in: resolved)?.pendingTool == nil)
-            var retry = clockStore.channel
-            assert(retry.retry(heldClock, in: tool.route.turn)!.pendingTool == nil)
-            var redirected = clockStore.channel
-            redirected.setReply("Do something else", for: heldClock.id)
-            assert(redirected.revise(heldClock.id)!.pendingTool == nil)
-            let date = Date(timeIntervalSince1970: 1_800_000_000)
-            let calls = wire.calls.count
-            try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil, now: date)
-            rejects { try clockStore.prepareDeviceReply(tool.route, worker: heldClock, owner: nil) }
-            let afterClock = Store(localFolder: root).channel
-            assert(afterClock.draft == "Keep the channel draft")
-            assert(afterClock.reply(to: heldClock.id).hasSuffix(ISO8601DateFormatter().string(from: date)))
-            let prepared = tool.route.resolve(in: afterClock)!
-            assert(prepared.pendingTool == nil && prepared.currentReading?.draftedLocally == true)
-            assert(prepared.currentReading?.date == date && prepared.currentReading?.followUpWithheld == true)
-            assert(!prepared.canRetry && prepared.answer == "Beginning" && wire.calls.count == calls)
-            assert(prepared.note.contains("prepared locally"))
-            assert(wire.calls["result-c1"] == nil)
+            wire.calls["Private prompt"]!.yield(clock)
+            try await Responses.waitFor { wire.calls["result-c1"] != nil }
+            wire.calls["result-c1"]!.yield(done)
+            try await Responses.waitFor { outcomes.count == 1 }
+            assert(outcomes == [true] && first.resolve(in: store.channel)?.answer == "Beginning to end.")
+            assert(store.channel.changes.contains { $0.route == first })
+            assert(Store(localFolder: root).channel.draft == "Keep me")
+            assert(progress.map(\.completed) == [1, 2, 3] && progress.map(\.total) == [2, 3, 4])
             assert(
-                notices.count == 2 && notices.last?.needsReview == true
-                    && notices.last?.attempt == tool.generation)
-            store.enterForeground()
-            let stopped = try await start("Cancel this after a paragraph")
-            await store.setWindowAlert(true, for: stopped) {
-                store.stop(stopped.route.resolve(in: store.channel)!)
-                return true
-            }
-            assert(store.windowAlert == nil)
-            assert(store.responseWindow == nil && ended == 5)
-            let revised = try await start("Revise")
-            await store.setWindowAlert(true, for: revised) { true }
-            store.muteResults(true)
-            store.muteResults(false)
-            assert(store.windowAlert == nil && notices.count == 2)
-            print(
-                "Private response alerts require fresh consent and saved results, and respect expiration, return and mute"
-            )
-            store.channel.setReply("New scope", for: revised.route.worker)
-            store.submitReply(revised.route, generation: revised.generation)
-            assert(store.responseWindow == nil && ended == 6)
-            assert(!store.allowFinish(revised) { _ in fatalError() })
-            store.enterBackground()
-            assert(store.channel.runningCount == 0 && store.channel.workers.last?.phase == .paused)
-            store.enterForeground()
-            let pair = try await start("Both", parallel: true, both: true)
-            await store.setWindowAlert(true, for: pair) { fatalError() }
-            store.channel.draft = "Unrelated"
-            store.submit()
-            try await Responses.waitFor { wire.calls["Unrelated"] != nil }
-            store.enterBackground()
-            assert(
-                store.channel.runningCount == 2 && store.channel.turns.last?.workers.first?.phase == .paused)
-            wire.calls["Both"]!.yield(done)
-            try await Responses.waitFor { store.responseWindow?.paired == false }
-            assert(ended == 6 && store.responseWindow?.route.worker != pair.route.worker)
-            assert(store.responseWindow?.id == pair.id)
-            wire.calls["Both-review"]!.yield(done)
-            try await Responses.waitFor { store.responseWindow == nil }
-            let restored = Store(localFolder: root).channel
-            let answers = restored.turns.first { $0.id == pair.route.turn }!.workers
-            assert(
-                answers.count == 2
-                    && answers.allSatisfy { $0.phase == .finished && $0.answer == "Beginning to end." })
-            assert(pair.workers.isSubset(of: Set(restored.changes.map { $0.route.worker })))
-            assert(ended == 7 && notices.count == 2)
+                progress.map { $0.step.rawValue } == [
+                    "Receiving a response", "Finished a step", "Receiving a response",
+                ])
+            assert(notices == [.init(turn: first.turn, attempt: original.generation, needsReview: false)])
+            assert(notices[0].message == "Your result is ready in Blot.")
             store.enterForeground()
 
-            let expiring = try await start("One left", parallel: true, both: true)
+            let (expiring, expiringWorker) = try await start("Expire")
+            wire.calls["Expire"]!.yield(partial)
+            try await Responses.waitFor { expiring.resolve(in: store.channel)?.answer == "Beginning" }
+            var expired = [UUID]()
+            let calls = wire.calls.count
+            store.onContinuedProcessingExpiring = { runID in
+                let restored = Store(localFolder: root)
+                let paused = expiring.resolve(in: restored.channel)!
+                assert(paused.phase == .paused && paused.answer == "Beginning")
+                assert(paused.note.hasPrefix("Paused in background at "))
+                assert(restored.jobs.isEmpty && !restored.hasContinuedWork)
+                assert(outcomes == [true])
+                expired.append(runID)
+            }
             store.enterBackground()
-            wire.calls["One left-review"]!.yield(done)
-            try await Responses.waitFor { store.responseWindow?.paired == false }
-            assert(store.responseWindow?.route == expiring.route)
-            expire?()
-            expire?()
-            assert(ended == 8 && store.channel.runningCount == 0)
-            let recovered = Store(localFolder: root).channel.turns.last!.workers
-            assert(recovered[0].phase == .paused && recovered[0].answer == "Beginning")
-            assert(recovered[1].phase == .finished)
+            accepted[0].expire()
+            accepted[1].expire()
+            accepted[1].expire()
+            wire.calls["Expire"]!.yield(done)
+            assert(expired == [expiringWorker.generation] && outcomes == [true, false])
+            assert(wire.calls.count == calls && store.jobs.isEmpty && notices.count == 1)
             store.enterForeground()
-            let held = try await start("Hold calculator", parallel: true, both: true)
+
+            refuse = true
+            let (refused, _) = try await start("Refused")
+            wire.calls["Refused"]!.yield(partial)
+            try await Responses.waitFor { refused.resolve(in: store.channel)?.answer == "Beginning" }
             store.enterBackground()
-            let calculator = clock.replacingOccurrences(of: "utc_now", with: "calculate_steps")
-                .replacingOccurrences(
-                    of: #""arguments":"{}""#,
-                    with:
-                        #""arguments":"{\"steps\":[{\"operation\":\"sum\",\"values\":[\"12\",\"8\"]},{\"operation\":\"percent_of\",\"values\":[\"5\",\"$1\"]}]}""#
-                )
-            wire.calls["Hold calculator-review"]!.yield(calculator)
-            try await Responses.waitFor { store.responseWindow?.paired == false }
-            let deferred = store.channel.turns.last!.workers[1]
-            assert(deferred.note.contains("calculator") && deferred.canRetry && deferred.readings == nil)
-            assert(store.responseWindow?.route == held.route && wire.calls["result-c1"] == nil)
-            wire.calls["Hold calculator"]!.yield(done)
-            try await Responses.waitFor { store.responseWindow == nil }
-            assert(held.route.resolve(in: store.channel)?.phase == .finished && ended == 9)
+            assert(!store.hasContinuedWork && store.jobs.isEmpty)
+            let restored = refused.resolve(in: Store(localFolder: root).channel)!
+            assert(restored.phase == .paused && restored.note.hasPrefix("Paused in background at "))
+            assert(outcomes == [true, false])
             store.enterForeground()
-            let second = WorkerRoute(channel: held.route.channel, turn: held.route.turn, worker: deferred.id)
-            let recoveredTool = Store(localFolder: root)
-            let pending = second.resolve(in: recoveredTool.channel)!
-            assert(pending.pendingTool != nil && pending.currentReading == nil)
-            let firstWorker = held.route.resolve(in: recoveredTool.channel)
-            let before = wire.calls.count
-            try recoveredTool.prepareDeviceReply(second, worker: pending, owner: nil)
-            let after = Store(localFolder: root)
-            assert(held.route.resolve(in: after.channel) == firstWorker)
-            let result = second.resolve(in: after.channel)!
-            let reply = after.channel.reply(to: deferred.id)
-            assert(reply.contains("1. 12 + 8 = 20") && reply.hasSuffix("2. 5% of 20 = 1"))
-            assert(result.currentReading?.calculation?.steps?.count == 2)
-            assert(wire.calls.count == before && wire.calls["result-c1"] == nil)
-            after.accountStatus = .enabled("Fixture")
-            after.model = "Current"
-            after.submitReply(second, generation: result.generation)
-            let name = reply + "-review"
-            try await Responses.waitFor { wire.calls[name] != nil }
-            let payload = String(decoding: wire.bodies[name]!, as: UTF8.self)
-            assert(!payload.contains("call_id") && !payload.contains("function_call_output"))
-            wire.calls[name]!.yield(done)
-            try await Responses.waitFor { second.resolve(in: after.channel)?.phase == .finished }
-            assert(held.route.resolve(in: after.channel) == firstWorker && wire.calls.count == before + 1)
-            print("Deferred clock and worksheet restored, drafted locally and resumed by explicit reply")
-            let stopping = try await start("Stop either", parallel: true, both: true)
-            store.stop(store.channel.turns.last!.workers[1])
-            assert(store.responseWindow == nil && ended == 10)
-            assert(!store.allowFinish(stopping) { _ in fatalError() })
+            refuse = false
+
+            let (approval, approving) = try await start("Look at https://example.org/private")
             store.enterBackground()
-            assert(store.channel.runningCount == 0)
+            wire.calls["Look at https://example.org/private"]!.yield(page)
+            try await Responses.waitFor { outcomes.count == 3 }
+            let held = approval.resolve(in: Store(localFolder: root).channel)!
+            assert(held.phase == .blocked && held.pageRequest == "example.org" && held.readings == nil)
+            assert(wire.calls["result-page"] == nil && !outcomes[2])
+            assert(notices.count == 2 && notices.last?.attempt == approving.generation)
+            assert(notices.last?.message == "A request needs your attention in Blot.")
             store.enterForeground()
-            print(
-                "Paired replies share one allowance, pause unrelated work and restore either completion order"
-            )
+
+            let source = CountingDeviceData(DeviceDataChecks.records)
+            store.deviceData = source
+            let (device, _) = try await start("Calendar")
+            store.enterBackground()
+            wire.calls["Calendar"]!.yield(calendar)
+            try await Responses.waitFor { outcomes.count == 4 }
+            let pending = device.resolve(in: Store(localFolder: root).channel)!
+            assert(pending.phase == .blocked && pending.pendingTool?.query != nil)
+            assert(source.reads == 0 && source.asked == 0)
+            assert(pending.readings == nil && wire.calls["result-calendar"] == nil && notices.count == 3)
+            store.enterForeground()
+
+            let (quiet, _) = try await start("Muted")
+            store.muteResults(true)
+            store.enterBackground()
+            wire.calls["Muted"]!.yield(done)
+            try await Responses.waitFor { outcomes.count == 5 }
+            assert(
+                quiet.resolve(in: Store(localFolder: root).channel)?.phase == .finished && notices.count == 3)
+            store.enterForeground()
+
+            let (_, stopping) = try await start("Cancel this after a paragraph")
+            store.stop(stopping)
+            assert(outcomes == [true, false, false, false, true, false] && !store.hasContinuedWork)
             for pipe in wire.calls.values { pipe.finish() }
         }
         print(
-            "One-response continuation, denied time, expiration, sibling pause, return, tool refusal and replacement passed"
+            "Continued processing: immediate request, background turns and tools, private alerts, refusal, expiration hook and relaunch passed"
         )
     }
 }
