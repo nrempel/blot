@@ -1204,7 +1204,7 @@ final class BlotUITests: XCTestCase {
                 }
             }
             // Safari uses .close. A Done button may belong to input controls.
-            // Require a unique native bar item outside the page and keyboard.
+            // Prefer a bar item, but Safari may expose Close outside a bar.
             func closeControl() -> XCUIElement? {
                 let roots = safari.state == .runningForeground ? [safari, app] : [app]
                 let close = NSPredicate(format: "label == %@ OR identifier == %@", "Close", "Close")
@@ -1215,8 +1215,8 @@ final class BlotUITests: XCTestCase {
                     else { return nil }
                 }
                 for root in roots {
-                    for bars in [root.navigationBars, root.toolbars] {
-                        let matches = bars.buttons.matching(close)
+                    for buttons in [root.navigationBars.buttons, root.toolbars.buttons, root.buttons] {
+                        let matches = buttons.matching(close)
                         if matches.count == 1 && matches.firstMatch.isHittable {
                             return matches.firstMatch
                         }
