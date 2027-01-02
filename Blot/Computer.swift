@@ -1558,6 +1558,10 @@ protocol ComputerKeys: Sendable {
 }
 
 extension Channel {
+    func holds(computerTask tap: ReminderTap) -> Bool {
+        tap.computer && computerTasks?.contains { $0.id == tap.id } == true
+    }
+
     /// Tasks that still exist remotely or need a decision.
     var openComputerTasks: [ComputerTask] { (computerTasks ?? []).filter { !$0.settled || $0.owesDeletion } }
 }

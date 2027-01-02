@@ -473,6 +473,8 @@ After the file split (D1), the setup sheet is the router’s `Sheet.computer`, w
 
 Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
 
+Follow-up to #63: tapping a computer-task alert now opens the channel that holds the task. An alert for a task that is gone, or that belongs to another account, opens nothing and says so. Covered by a portable test on the alert identifier and channel lookup; the tap itself was not tried on a Simulator or iPhone.
+
 Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
 
 - 1: the task stays one card in the conversation. No Browser tab.

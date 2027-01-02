@@ -2402,6 +2402,7 @@ extension Worker {
 /// previously delivered alerts continue to open the whole request.
 struct ReminderTap: Equatable, Sendable {
     private(set) var publicCheck = false
+    private(set) var computer = false
     private(set) var proactiveKind: ProactiveNotification.Kind?
     let scheduled: Bool
     let id: UUID
@@ -2431,6 +2432,11 @@ struct ReminderTap: Equatable, Sendable {
             scheduled = false
             self.attempt = rule
             publicCheck = true
+        } else if let task = ComputerNotice.target(identifier) {
+            id = task
+            scheduled = false
+            self.attempt = nil
+            computer = true
         } else if let turn = ResultAlert.Notice.target(identifier) {
             id = turn
             scheduled = false

@@ -9,6 +9,10 @@ struct ComputerNotice: Equatable, Sendable {
     let state: ComputerTask.State
 
     var identifier: String { "computer." + task.uuidString }
+
+    static func target(_ identifier: String) -> UUID? {
+        identifier.hasPrefix("computer.") ? UUID(uuidString: String(identifier.dropFirst(9))) : nil
+    }
     /// No prompt, answer, site or account detail leaves the app.
     var message: String {
         state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."

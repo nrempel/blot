@@ -669,6 +669,18 @@ struct Conversation: View {
             return
         }
         let id = tap.id
+        if tap.computer {
+            guard !store.identityMismatch,
+                let origin = store.state.channels.first(where: { $0.holds(computerTask: tap) })?.id
+            else {
+                store.issue = "That computer task isn’t available in this workspace."
+                return
+            }
+            focused = false
+            router.path.removeAll()
+            store.open(origin)
+            return
+        }
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {
                 store.issue = "That review changed or is no longer available in this workspace."

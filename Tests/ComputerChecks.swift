@@ -440,6 +440,17 @@ private func demand(_ condition: Bool, _ message: String) {
     // The alert is sent from its own task, after the state is saved.
     await wait { notices.all.last == ComputerNotice(task: id, state: .ready) }
     demand(notices.all.last == ComputerNotice(task: id, state: .ready), "ready notice")
+    // Tapping the alert finds the task's own channel, and no other.
+    let tap = ReminderTap(identifier: notices.all.last!.identifier)
+    demand(tap?.computer == true && tap?.id == id, "alert names the task")
+    let opened = relaunched.state.channels.filter { $0.holds(computerTask: tap!) }
+    demand(
+        opened.count == 1 && opened[0].computerTasks?.contains { $0.id == id } == true,
+        "alert opens the task's channel")
+    let other = ReminderTap(identifier: ComputerNotice(task: UUID(), state: .ready).identifier)!
+    demand(
+        !relaunched.state.channels.contains { $0.holds(computerTask: other) }, "unknown task opens nothing")
+    demand(ReminderTap(identifier: "computer.not-a-task") == nil, "malformed alert ignored")
     await second.download(id, file: "art_1")
     demand(second.task(id)?.files.first?.saved != nil && files.names.count == 2, "file and screenshot saved")
 
