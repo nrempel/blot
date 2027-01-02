@@ -85,6 +85,7 @@ struct LivingDocumentChecks {
         assert(doc.diff(for: 1)!.sections.allSatisfy { $0.kind == .added })
         doc.markViewed()
         assert(!doc.unread && doc.unseenDiff == nil)
+        assert(doc.changesSinceViewing(1) == diff)
 
         // The person's edit is a version of its own and an update may not replace it.
         assert(
@@ -92,6 +93,7 @@ struct LivingDocumentChecks {
                 "hotel", heading: "Hotel", body: "Casa do Rio, ONE room. I cancelled the other.",
                 now: later(8)))
         assert(doc.version == 3 && doc.latest.author == .person && !doc.unread)
+        assert(doc.changesSinceViewing(2) == nil)
         assert(doc.edit(nil, heading: "Packing", body: "Adapter, sunscreen", now: later(8)))
         assert(!doc.edit(nil, heading: "packing!", body: "Duplicate", now: later(8)))
         assert(doc.remove("weather", now: later(8)) && doc.version == 5)
@@ -145,6 +147,7 @@ struct LivingDocumentChecks {
         // Restoring appends. History is never rewritten.
         let history = doc.revisions
         assert(doc.restore(1, now: later(14)) && doc.version == 8 && doc.latest.author == .restored)
+        assert(doc.changesSinceViewing(7) == nil && doc.diff(for: 8)?.isEmpty == false)
         assert(Array(doc.revisions.prefix(7)) == history && doc.status(now: later(14)).status == .stopped)
         assert(doc.sections.map(\.body) == first.sections.map(\.body) && !doc.restore(8, now: later(14)))
         // Restored text is the person's choice, so a later update may add to it but not replace it.
@@ -152,6 +155,7 @@ struct LivingDocumentChecks {
             doc.propose(update, now: later(15)) == .revised(9) && doc.held.map(\.section.key) == ["flights"])
         assert(doc.sections.map(\.key) == ["", "flights", "hotel", "hotel 2", "weather"])
         assert(doc.sections[1].body.contains("09:10"))
+        assert(doc.changesSinceViewing(8)?.to == 9)
 
         // The routine: due only when the cadence says so, never while paused or on request only.
         var routine = LivingDocument(answer: answer, prompt: "Trip", now: start)!
