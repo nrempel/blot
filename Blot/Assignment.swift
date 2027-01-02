@@ -74,6 +74,9 @@ struct Assignment: View {
             } else {
                 taskCard
             }
+            if let primary = turn.workers.first, let part = store.investigationRecovery(primary) {
+                InvestigationRetryButton(worker: primary, part: part, route: route(for: primary))
+            }
             if let worker = turn.workers.first(where: { preferenceOffered(for: $0) }) {
                 KeepPreference(route: route(for: worker), expanded: expanded)
             } else if let date = turn.suggestedDate, date > .now, !blocked, !running,
@@ -461,6 +464,35 @@ struct Assignment: View {
         let title = (resume ? "Resume draft for " : "Reply to ") + worker.title
         return Button(title, systemImage: "arrowshape.turn.up.left") { reply(worker) }
             .accessibilityIdentifier("reply-" + worker.title)
+    }
+}
+
+struct InvestigationRetryButton: View {
+    @EnvironmentObject private var store: Store
+    let worker: Worker
+    let part: InvestigationRecovery
+    let route: WorkerRoute
+    private var action: String {
+        part == .modelSynthesis && worker.investigation?.modelAttempted == false
+            ? "Update ChatGPT answer" : part.action
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(
+                part == .modelSynthesis
+                    ? "Sends the saved question and findings to ChatGPT again. Blot won’t contact GitHub."
+                    : "Retries only the missing GitHub read. Nothing is sent to ChatGPT."
+            )
+            .font(.footnote).foregroundStyle(.secondary)
+            Button(action, systemImage: "arrow.clockwise") {
+                do { try store.retryInvestigation(worker, at: route) } catch {
+                    store.issue = error.localizedDescription
+                }
+            }
+            .buttonStyle(.bordered)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

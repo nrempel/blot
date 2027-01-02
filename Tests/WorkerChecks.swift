@@ -4,11 +4,11 @@ import Foundation
     import FoundationNetworking
 #endif
 
-private enum StreamTest {
+enum StreamTest {
     @TaskLocal static var wire: StreamWire?
 }
 
-@MainActor private final class StreamWire {
+@MainActor final class StreamWire {
     var duringAccess: (() -> Void)?
     var renewalDeadline: Date?
     var retryPolicy = StreamRetryPolicy(maxRetries: 0)

@@ -1,5 +1,212 @@
 import Foundation
 
+extension ReminderSchedule: Codable, Equatable {
+    private enum CodingKeys: String, CodingKey { case date, frequency, zone }
+
+    static func == (lhs: ReminderSchedule, rhs: ReminderSchedule) -> Bool {
+        lhs.date == rhs.date && lhs.frequency == rhs.frequency && lhs.zone == rhs.zone
+    }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        date = try fields.decode(Date.self, forKey: .date)
+        let label = try fields.decode(String.self, forKey: .frequency)
+        guard let frequency = Frequency(rawValue: label) else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .frequency, in: fields, debugDescription: "Unknown reminder frequency.")
+        }
+        self.frequency = frequency
+        zone = try fields.decode(TimeZone.self, forKey: .zone)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(date, forKey: .date)
+        try fields.encode(frequency.rawValue, forKey: .frequency)
+        try fields.encode(zone, forKey: .zone)
+    }
+}
+
+struct Routine: Codable, Identifiable, Equatable, Sendable {
+    struct Schedule: Codable, Equatable, Sendable {
+        let weekday: Int
+        let hour: Int
+        let minute: Int
+        let zone: String
+        let first: Date
+
+        init(_ weekly: WeeklyCheck) {
+            weekday = weekly.weekday
+            hour = weekly.hour
+            minute = weekly.minute
+            zone = weekly.zone
+            first = weekly.first
+        }
+
+        func weekly(after now: Date) -> WeeklyCheck? {
+            guard first > now, let zone = TimeZone(identifier: zone),
+                let weekly = WeeklyCheck(startingAt: first, zone: zone), Schedule(weekly) == self
+            else { return nil }
+            return weekly
+        }
+    }
+
+    enum Trigger: Codable, Equatable, Sendable {
+        case onReturn, backgroundRefresh
+        case schedule(Schedule)
+        case manualReminder(ReminderSchedule)
+        case shortcut(identifier: String?)
+        case remoteSchedule(jobID: String?)
+    }
+
+    enum Runner: Codable, Equatable, Sendable {
+        case publicGitHub(repo: String, owner: UUID?)
+        case docsWatch
+        case reminder(draft: String, turnID: UUID?)
+        case shortcut(identifier: String?)
+        case openAIAgent(jobID: String?)
+    }
+
+    var id = UUID()
+    let channelID: UUID
+    let title: String
+    var paused = false
+    var alerts: ChannelAlerts = .inBlotOnly
+    var trigger: Trigger
+    let runner: Runner
+    var receipts: [RoutineReceipt] = []
+    var onAppReturn = false
+    var backgroundRefresh = false
+    var returnPermission: ReturnCheck?
+    var pinnedSample: ReturnCheck.Sample?
+
+    var honestCaption: String {
+        switch runner {
+        case .publicGitHub:
+            backgroundRefresh || trigger == .backgroundRefresh
+                ? "Checks when you return, and sometimes before" : "Checks when you return"
+        case .docsWatch: "Checks when you return"
+        case .reminder: "Opens Blot. Doesn't run by itself."
+        case .shortcut: "Runs when you start the shortcut."
+        case .openAIAgent:
+            if case .remoteSchedule = trigger {
+                "Scheduled work isn't confirmed."
+            } else {
+                "Runs while Blot is open"
+            }
+        }
+    }
+
+    static func migrating(returnCheck rule: ReturnCheck, channelID: UUID, muted: Bool) -> Self {
+        let trigger: Trigger =
+            rule.weekly.map { .schedule(Schedule($0)) }
+            ?? (rule.background == true ? .backgroundRefresh : .onReturn)
+        return Self(
+            id: rule.id, channelID: channelID, title: "Public GitHub check",
+            alerts: .migrate(
+                muted: muted || (rule.onAppReturn != true && rule.alert?.notifyChanges == nil),
+                changeAlert: rule.alert != nil && rule.alert?.notifyChanges != false,
+                failureAlert: rule.alert?.includeProblems == true),
+            trigger: trigger, runner: .publicGitHub(repo: rule.repo, owner: rule.owner),
+            onAppReturn: rule.onAppReturn == true, backgroundRefresh: rule.background == true,
+            returnPermission: rule, pinnedSample: rule.sample)
+    }
+
+    static func migrating(docsWatch watch: DocsWatch, channelID: UUID, muted: Bool) -> Self {
+        let receipt: RoutineReceipt?
+        switch watch.outcome {
+        case .saved: receipt = nil
+        case .matched:
+            receipt = .init(id: watch.id, date: watch.attempted, outcome: .unchanged, summary: "No changes")
+        case .failed:
+            receipt = .init(id: watch.id, date: watch.attempted, outcome: .failed, summary: "Couldn't check")
+        case .missing:
+            receipt = .init(
+                id: watch.id, date: watch.attempted, outcome: .failed, summary: "Docs excerpt unavailable")
+        case .changed:
+            receipt = .init(
+                id: watch.id, date: watch.attempted, outcome: .succeeded, summary: "Docs text changed")
+        }
+        return Self(
+            id: watch.id, channelID: channelID, title: "Docs check", trigger: .onReturn,
+            runner: .docsWatch, receipts: receipt.map { [$0] } ?? [], onAppReturn: watch.onAppReturn == true)
+    }
+
+    static func migrating(
+        reminder: ReminderSchedule, channelID: UUID, title: String, draft: String, turnID: UUID?,
+        id: UUID? = nil
+    ) -> Self {
+        Self(
+            id: id ?? turnID ?? UUID(), channelID: channelID, title: title,
+            trigger: .manualReminder(reminder), runner: .reminder(draft: draft, turnID: turnID))
+    }
+}
+
+struct RoutineReceipt: Codable, Identifiable, Equatable, Sendable {
+    enum Outcome: String, Codable, Equatable, Sendable {
+        case reviewed, unchanged, filtered, incomplete, failed, reminded, succeeded
+    }
+
+    var id = UUID()
+    let date: Date
+    let outcome: Outcome
+    let summary: String
+    var detail: String? = nil
+    var causeKey: String? = nil
+
+    var isUnchanged: Bool { outcome == .unchanged }
+
+    var label: String {
+        let time = date.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+        switch outcome {
+        case .unchanged: return "Checked \(time). No changes."
+        case .failed: return "Couldn't check · \(time)"
+        default: return "\(summary) · \(time)"
+        }
+    }
+}
+
+struct RoutineProposal: Identifiable, Equatable, Sendable {
+    enum Action: String, CaseIterable, Sendable {
+        case start = "Start"
+        case changeTime = "Change time"
+        case tryOnce = "Try once"
+    }
+
+    var id: UUID { routine.id }
+    var routine: Routine
+    let instruction: String
+    let onlyOnChange: Bool
+
+    var actions: [Action] { Action.allCases }
+
+    func changingTime(to date: Date, now: Date = .now, calendar: Calendar = .current) -> Self? {
+        guard date > now else { return nil }
+        var proposal = self
+        switch routine.trigger {
+        case .schedule(let timing):
+            guard let zone = TimeZone(identifier: timing.zone) else { return nil }
+            guard let weekly = WeeklyCheck(startingAt: date, zone: zone), weekly.first > now
+            else { return nil }
+            proposal.routine.trigger = .schedule(.init(weekly))
+        case .manualReminder(let reminder):
+            proposal.routine.trigger = .manualReminder(
+                .init(date: date, frequency: reminder.frequency, zone: reminder.zone))
+        default: return nil
+        }
+        return proposal
+    }
+}
+
+extension BriefItem {
+    func repeatAlert(for updated: FollowUpRecurrence?) -> Bool? {
+        guard let recurrence, let updated,
+            recurrence.frequency == updated.frequency, recurrence.zoneID == updated.zoneID
+        else { return nil }
+        return alertOnRepeat
+    }
+}
+
 /// A writing preference only shapes how answers read. Saving it must never
 /// carry an instruction to act, so action requests are kept out of it.
 enum WritingPreference {

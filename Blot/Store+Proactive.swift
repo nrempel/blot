@@ -9,38 +9,20 @@ extension Store {
             let index = state.channels.firstIndex(where: { $0.id == channelID }),
             state.channels[index].archived != true
         else { throw Problem("Review this channel’s alert settings again.") }
-        if tour || sourceTour {
-            state.channels[index].alerts = updated.isEnabled ? updated : nil
-            return
-        }
-        let previous = state.channels[index].alerts ?? .inBlotOnly
+        let previous = channelAlerts(for: channelID)
         let owner = state.owner
-        if updated.isEnabled && !previous.isEnabled {
+        if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled {
             guard try await authorize() else {
                 throw Problem("Allow notifications for Blot in Settings to receive alerts.")
             }
         }
-        guard !locked, !identityMismatch, !away, !Task.isCancelled, owner == state.owner,
-            let currentIndex = state.channels.firstIndex(where: { $0.id == channelID }),
-            state.channels[currentIndex].archived != true
+        guard !Task.isCancelled, owner == state.owner, setChannelAlerts(updated, for: channelID)
         else { throw Problem("This channel changed. Review alert settings again.") }
-        var next = state
-        next.channels[currentIndex].alerts = updated.isEnabled ? updated : nil
-        guard checkpointState(next) else {
-            scheduleSave()
-            throw Problem("Couldn’t save your alert settings.")
-        }
-        state = next
-        if (updated.alertsForNeedsMe && !previous.alertsForNeedsMe)
-            || (updated.alertsForChanges && !previous.alertsForChanges)
-        {
-            proactive.scheduler.markExistingWorkSeen(in: state, channelID: channelID)
-        }
-        await reconcileProactiveUpdates()
+        await flushProactiveReconcile()
     }
 
     func scheduleProactiveReconcile() {
-        guard !tour, !sourceTour, !locked, !identityMismatch else { return }
+        guard !usesFictionalIntentWorkspace, !sourceTour, !locked, !identityMismatch else { return }
         proactive.reconcile?.cancel()
         proactive.reconcile = Task { [weak self] in
             await Task.yield()
@@ -56,7 +38,7 @@ extension Store {
     func reconcileProactiveUpdates(
         inBackground: Bool? = nil, suppressedTurns: Set<UUID> = []
     ) async {
-        guard !tour, !sourceTour, !locked, !identityMismatch else { return }
+        guard !usesFictionalIntentWorkspace, !sourceTour, !locked, !identityMismatch else { return }
         let owner = state.owner
         let channelIDs = Set(state.channels.map(\.id))
         let existingPending = await proactive.pending(owner, channelIDs)
@@ -65,7 +47,7 @@ extension Store {
             workspace: state, now: proactive.now(), inBackground: inBackground ?? away,
             suppressedTurns: suppressedTurns,
             suppressedReminders: manualReminders,
-            existingPendingIdentifiers: existingPending)
+            existingPendingIdentifiers: existingPending, quietHours: quietHours)
         if !plan.cancel.isEmpty { proactive.cancel(plan.cancel) }
         guard !plan.schedule.isEmpty else { return }
         guard await proactive.authorized() else { return }

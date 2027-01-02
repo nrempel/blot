@@ -140,18 +140,25 @@ enum IntentRouting {
     }
 
     @MainActor static func applyProactive(_ tap: ReminderTap, to store: Store) -> ProactiveRoute {
-        let route = store.state.proactiveRoute(for: tap)
+        let routed = store.state.proactiveRoute(for: tap)
+        let route: ProactiveRoute
+        if case .resolved = routed, tap.proactiveKind == .needsDecision {
+            route = store.resolveDeepLink("assignment.\(tap.id)", kind: .needsYou)
+        } else {
+            route = routed
+        }
         switch route {
         case .workerThread(let workerRoute):
             store.open(workerRoute.channel)
             store.channel.anchor = workerRoute.turn
-        case .turn(let channelID, let turnID):
+        case .open(.assignment(let channelID, let turnID)):
             store.open(channelID)
             store.channel.anchor = turnID
-        case .followUp(let channelID, _), .routine(let channelID):
+        case .open(.followUp(let channelID, _)), .open(.routine(let channelID, _)),
+            .open(.channel(let channelID)), .open(.check(let channelID, _)):
             store.open(channelID)
-        case .resolved(let message):
-            store.issue = message
+        case .resolved(_, let detail):
+            store.issue = detail
         case .unavailable:
             store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
         }
