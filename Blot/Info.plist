@@ -4,6 +4,10 @@
 <dict>
     <key>BlotClientMetadataURL</key>
     <string></string>
+    <key>BlotGitHubAppSlug</key>
+    <string>$(BLOT_GITHUB_APP_SLUG)</string>
+    <key>BlotGitHubClientID</key>
+    <string>$(BLOT_GITHUB_CLIENT_ID)</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>BlotCloudContainer</key>
