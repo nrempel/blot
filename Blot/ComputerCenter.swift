@@ -51,6 +51,8 @@ struct ComputerSetup: Identifiable, Equatable {
     let channel: UUID
     var mode: Mode = .computer
     var transcript: String? = nil
+    var provider: HostedProvider? = nil
+    var hostedProvider: HostedProvider { provider ?? .openai }
 
     var isKeepGoing: Bool { mode != .computer && mode != .repeatOnce }
 }
@@ -96,6 +98,16 @@ struct ComputerSetup: Identifiable, Equatable {
     @Published var strays = [StraySchedule]()
 
     var testServer: Bool { services.configuration.testServer }
+    var hostedProvider: HostedProvider { services.configuration.hostedProvider }
+
+    func manages(_ task: ComputerTask) -> Bool {
+        services.configuration.matches(task.hostedProvider, fixture: task.testServer == true)
+    }
+
+    func hostedRoute(_ capability: HostedCapability, selected: HostedProvider) -> HostedRoute {
+        let available = services.configuration.hasHostedTransport ? [hostedProvider] : []
+        return HostedRouting.route(capability, selected: selected, available: available)
+    }
     var hasSavedKey: Bool {
         if !loaded { load() }
         return connected
@@ -121,12 +133,12 @@ struct ComputerSetup: Identifiable, Equatable {
 
     func runner() -> ComputerRunner<AgentsAPI>? {
         load()
-        guard let key else { return nil }
+        guard let key, services.configuration.hasHostedTransport else { return nil }
         let api = AgentsAPI(configuration: services.configuration, key: key, transport: services.transport)
         return ComputerRunner(
             api: api, files: services.files,
             update: { [weak self] id, change in await self?.update(id, change) },
-            pause: services.pause)
+            pause: services.pause, testServer: testServer)
     }
 
     /// Vault work for connected servers. Nil in the tour and with the Debug
@@ -207,7 +219,7 @@ struct ComputerSetup: Identifiable, Equatable {
         guard store != nil else { return }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         load()
-        setup = ComputerSetup(prompt: text, channel: channel)
+        setup = ComputerSetup(prompt: text, channel: channel, provider: hostedProvider)
     }
 
     /// Opt-in per-task handoff for a new task. Hidden and ignored without a saved API key.
@@ -220,7 +232,7 @@ struct ComputerSetup: Identifiable, Equatable {
         }
         setup = ComputerSetup(
             prompt: text, channel: channel, mode: .keepGoingNew,
-            transcript: channelTranscript(for: channel))
+            transcript: channelTranscript(for: channel), provider: hostedProvider)
     }
 
     /// Opt-in per-task handoff for a running local worker. Hidden and ignored without a saved API key.
@@ -238,7 +250,8 @@ struct ComputerSetup: Identifiable, Equatable {
                 setup = ComputerSetup(
                     prompt: taskText, channel: channel,
                     mode: .keepGoingHandoff(turn: turn.id, worker: worker.id),
-                    transcript: channelTranscript(for: channel, partialAnswer: worker.answer))
+                    transcript: channelTranscript(for: channel, partialAnswer: worker.answer),
+                    provider: hostedProvider)
                 return
             }
         }
@@ -307,12 +320,12 @@ struct ComputerSetup: Identifiable, Equatable {
         if stopping {
             // A schedule left on OpenAI keeps starting paid runs. Deleting it first
             // also turns its accepted runs into tasks, which are stopped below.
-            for job in jobs { await deleteJob(job.id) }
-            if !jobs.isEmpty {
+            for job in jobs where manages(job) { await deleteJob(job.id) }
+            if jobs.contains(where: { manages($0) }) {
                 return
                     "OpenAI didn’t confirm every scheduled job was deleted, so the key was kept. Try again, or delete the key only."
             }
-            let ids = openTasks.map(\.id)
+            let ids = openTasks.filter { manages($0) }.map(\.id)
             for id in ids { await stop(id) }
             // Without the key the person could not retry an unconfirmed stop.
             if ids.contains(where: { task($0)?.remote == .uncertain }) {
@@ -336,7 +349,7 @@ struct ComputerSetup: Identifiable, Equatable {
         strays = []
         loaded = true
         store?.setAlwaysKeepGoing(false)
-        for task in openTasks {
+        for task in openTasks where manages(task) {
             _ = update(task.id) {
                 // Finished work keeps its final status and evidence. Only its owed deletion is named.
                 if $0.settled {
@@ -375,6 +388,10 @@ struct ComputerSetup: Identifiable, Equatable {
         // A second tap on the same sheet must not start a second session.
         guard setup?.id == pending.id, !pending.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
+        guard
+            case .available = hostedRoute(
+                pending.isKeepGoing ? .keepGoing : .browser, selected: pending.hostedProvider)
+        else { return }
         let sentTranscript = pending.isKeepGoing && includeTranscript && pending.transcript != nil
         let input =
             sentTranscript ? combinedInput(prompt: pending.prompt, transcript: pending.transcript) : nil
@@ -393,7 +410,7 @@ struct ComputerSetup: Identifiable, Equatable {
         var made = ComputerTask(
             prompt: pending.prompt, environment: services.configuration.environment,
             testServer: testServer, kind: pending.isKeepGoing ? .keepGoing : .computer,
-            sentTranscript: sentTranscript)
+            sentTranscript: sentTranscript, provider: pending.provider)
         if !connections.isEmpty { made.connections = connections }
         let task = made
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
@@ -431,7 +448,9 @@ struct ComputerSetup: Identifiable, Equatable {
         _ workerID: UUID, in channelID: UUID, prompt: String? = nil, input: String? = nil,
         sentTranscript: Bool = false, allowPaused: Bool = false
     ) async -> Bool {
-        guard let store, let runner = runner(), !store.usesFictionalIntentWorkspace || testServer else {
+        guard let store, let runner = runner(), !store.usesFictionalIntentWorkspace || testServer,
+            case .available = hostedRoute(.keepGoing, selected: hostedProvider)
+        else {
             return false
         }
         // Never automatically or manually fall back on a ChatGPT plan pause or limit.
@@ -467,7 +486,8 @@ struct ComputerSetup: Identifiable, Equatable {
         // 2. Persist the hosted task before sending, then wait for confirmed creation.
         let task = ComputerTask(
             prompt: taskPrompt, environment: services.configuration.environment, testServer: testServer,
-            kind: .keepGoing, handoffTurn: turnID, sentTranscript: sentTranscript)
+            kind: .keepGoing, handoffTurn: turnID, sentTranscript: sentTranscript,
+            provider: hostedProvider)
         guard let currentChannelIndex = store.state.channels.firstIndex(where: { $0.id == channelID }) else {
             store.restoreWorkerPaused(workerID, note: "Paused. Couldn’t hand off to OpenAI.")
             return false
@@ -528,7 +548,8 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func follow(_ id: UUID) {
-        guard active, following[id] == nil, let runner = runner() else { return }
+        guard active, following[id] == nil, let task = task(id), manages(task), let runner = runner()
+        else { return }
         following[id] = Task { [weak self] in
             await runner.follow(id)
             self?.following[id] = nil
@@ -540,7 +561,7 @@ struct ComputerSetup: Identifiable, Equatable {
     func resume() {
         active = true
         load()
-        for task in openTasks where task.needsReconcile {
+        for task in openTasks where task.needsReconcile && manages(task) {
             if key == nil {
                 _ = update(task.id) {
                     if $0.state == .working || $0.state == .needsYou {
@@ -569,7 +590,7 @@ struct ComputerSetup: Identifiable, Equatable {
     /// One bounded pass for Background App Refresh. No stream stays open.
     func refresh() async {
         guard let runner = runner() else { return }
-        for task in openTasks where task.needsReconcile && following[task.id] == nil {
+        for task in openTasks where task.needsReconcile && manages(task) && following[task.id] == nil {
             guard !Task.isCancelled else { return }
             await runner.reconcile(task.id)
         }
@@ -577,10 +598,10 @@ struct ComputerSetup: Identifiable, Equatable {
         await checkJobs()
     }
 
-    var needsRefresh: Bool { !openTasks.filter(\.needsReconcile).isEmpty }
+    var needsRefresh: Bool { openTasks.contains { $0.needsReconcile && manages($0) } }
 
     func check(_ id: UUID) async {
-        guard let runner = runner() else { return }
+        guard let current = task(id), manages(current), let runner = runner() else { return }
         if following[id] == nil {
             await runner.reconcile(id)
             if task(id)?.needsReconcile == true { follow(id) }
@@ -588,7 +609,7 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply) async {
-        guard let store else { return }
+        guard let store, let current = task(id), manages(current) else { return }
         guard let runner = runner() else {
             store.issue = "Connect your API key to answer this request."
             return
@@ -608,6 +629,7 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func stop(_ id: UUID) async {
+        guard let current = task(id), manages(current) else { return }
         if let create = creating[id] {
             // The session may be about to exist. Wait for the answer, then cancel it.
             _ = update(id) {
@@ -637,8 +659,7 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func download(_ id: UUID, file: String) async {
-        guard let store else { return }
-        guard let runner = runner() else { return }
+        guard let store, let task = task(id), manages(task), let runner = runner() else { return }
         if await runner.download(id, only: file) > 0 {
             store.issue = "Couldn’t save that file. It may be larger than 25 MB or no longer on OpenAI."
         }

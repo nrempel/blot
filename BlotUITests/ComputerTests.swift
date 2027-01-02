@@ -1,6 +1,33 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testHostedProviderFixtureCards() throws {
+        guard let port = ProcessInfo.processInfo.environment["BLOT_COMPUTER_TEST_SERVER"], UInt16(port) != nil
+        else { throw XCTSkip("Start scripts/agents-test-server.py and pass its port.") }
+        continueAfterFailure = false
+        for (flag, name) in [("claude", "Claude"), ("grok", "Grok")] {
+            for (kind, source) in [("run", "computer-source"), ("schedule", "job-source")] {
+                let app = XCUIApplication()
+                app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+                app.launchArguments = [
+                    "--computer-test-server", port, "--hosted-provider-cards", "--hosted-provider-" + flag,
+                    "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                ]
+                if kind == "schedule" { app.launchArguments.append("--hosted-provider-schedule") }
+                app.launch()
+                let label = app.staticTexts[source]
+                XCTAssertTrue(label.waitForExistence(timeout: 15))
+                XCTAssertEqual(label.label, "Test server on this Mac · not " + name)
+                XCTAssertTrue(label.isHittable)
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "hosted-provider-" + flag + "-" + kind
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+                app.terminate()
+            }
+        }
+    }
+
     /// Runs only against `scripts/agents-test-server.py`, which is not OpenAI.
     /// Set `TEST_RUNNER_BLOT_COMPUTER_TEST_SERVER` to its port.
     @MainActor func testComputerTaskAgainstLocalTestServer() throws {

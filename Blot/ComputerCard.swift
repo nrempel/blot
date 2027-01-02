@@ -23,10 +23,54 @@ struct ComputerTasks: View {
         if let computers = store.computers {
             ForEach(channel.shownComputerTasks) { task in
                 ComputerCard(
-                    task: task, computers: computers, folder: store.computerFolder, channel: channel.id)
+                    task: task, computers: computers, folder: store.computerFolder, channel: channel.id
+                )
+                .id(task.id)
             }
             ComputerJobs(channel: channel)
         }
+    }
+}
+
+#if DEBUG
+    private struct HostedCardPreview: View {
+        let store: Store
+        let computers: ComputerCenter
+        let provider: HostedProvider
+
+        static var launchProvider: HostedProvider? {
+            let arguments = ProcessInfo.processInfo.arguments
+            guard arguments.contains("--hosted-provider-cards") else { return nil }
+            return HostedProvider.allCases.first { arguments.contains("--hosted-provider-\($0.rawValue)") }
+        }
+
+        var body: some View {
+            ScrollView {
+                if ProcessInfo.processInfo.arguments.contains("--hosted-provider-schedule") {
+                    JobCard(job: ComputerSchedule.hostedCardFixture(provider), computers: computers)
+                } else {
+                    ComputerCard(
+                        task: ComputerTask.hostedCardFixture(provider), computers: computers,
+                        folder: store.computerFolder, channel: store.state.selected)
+                }
+            }.safeAreaPadding(20)
+        }
+    }
+#endif
+
+extension View {
+    @ViewBuilder func hostedCardPreview(_ store: Store) -> some View {
+        #if DEBUG
+            if let provider = HostedCardPreview.launchProvider,
+                let computers = store.computers, computers.testServer
+            {
+                HostedCardPreview(store: store, computers: computers, provider: provider)
+            } else {
+                self
+            }
+        #else
+            self
+        #endif
     }
 }
 
@@ -52,7 +96,7 @@ private struct ComputerCard: View {
         }
     }
 
-    private var runningOnOpenAI: Bool {
+    private var runningOnProvider: Bool {
         task.testServer != true && task.taskKind == .keepGoing && task.state == .working
             && task.creation == .confirmed && task.session != nil && !stopping && task.stopRequested != true
     }
@@ -61,7 +105,7 @@ private struct ComputerCard: View {
         if stopping && task.settled { return "Deleting…" }
         if stopping || (task.stopRequested == true && !task.settled) { return "Stopping…" }
         if task.failed { return "Stopped · Failed" }
-        if runningOnOpenAI { return "Working · on OpenAI · your API key" }
+        if runningOnProvider { return task.hostedProvider.runningLabel }
         return task.state.rawValue
     }
 
@@ -74,7 +118,7 @@ private struct ComputerCard: View {
                         .font(.headline).accessibilityIdentifier("computer-state")
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
-                if !runningOnOpenAI {
+                if !runningOnProvider {
                     Text(task.sourceLabel).font(.footnote).foregroundStyle(ReviewDetailStyle())
                         .accessibilityIdentifier("computer-source")
                 }
@@ -83,10 +127,10 @@ private struct ComputerCard: View {
                         .font(.footnote).accessibilityIdentifier("computer-cost")
                 }
             }
-            if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted,
-                task.taskKind == .computer
+            if !task.settled, task.session != nil, task.testServer != true,
+                task.hostedProvider.capabilities.contains(.background), task.taskKind == .computer
             {
-                Text("Runs in OpenAI’s cloud while Blot is closed.").font(.footnote).foregroundStyle(
+                Text(task.hostedProvider.cloudRunningNote).font(.footnote).foregroundStyle(
                     .secondary)
             }
             Text(task.prompt).font(.subheadline)
@@ -112,7 +156,7 @@ private struct ComputerCard: View {
             ForEach(task.actions) { action in
                 ComputerRequest(task: task, action: action, busy: busy) { reply in
                     run { await computers.respond(task.id, action: action, reply: reply) }
-                }
+                }.disabled(!computers.manages(task))
             }
             if !task.unchecked.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
@@ -146,14 +190,15 @@ private struct ComputerCard: View {
                     Text(task.sourceLabel).font(.footnote)
                     if !task.approvedOrigins.isEmpty || (task.testServer != true && !task.steps.isEmpty) {
                         Text(
-                            "Blot asked it only to read. Check before acting on web content. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
+                            "Blot asked it only to read. Once you allow a site, Blot can’t confirm nothing was submitted, bought or posted there."
                         ).font(.footnote)
                     }
                     if task.testServer != true {
                         if let cost {
-                            Text("OpenAI reports about " + cost + " spent.").font(.footnote)
+                            Text(task.hostedProvider.displayName + " reports about " + cost + " spent.")
+                                .font(.footnote)
                         } else {
-                            Text(ComputerConfiguration.unreportedCost).font(.footnote)
+                            Text(task.hostedProvider.unreportedCost).font(.footnote)
                         }
                     }
                     if let connections = task.connections, !connections.isEmpty {
@@ -231,20 +276,22 @@ private struct ComputerCard: View {
     }
 
     @ViewBuilder private var controls: some View {
+        let provider = task.hostedProvider.displayName
         VStack(alignment: .leading, spacing: 12) {
-            if task.state == .paused || task.state == .working {
+            if computers.manages(task), task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }
                     .accessibilityIdentifier("computer-check")
             }
-            if !task.settled || (task.session != nil && task.remote != .deleted) {
-                Button(task.settled ? "Delete from OpenAI" : "Stop", role: .destructive) {
+            if computers.manages(task), !task.settled || (task.session != nil && task.remote != .deleted) {
+                Button(task.settled ? "Delete from " + provider : "Stop", role: .destructive) {
                     confirmingStop = true
                 }.accessibilityIdentifier("computer-stop")
                     .confirmDeletion(
                         task.settled
-                            ? "Delete this task from OpenAI?" : "Stop this task and delete it from OpenAI?",
+                            ? "Delete this task from " + provider + "?"
+                            : "Stop this task and delete it from " + provider + "?",
                         isPresented: $confirmingStop,
-                        action: task.settled ? "Delete from OpenAI" : "Stop and delete",
+                        action: task.settled ? "Delete from " + provider : "Stop and delete",
                         message: "Blot keeps the result and any files it can save on this iPhone."
                     ) {
                         stopping = true
@@ -268,7 +315,10 @@ private struct ComputerCard: View {
         .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
         if computers.canRepeat(task) {
             // On its own line so three controls never crowd one row.
-            RepeatComputerAction(testServer: computers.testServer, inComposer: false) {
+            RepeatComputerAction(
+                testServer: computers.canSchedule(task.hostedProvider), inComposer: false,
+                provider: task.hostedProvider
+            ) {
                 computers.offer(task.id)
             }
             .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
@@ -280,6 +330,7 @@ private struct ComputerCard: View {
 struct RepeatComputerAction: View {
     let testServer: Bool
     let inComposer: Bool
+    var provider: HostedProvider = .openai
     let action: () -> Void
 
     var body: some View {
@@ -289,8 +340,11 @@ struct RepeatComputerAction: View {
                 systemImage: "calendar.badge.clock", action: action)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                Text(ComputerFailure.unsupportedScheduleLimit.message)
-                    .font(.footnote).foregroundStyle(.secondary)
+                if case .unavailable(let reason, _) =
+                    HostedRouting.route(.schedule, selected: provider, available: [])
+                {
+                    Text(reason).font(.footnote).foregroundStyle(.secondary)
+                }
                 Button(
                     inComposer ? "Run last computer task once…" : "Run once…",
                     systemImage: "arrow.clockwise", action: action)
@@ -328,7 +382,7 @@ private struct ComputerRequest: View {
                     Text("This isn’t a plain website address, so it can only be denied.").font(.footnote)
                 }
                 Text(
-                    "Access lasts for this task, not just one click. Blot asks the browser only to read. OpenAI doesn’t check each click with Blot, so Blot can’t block a form, purchase or post on this site."
+                    "Access lasts for this task, not just one click. Blot asks the browser only to read, but can’t block a form, purchase or post."
                 ).font(.footnote).foregroundStyle(ReviewDetailStyle())
                 VStack(alignment: .leading, spacing: 8) {
                     if action.validOrigin {
@@ -346,7 +400,7 @@ private struct ComputerRequest: View {
                 }
                 if familiar {
                     Text(
-                        "What you type goes to OpenAI’s hosted browser for this site only. Blot never saves it. OpenAI expires this request after five minutes."
+                        "What you type goes to the hosted browser for this site only. Blot never saves it. This request expires after five minutes."
                     ).font(.footnote).foregroundStyle(.secondary)
                     let options = action.options ?? []
                     if options.count > 1 {
@@ -391,7 +445,7 @@ private struct ComputerRequest: View {
                 Text("The agent asks (untrusted)").font(.subheadline.weight(.semibold))
                 Text(action.question ?? "")
                 Text(
-                    "Your answer is sent to the model and saved in OpenAI’s session. Never type a password here."
+                    "Your answer is saved in the \(task.hostedProvider.displayName) session. Never type a password here."
                 )
                 .font(.footnote).foregroundStyle(.secondary)
                 TextField("Answer", text: $answer, axis: .vertical).textFieldStyle(.roundedBorder)
@@ -424,9 +478,10 @@ private struct ComputerRequest: View {
                 Text(action.name ?? "").font(.footnote.monospaced())
                 Button("Decline", role: .destructive) { reply(.decline) }
             case .unsupported:
-                Text("OpenAI is waiting for something Blot can’t answer").font(.subheadline.weight(.semibold))
+                Text("\(task.hostedProvider.displayName) is waiting for something Blot can’t answer")
+                    .font(.subheadline.weight(.semibold))
                 Text(action.name ?? "").font(.footnote.monospaced())
-                Text("Stop the task, or handle it in your OpenAI account.").font(.footnote)
+                Text("Stop the task, or handle it in \(task.hostedProvider.accountName).").font(.footnote)
             }
         }
         .buttonStyle(.bordered).disabled(busy)
@@ -457,10 +512,26 @@ struct ComputerSetupSheet: View {
     }
 
     var body: some View {
-        if setup.isKeepGoing {
+        switch computers.hostedRoute(
+            setup.isKeepGoing ? .keepGoing : .browser, selected: setup.hostedProvider)
+        {
+        case .available where setup.isKeepGoing:
             keepGoingSheet
-        } else {
+        case .available:
             computerSheet
+        case .unavailable(let reason, let alternative):
+            NavigationStack {
+                Form {
+                    Text(reason)
+                    if let alternative, let provider = alternative.provider {
+                        Button(alternative.label) {
+                            var changed = request
+                            changed.provider = provider
+                            computers.setup = changed
+                        }
+                    }
+                }.navigationTitle(setup.isKeepGoing ? "Keep going" : "Use a computer")
+            }
         }
     }
 
@@ -469,7 +540,7 @@ struct ComputerSetupSheet: View {
             Form {
                 if computers.testServer {
                     Section {
-                        Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer")
+                        Label(setup.hostedProvider.fixtureLabel, systemImage: "hammer")
                             .accessibilityIdentifier("computer-test-server")
                     }
                 }
@@ -486,16 +557,19 @@ struct ComputerSetupSheet: View {
                     }
                 }
                 Section {
-                    LabeledContent("Recipient", value: "OpenAI")
-                    Text(ConsentProposal.twoAccounts)
-                    Text("This task is billed to your OpenAI account.")
+                    if !computers.testServer {
+                        LabeledContent("Recipient", value: setup.hostedProvider.displayName)
+                        Text("This task is billed to \(setup.hostedProvider.accountName).")
+                    }
                     if let project = computers.identity?.project {
                         LabeledContent("Project", value: project)
                     }
                     if let org = computers.identity?.organization {
                         LabeledContent("Organization", value: org)
                     }
-                    Text(computers.services.configuration.costNote).font(.footnote)
+                    if !computers.testServer {
+                        Text(computers.services.configuration.costNote).font(.footnote)
+                    }
                     Text(
                         "Hosted runs are read-only. Any write or consequential action returns as Needs you for inline review. Retrieved content is untrusted. Ordinary chat stays on Sign in with ChatGPT."
                     ).font(.footnote).foregroundStyle(.secondary)
@@ -531,7 +605,7 @@ struct ComputerSetupSheet: View {
             Form {
                 if computers.testServer {
                     Section {
-                        Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer")
+                        Label(setup.hostedProvider.fixtureLabel, systemImage: "hammer")
                             .accessibilityIdentifier("computer-test-server")
                     }
                 }
