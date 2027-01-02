@@ -68,7 +68,7 @@ struct ChannelOpening: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20).padding(.vertical, 24)
-        .sensoryFeedback(.selection, trigger: selections)
+        .sensoryFeedback(.selection, trigger: selections) { _, _ in InkHaptics.enabled }
     }
 
     private var showStarters: Bool {

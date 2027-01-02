@@ -4,7 +4,7 @@ extension BlotUITests {
     @MainActor func testPlanRecoveryAtLargestTextSize() {
         continueAfterFailure = false
         for (fixture, reason, action, confirmation) in [
-            ("--plan-limit-tour", "Usage limit reached", "Resume requests…", "Resume plan requests?"),
+            ("--plan-limit-tour", "Usage limit reached", "Resume", "Resume plan requests?"),
             (
                 "--plan-access-tour", "This workspace isn’t eligible for ChatGPT plan use",
                 "Check access…", "Check access?"
@@ -21,6 +21,7 @@ extension BlotUITests {
             let button = app.buttons[action]
             let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 12))
+            XCTAssertFalse(app.staticTexts["plan-retry-wait"].exists)
             // Accessibility labels stay complete even when a single row truncates both views.
             XCTAssertLessThanOrEqual(title.frame.maxY, button.frame.minY)
             XCTAssertLessThanOrEqual(button.frame.maxY, draft.frame.minY)
@@ -64,7 +65,7 @@ extension BlotUITests {
 
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         let add = app.buttons["composer-add"]
-        let voice = app.buttons["voice-mode"]
+        let voice = app.buttons["header-voice-mode"]
         let send = app.buttons["send"]
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         let welcome = app.alerts["You’re using your ChatGPT plan"]
@@ -76,7 +77,9 @@ extension BlotUITests {
         XCTAssertTrue(draft.isHittable)
         XCTAssertFalse(send.isEnabled)
         let dictate = app.buttons["dictate"]
-        let controls = dictate.exists ? [add, dictate, voice, send] : [add, voice, send]
+        let controls = dictate.exists ? [add, dictate, send] : [add, send]
+        XCTAssertTrue(voice.isHittable)
+        XCTAssertLessThanOrEqual(voice.frame.maxY, draft.frame.minY)
         for control in controls {
             XCTAssertTrue(control.isHittable)
             XCTAssertTrue(app.frame.contains(control.frame))
@@ -91,6 +94,19 @@ extension BlotUITests {
         add.tap()
         XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 5))
         app.revealInReview(app.buttons["Attach from Files"])
+    }
+
+    @MainActor func testPlanLimitWaitsForProviderReset() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--plan-limit-tour", "--plan-retry-after-tour"]
+        app.launch()
+        let reset = app.staticTexts["plan-retry-wait"]
+        XCTAssertTrue(reset.waitForExistence(timeout: 12))
+        XCTAssertTrue(reset.label.hasPrefix("Try again after "))
+        XCTAssertFalse(app.buttons["resume-plan"].isEnabled)
+        XCTAssertTrue(app.descendants(matching: .any)["Manage usage"].firstMatch.isHittable)
+        keep("Usage limit — provider reset", after: reset)
     }
 
     /// Developer sources stay under More until the draft names one.

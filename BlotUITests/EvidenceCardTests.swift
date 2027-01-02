@@ -119,7 +119,8 @@ extension BlotUITests {
         // Verify routing without another launch or capture. The draft and the
         // remaining answer reference must survive a visit to another channel.
         app.buttons["channels"].tap()
-        let search = app.searchFields.firstMatch
+        app.buttons["sidebar-search"].tap()
+        let search = app.textFields["sidebar-search-field"]
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         if !search.isHittable { app.swipeDown() }
         search.tap()

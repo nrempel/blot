@@ -108,7 +108,9 @@ struct Conversation: View {
                         }
                     }
                     .environment(\.workStatusTick, now)
-                    .sensoryFeedback(trigger: landedChannel) { _, landed in landed == nil ? nil : .success }
+                    .sensoryFeedback(trigger: landedChannel) { _, landed in
+                        InkHaptics.enabled && landed != nil ? .success : nil
+                    }
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }
@@ -183,20 +185,32 @@ struct Conversation: View {
                             showChannelPage()
                         } label: {
                             HStack(spacing: 5) {
-                                if channel.id != store.state.channels.first?.id {
-                                    ChannelSeal(
-                                        id: channel.id, name: channel.name, size: 25, icon: channel.icon)
-                                }
-                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
-                                    .headline
-                                ).lineLimit(
-                                    1)
+                                AssistantAvatarView(size: 26)
+                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : ""))
+                                    .font(.headline).lineLimit(1)
                                 Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
                                     .secondary
                                 ).accessibilityHidden(true)
                             }
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .inkGlass(in: Capsule())
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
+                    }
+                    if !dictation.active,
+                        (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
+                    {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                focused = false
+                                router.present(.voice(channel.id))
+                            } label: {
+                                Image(systemName: "phone.fill").frame(width: 44, height: 44)
+                            }
+                            .accessibilityLabel("Voice conversation")
+                            .accessibilityIdentifier("header-voice-mode")
+                        }
                     }
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { composer }

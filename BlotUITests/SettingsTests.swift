@@ -19,7 +19,7 @@ extension BlotUITests {
             app.buttons["settings"].tap()
             XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
             let connections = app.staticTexts["Connections"]
-            XCTAssertTrue(connections.waitForExistence(timeout: 5))
+            app.revealInReview(connections)
             XCTAssertTrue(connections.isHittable)
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "SettingsAfterReturn"
@@ -82,17 +82,21 @@ extension BlotUITests {
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["ChatGPT account"].isHittable)
-        XCTAssertTrue(app.buttons["plan-model"].exists)
         XCTAssertTrue(app.staticTexts["Using ChatGPT plan · Manage usage"].isHittable)
-        XCTAssertTrue(app.staticTexts["Privacy"].isHittable)
-        XCTAssertTrue(app.staticTexts["About"].isHittable)
+        let accounts = app.buttons.containing(.staticText, identifier: "Accounts").firstMatch
+        app.revealInReview(accounts)
+        accounts.tap()
+        XCTAssertTrue(app.buttons["plan-model"].waitForExistence(timeout: 8))
+        app.navigationBars["Accounts"].buttons["Settings"].tap()
         app.staticTexts["ChatGPT account"].tap()
         XCTAssertTrue(
             app.staticTexts["Real ChatGPT accounts aren’t available in the fictional tour."]
                 .waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Sign out"].exists)
         app.navigationBars["ChatGPT accounts"].buttons["Settings"].tap()
-        app.staticTexts["Connections"].tap()
+        let connections = app.staticTexts["Connections"]
+        app.revealInReview(connections)
+        connections.tap()
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["connector-github"].exists)
         XCTAssertFalse(app.buttons["connector-linear"].exists)
@@ -104,6 +108,79 @@ extension BlotUITests {
         XCTAssertFalse(app.buttons["add-server"].exists)
         XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
         XCTAssertFalse(app.buttons["Add API key"].exists)
+    }
+
+    @MainActor func testShellParityLight() {
+        shellParity(dark: false, largest: false)
+    }
+
+    @MainActor func testShellParityDark() {
+        shellParity(dark: true, largest: false)
+    }
+
+    @MainActor func testShellParityLightLargestText() {
+        shellParity(dark: false, largest: true)
+    }
+
+    @MainActor func testShellParityDarkLargestText() {
+        shellParity(dark: true, largest: true)
+    }
+
+    @MainActor private func shellParity(dark: Bool, largest: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--tour", "--brief-tour", "--voice-tour", "--dictation-tour", "--plan-limit-tour",
+            "-AppleLanguages", "(en)",
+        ]
+        if dark { app.launchArguments.append("--dark-tour") }
+        if largest {
+            app.launchArguments += [
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ]
+        }
+        let variant = (dark ? "Dark" : "Light") + (largest ? "-AX5" : "")
+        app.launch()
+        let details = app.buttons["details"]
+        keep("Parity-Channel-" + variant, after: details)
+        XCTAssertTrue(details.isHittable)
+        XCTAssertTrue(app.buttons["header-voice-mode"].isHittable)
+        app.buttons["channels"].tap()
+        let settings = app.buttons["settings"]
+        keep("Parity-Sidebar-" + variant, after: settings)
+        let pinned = app.staticTexts["Pinned"]
+        app.revealInReview(pinned)
+        let channels = app.collectionViews.staticTexts.matching(identifier: "Channels").firstMatch
+        if channels.exists { XCTAssertLessThanOrEqual(pinned.frame.minY, channels.frame.minY) }
+        let connectors = app.buttons["sidebar-connections"]
+        XCTAssertTrue(connectors.isHittable)
+        connectors.tap()
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+        app.navigationBars["Connections"].buttons.firstMatch.tap()
+        settings.tap()
+        keep("Parity-Settings-" + variant, after: app.navigationBars["Settings"])
+        let nameAndAvatar = app.staticTexts["Name and avatar"]
+        app.revealInReview(nameAndAvatar)
+        nameAndAvatar.tap()
+        let preview = app.descendants(matching: .any)["assistant-avatar-preview"].firstMatch
+        keep("Parity-Avatar-" + variant, after: preview)
+        let star = app.buttons["avatar-shape-star"]
+        app.revealInReview(star)
+        star.tap()
+        let teal = app.buttons["avatar-color-teal"]
+        app.revealInReview(teal)
+        teal.tap()
+        app.navigationBars["Name and avatar"].buttons.firstMatch.tap()
+        app.revealInReview(nameAndAvatar)
+        nameAndAvatar.tap()
+        XCTAssertTrue(preview.waitForExistence(timeout: 8))
+        XCTAssertEqual(preview.value as? String, "Star, Teal")
+        let reset = app.buttons["Reset to default"]
+        app.revealInReview(reset)
+        reset.tap()
+        for _ in 0..<5 where !preview.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertEqual(preview.value as? String, "Orb, Ink")
     }
 
     /// The channel page and Settings show one directory: this iPhone, then accounts as equal rows.
@@ -195,7 +272,9 @@ extension BlotUITests {
             let settings = app.buttons["settings"]
             XCTAssertTrue(settings.waitForExistence(timeout: 8))
             settings.tap()
-            app.staticTexts["Connections"].tap()
+            let connections = app.staticTexts["Connections"]
+            reveal(connections)
+            connections.tap()
             let advanced = app.buttons["connections-advanced"].firstMatch
             reveal(advanced)
             advanced.tap()

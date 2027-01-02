@@ -43,6 +43,12 @@ Tested changes based on `a2b4f704c1c2cb1ffee04faadb0e9202431ecda6` on both iOS 2
 
 The additional no-active-task Stop test expected stale alert copy and failed on the unchanged integrated-pass build as well. The focused verification does not establish a clean full product pass or verify live accounts or physical-device behavior.
 
+## 2027-01-02 · Shell and Settings parity
+
+**Simulator only.** Reviewed the channel header, usage-limit card, sidebar, Settings and avatar picker on iPhone SE (3rd generation) and iPhone 17 in light and dark mode, including maximum Dynamic Type. The shell tests checked pinned order, Connections navigation, and avatar selection and reset. A fictional limit without a reset showed no reset time; the provider-reset fixture showed the supplied time and kept Resume disabled.
+
+The before/after captures are the `Before-*` and `Parity-*` XCTest attachments. The attachment named `Usage limit — provider reset` shows the timed wait. No provider account or physical device was used for these checks.
+
 ## 2027-01-02 · Sign-in at maximum text size
 
 **Simulator only.** On an iPhone SE (3rd generation), iOS 26.5, the new signed-out test reproduced the clipped label on `78c145d` in light and dark mode. At maximum Dynamic Type the button grew from 239.5 to 327 pt wide, and all three lines cleared the rounded corners. The standard-size capsule measured 196.5 × 44 pt.

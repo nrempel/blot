@@ -13,8 +13,15 @@ enum InkHaptic: Hashable {
     }
 }
 
+enum InkHaptics {
+    static let key = "blot.haptics.enabled"
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+}
+
 extension View {
     func inkHaptic<Trigger: Equatable>(_ haptic: InkHaptic, trigger: Trigger) -> some View {
-        sensoryFeedback(haptic.feedback, trigger: trigger)
+        sensoryFeedback(haptic.feedback, trigger: trigger) { _, _ in
+            InkHaptics.enabled
+        }
     }
 }

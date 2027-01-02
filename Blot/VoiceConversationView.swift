@@ -668,13 +668,14 @@
                 }
             }
             .sensoryFeedback(trigger: state) { _, next in
-                switch next {
+                guard InkHaptics.enabled else { return nil }
+                return switch next {
                 case .listening, .thinking, .speaking, .paused: .impact(weight: .light, intensity: 0.55)
                 default: nil
                 }
             }
             .sensoryFeedback(trigger: audio.muted) { _, _ in
-                state == .idle ? nil : .selection
+                InkHaptics.enabled && state != .idle ? .selection : nil
             }
             .onReceive(
                 NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
@@ -698,6 +699,7 @@
 
         private var header: some View {
             HStack {
+                AssistantAvatarView(size: 26)
                 Text(store.channel.name).font(.inkStatus).foregroundStyle(InkColor.secondary)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .lineLimit(1)

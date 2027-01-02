@@ -9,6 +9,7 @@ struct BlotApp: App {
     @StateObject private var github = GitHubConnections.app()
     @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
+    @AppStorage(BlotAppearance.key) private var appearance = BlotAppearance.system
     @State private var presented = false
     @State private var surfaces = LiveSurfaceController()
 
@@ -44,10 +45,6 @@ struct BlotApp: App {
                     Conversation().id(store.account.slot)
                         .environmentObject(hub).environmentObject(store).environmentObject(reminders)
                         .environmentObject(github).tint(.primary)
-                        .preferredColorScheme(
-                            store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
-                                ? .dark : nil
-                        )
                         .task(id: ObjectIdentifier(store)) { await store.restoreLocalAccount() }
                         .task(id: presented ? store.account.slot : nil) {
                             // A cold system wake must never start a ChatGPT catalog request.
@@ -117,6 +114,10 @@ struct BlotApp: App {
                         .onAppear { surfaces.endLiveActivities() }
                 }
             }
+            .preferredColorScheme(
+                store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
+                    ? .dark : appearance.colorScheme
+            )
             .modifier(IntentScene(store: store))
             .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }

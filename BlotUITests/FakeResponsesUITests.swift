@@ -548,7 +548,7 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(status(", Paused,", in: app).exists)
         XCTAssertFalse(app.buttons["send"].exists)
         capture("usage-limit", in: app)
-        app.buttons["Resume requests…"].tap()
+        app.buttons["resume-plan"].tap()
         let resume = app.alerts.buttons["Resume"]
         XCTAssertTrue(resume.waitForExistence(timeout: 8))
         resume.tap()

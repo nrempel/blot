@@ -243,17 +243,7 @@ extension Conversation {
                 systemImage: "clock"
             ).accessibilityHint("Nothing will send automatically.").accessibilityIdentifier("session-wait")
         } else if let reason = store.state.requestPause {
-            let title =
-                switch reason {
-                case .access: store.testServerMode ? "Check test server access" : "Check your ChatGPT account"
-                case .ineligible:
-                    store.testServerMode
-                        ? "Check test server access" : "This workspace isn’t eligible for ChatGPT plan use"
-                case .limit: store.testServerMode ? "Test server usage limit reached" : "Usage limit reached"
-                case .unavailable:
-                    store.testServerMode
-                        ? "Test server availability unknown" : "ChatGPT plan availability unknown"
-                }
+            let title = reason.noticeTitle(testServer: store.testServerMode)
             TimelineView(.explicit([Date.now, store.state.planRetryAfter ?? Date.now])) { context in
                 let recovery = HStack {
                     if let retryAfter = store.state.planRetryAfter, retryAfter > context.date {
@@ -266,11 +256,6 @@ extension Conversation {
                             Text(checkingAccess ? "Check access…" : "Resume requests…")
                                 .frame(minHeight: 44).contentShape(Rectangle())
                         }
-                    }
-                    if reason == .limit && !store.testServerMode {
-                        Link(destination: PlanPause.usage) {
-                            Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Manage usage")
                     }
                 }
                 ViewThatFits(in: .horizontal) {
@@ -698,9 +683,15 @@ extension Conversation {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
         let showsAdd = (!store.tour || store.personalTour) && channel.target == nil
+        let showsLimit = store.state.requestPause == .limit && !store.sourceTour && !store.identityMismatch
         return ComposerStack(dictation: dictation) {
+            if showsLimit {
+                UsageLimitCard(retryAfter: store.state.planRetryAfter, testServer: store.testServerMode) {
+                    resume = true
+                }
+            }
             Group {
-                switch line {
+                switch showsLimit && channel.recipientLabel == nil ? nil : line {
                 case .replyTarget: composerReplyLine
                 case .accountNotice: composerAccountNotice
                 case .attachments: composerAttachmentLine
@@ -781,20 +772,6 @@ extension Conversation {
         stop: Bool, hasInstruction: Bool
     ) -> some View {
         DictationKey(dictation: dictation) { focused = false }
-        if !dictation.active,
-            (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
-        {
-            Button {
-                focused = false
-                router.present(.voice(channel.id))
-            } label: {
-                Image(systemName: "waveform")
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .accessibilityIdentifier("voice-mode")
-            .accessibilityLabel("Voice conversation")
-        }
         ComposerKey(
             available: available, enabled: enabled, icon: key.icon, label: key.label,
             identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
