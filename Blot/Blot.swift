@@ -48,6 +48,7 @@ struct BlotApp: App {
                             store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
                                 ? .dark : nil
                         )
+                        .task(id: ObjectIdentifier(store)) { await store.restoreLocalAccount() }
                         .task(id: presented ? store.account.slot : nil) {
                             // A cold system wake must never start a ChatGPT catalog request.
                             guard presented else { return }

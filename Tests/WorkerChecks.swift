@@ -64,8 +64,20 @@ enum StreamTest {
 
 actor Account: PlanGrant {
     nonisolated let slot: AccountSlot
-    init(slot: AccountSlot = .primary) { self.slot = slot }
-    func status() throws -> AccountStatus {
+    private let sessions: Sessions?
+    init(slot: AccountSlot = .primary, sessions: Sessions? = nil) {
+        self.slot = slot
+        self.sessions = sessions
+    }
+    func status() async throws -> AccountStatus {
+        if let sessions { return try await sessions.status(slot) }
+        return fixtureStatus
+    }
+    func localStatus() async throws -> LocalAccountStatus? {
+        if let sessions { return try await sessions.localStatus(slot) }
+        return LocalAccountStatus(owner: slot.id, status: fixtureStatus)
+    }
+    private var fixtureStatus: AccountStatus {
         if planOff { return .planOff("Fictional") }
         return slot == .primary || confirmed ? .enabled("Fictional") : .signedOut
     }
@@ -75,7 +87,8 @@ actor Account: PlanGrant {
     func confirm() { confirmed = true }
     private var revokeOnOwnerRead = false
     func revokeDuringSwitch() { revokeOnOwnerRead = true }
-    func owner() throws -> UUID? {
+    func owner() async throws -> UUID? {
+        if let sessions { return try await sessions.owner(slot) }
         if revokeOnOwnerRead { confirmed = false }
         return slot.id
     }
@@ -1007,6 +1020,7 @@ extension Inference {
     }
 
     static func run() async throws {
+        try await SessionChecks.checkLocalAccountRestore()
         try await checkAccountPickerGrant()
         try await checkMicrosoftReads()
         try await checkModelRecovery()
