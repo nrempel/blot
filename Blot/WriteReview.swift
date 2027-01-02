@@ -112,7 +112,7 @@ struct WriteReview: View {
     @ViewBuilder private func controls(_ adapter: WriteAdapter) -> some View {
         switch item.phase {
         case .pending:
-            if !desk.available {
+            if !desk.sends(item) {
                 Text("This build can’t send it. Publishing needs its own GitHub registration.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(
                         horizontal: false, vertical: true
@@ -134,7 +134,7 @@ struct WriteReview: View {
                         desk.available && !working
                             ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(.secondary))
                 }
-                .buttonStyle(.borderedProminent).disabled(!desk.available || working)
+                .buttonStyle(.borderedProminent).disabled(!desk.sends(item) || working)
                 .accessibilityIdentifier("write-approve")
                 Button("Edit") { editing = true }.buttonStyle(.bordered).disabled(working)
                     .accessibilityIdentifier("write-edit")
@@ -159,7 +159,9 @@ struct WriteReview: View {
                 .accessibilityIdentifier("write-lookup")
             }
         case .completed:
-            if store.tour, item.receipt != nil {
+            if adapter is WriteTracking {
+                HandoffProgress(item: item)
+            } else if store.tour, item.receipt != nil {
                 // The demo created nothing, so there is nothing real to open.
                 Text("Demo only. Nothing was created on \(item.identity.provider).")
                     .font(.subheadline).foregroundStyle(.secondary)
