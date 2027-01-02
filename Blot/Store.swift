@@ -245,7 +245,19 @@ struct DraftDirection: Identifiable {
 @MainActor
 final class Store: ObservableObject {
     @Published var incoming: SharedItem?
-    @Published var state: Workspace
+    @Published var state: Workspace {
+        didSet {
+            if !editingDraft { attentionTranscript = nil }
+        }
+    }
+    private var editingDraft = false
+    private var attentionTranscript: Attention.Transcript?
+
+    func attention(at now: Date) -> Attention {
+        let transcript = attentionTranscript ?? Attention.Transcript(state)
+        attentionTranscript = transcript
+        return Attention(state, at: now, transcript: transcript)
+    }
     @Published var issue: String?
     // Never archive provider request IDs. One task failing must not displace
     // another task’s recovery details.
@@ -607,7 +619,7 @@ final class Store: ObservableObject {
             if testFolderID == nil && arguments.contains("--tour") {
                 tour = true
                 archive = nil
-                state = .example
+                state = arguments.contains("--perf-500") ? .performanceExample : .example
                 if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
                     deviceData = StaticDeviceData.fictional
                 }
@@ -639,6 +651,13 @@ final class Store: ObservableObject {
         let disk = Archive(file: folder.appending(path: "workspace.json"))
         archive = disk
         do {
+            #if DEBUG
+                if testingDrafts, arguments.contains("--perf-500-archive"),
+                    !FileManager.default.fileExists(atPath: folder.appending(path: "workspace.json").path)
+                {
+                    try disk.save(.performanceExample)
+                }
+            #endif
             let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
             state = loaded.workspace
             if let preferred = state.preferredModel {
@@ -662,6 +681,11 @@ final class Store: ObservableObject {
                 models = [Model(slug: "synthetic-model", displayName: "Synthetic model", visibility: "list")]
             }
         #endif
+        onContinuedProcessingExpiring = { [weak self] generation in
+            Task { [weak self] in
+                _ = await self?.handleContinuedProcessingExpiration(runID: generation)
+            }
+        }
         Task { await refreshMicrosoft() }
         Task { await refreshGoogle() }
     }
@@ -1058,7 +1082,9 @@ final class Store: ObservableObject {
         set {
             let i = resolvedSelectedIndex()
             guard state.channels[i].draft != newValue else { return }
+            editingDraft = true
             state.channels[i].draft = newValue
+            editingDraft = false
             scheduleSave()
         }
     }
@@ -1317,6 +1343,125 @@ final class Store: ObservableObject {
         stopReceiving([worker])
     }
 
+    func setAlwaysKeepGoing(_ enabled: Bool) {
+        let next: Bool? = enabled ? true : nil
+        guard state.alwaysKeepGoing != next else { return }
+        state.alwaysKeepGoing = next
+        save()
+    }
+
+    func stopWorkerForHandoff(_ workerID: UUID) {
+        cancelAttemptOptions(for: [workerID])
+        jobs.removeValue(forKey: workerID)?.cancel()
+    }
+
+    func isWorkerStopped(_ workerID: UUID, generation: UUID? = nil) -> Bool {
+        for channel in state.channels {
+            for turn in channel.turns {
+                if let worker = turn.workers.first(where: { $0.id == workerID }) {
+                    if let generation, worker.generation != generation { return true }
+                    return worker.phase == .stopped
+                }
+            }
+        }
+        return false
+    }
+
+    func markWorkerHandedOff(_ workerID: UUID, generation: UUID? = nil, taskID: UUID) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    if let generation, state.channels[c].turns[t].workers[w].generation != generation {
+                        return
+                    }
+                    state.channels[c].turns[t].workers[w].handoffTask = taskID
+                    state.channels[c].turns[t].workers[w].phase = .stopped
+                    state.channels[c].turns[t].workers[w].note = "Handed off to OpenAI."
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
+    func restoreWorkerPaused(
+        _ workerID: UUID, generation: UUID? = nil, note: String, handoffTask: UUID? = nil
+    ) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    if let generation, state.channels[c].turns[t].workers[w].generation != generation {
+                        return
+                    }
+                    state.channels[c].turns[t].workers[w].phase = .paused
+                    state.channels[c].turns[t].workers[w].note = note
+                    if let handoffTask {
+                        state.channels[c].turns[t].workers[w].handoffTask = handoffTask
+                    }
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
+    func clearWorkerHandoff(for taskID: UUID) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.handoffTask == taskID })
+                {
+                    state.channels[c].turns[t].workers[w].handoffTask = nil
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
+    /// Entry point wired to `onContinuedProcessingExpiring` when iOS is about to stop
+    /// an unfinished task. Hands off to OpenAI only when "Always keep going" is on,
+    /// an API key is saved, and there is no ChatGPT plan pause. With the switch off,
+    /// leaves the default paused state untouched.
+    @discardableResult
+    func handleContinuedProcessingExpiration(runID: UUID) async -> Bool {
+        var matchedChannel: UUID?
+        var matchedWorker: Worker?
+        for channel in state.channels {
+            for turn in channel.turns {
+                if let worker = turn.workers.first(where: { $0.generation == runID || $0.id == runID }) {
+                    guard worker.phase == .running || worker.phase == .paused else { return false }
+                    matchedChannel = channel.id
+                    matchedWorker = worker
+                    break
+                }
+                if turn.id == runID,
+                    let worker = turn.workers.first(where: {
+                        ($0.phase == .running || $0.phase == .paused) && $0.handoffTask == nil
+                    })
+                {
+                    matchedChannel = channel.id
+                    matchedWorker = worker
+                    break
+                }
+            }
+            if matchedWorker != nil { break }
+        }
+        guard let channelID = matchedChannel, let worker = matchedWorker else { return false }
+
+        // Never fall back to the API key on ChatGPT plan limits or pauses, when the opt-in switch is off,
+        // or when the worker relies on local attachments/passages/repos that wouldn't be sent.
+        guard state.requestPause == nil, state.keepGoingAutomatically,
+            worker.canHandOffToOpenAI(allowPaused: true), let computers, computers.hasSavedKey
+        else {
+            if worker.phase == .running {
+                stopWorkerForHandoff(worker.id)
+                restoreWorkerPaused(worker.id, note: "Paused when iOS ended background time.")
+            }
+            return false
+        }
+        return await computers.handoffWorker(worker.id, in: channelID, allowPaused: true)
+    }
+
     func stop(_ scope: AssignmentStop) {
         guard let remaining = scope.remaining(in: channel) else {
             issue = "The active tasks changed. Check the request again. Nothing was stopped."
@@ -1348,7 +1493,10 @@ final class Store: ObservableObject {
         guard !cancelled.isEmpty else { return }
         state = next
         cancelAttemptOptions(for: Set(cancelled))
-        for id in cancelled { jobs.removeValue(forKey: id)?.cancel() }
+        for id in cancelled {
+            jobs.removeValue(forKey: id)?.cancel()
+            computers?.stopHandoff(for: id)
+        }
         save()
     }
 
@@ -2503,6 +2651,34 @@ final class Store: ObservableObject {
 
 #if DEBUG
     extension Workspace {
+        static var performanceExample: Workspace {
+            let start = Date(timeIntervalSince1970: 1_767_000_000)
+            var channel = Channel(name: "Performance fixture")
+            channel.turns = (1...500).map { number in
+                let date = start.addingTimeInterval(Double(number) * 60)
+                let prompt = "Review change \(number) and summarize the rollout evidence."
+                let workers = ["Release review", "Independent check"].map { title in
+                    var worker = Worker(title: title, instructions: [prompt])
+                    worker.phase = .finished
+                    worker.updated = date
+                    worker.answer = """
+                        The checks for change \(number) passed. The simulated rollout matched the expected behavior,
+                        and the release notes record the verification steps. Review the linked sources before deciding
+                        whether to proceed.
+                        """
+                    worker.evidence = (1...3).map { source in
+                        let key = "\(number)-\(source)"
+                        return Evidence(
+                            id: key, title: "Fixture verification record \(key)",
+                            url: URL(string: "https://example.invalid/verification/\(key)")!, committed: date)
+                    }
+                    return worker
+                }
+                return Turn(date: date, prompt: prompt, workers: workers)
+            }
+            return Workspace(channel)
+        }
+
         static var example: Workspace {
             #if os(iOS)
                 if ProcessInfo.processInfo.arguments.contains("--investigation-tour") {

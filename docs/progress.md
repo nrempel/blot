@@ -2713,6 +2713,18 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
 
+## 2027-01-02 — Keep going when I close Blot
+
+- Added opt-in per-task **Keep going when I close Blot** reusing `Blot/Computer.swift` and `Blot/ComputerCenter.swift` (OpenAI Agents API, user-owned Keychain API key). Progressive disclosure: hidden everywhere without a saved API key; with a key, placed in the Add sheet’s **More** section and on a running task card’s expanded actions, with a per-task consent sheet (task text only by default, optional transcript opt-in, OpenAI/project recipient, per-use API key billing, per-run spend cap, **Continue** / **Not now**).
+- Handoff stops the local stream first, waits for confirmed remote session creation, then shows **Working · on OpenAI · your API key** only while actively running on OpenAI; creation failure restores the local worker as **Paused** with no duplicate session.
+- Added the off-by-default **Always keep going** Settings switch under **OpenAI API key** (visible only with a saved key) and `Store.handleContinuedProcessingExpiration(runID:)` for the parallel `BGContinuedProcessingTask` expiration handler. Plan pauses/limits never trigger a handoff.
+- Added `computer.<UUID>` alert-to-channel routing via `ReminderTap` and `Workspace.reminderDestination(_:)`, preserving generic notification text with no prompt or answer content.
+- Verification (Simulator / macOS only, not physical iPhone):
+  - `scripts/test.sh` (including new `checkKeepGoing()` portable tests and `Tests/Project.py`) passed.
+  - `xcrun swift-format lint --strict` passed on all changed Swift files.
+  - Unsigned `xcodebuild build-for-testing` for `generic/platform=iOS Simulator` passed.
+  - Live Agents API probe using `Blot/Computer.swift` (`AgentsAPI` with `kind: .keepGoing`) and `BLOT_TEST_OPENAI_API_KEY` validated the key, created one read-only session to summarize `https://example.com`, polled from `in_progress` to `idle`, retrieved the summary answer, and deleted the remote session afterward. No API key or account/project identifiers were logged or saved. Physical-device verification remains open.
+
 ## Full Simulator end-to-end pass (540b254)
 
 Retested `main` at `540b254` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `540b254`.
@@ -2788,6 +2800,23 @@ Bugs:
 4. **Use a computer accepts the key and a task, then does nothing, in a workspace where it cannot run.** In a test workspace, open **Use a computer**, paste a valid key, check it, enter a task and tap Start. The sheet closes, the prompt is untouched and no task or origin prompt appears. `Blot/ComputerCenter.swift` line 213 returns for fictional workspaces unless the computer test server is in use, and the ordinary signed-out workspace has no composer behind the login gate (`Blot/Conversation.swift` lines 80 and 211). The guard is correct; the missing piece is any explanation. A live run needs a Simulator signed in to ChatGPT, which this machine does not have. Screenshots: `.build/pass4/manual/04-computer-cost.png` to `.build/pass4/manual/07-no-live-task.png`.
 
 Still unverified: everything listed under the earlier passes, plus a live computer task, scheduled jobs, notification delivery and quiet hours, the GitHub device-code screen, and whether bug 1 appears outside the tour.
+
+## Release transcript performance — Simulator only
+
+Measured on iPhone 17 / iOS 26.5 Simulator, Xcode 26.6 (`17F113`). The before and after builds were based on `488dae2`, before integrating later changes from main. Both used optimized Release; the stock signed-out case used ad hoc Simulator signing without DEBUG, and the fictional fixtures required DEBUG and explicit launch arguments. These are not physical-device or live sign-in results.
+
+The transcript now initially renders a 40-turn window and pages on demand. The conversation also reuses transcript-derived attention across draft-only edits.
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Ad hoc signed stock Release, signed-out | Sign-in button visible by 0.854 s mean upper bound (five launches); 18 MB direct footprint | 0.838 s mean upper bound (five launches); 18 MB direct footprint |
+| Ordinary `--tour` | Composer visible by 14.883 s mean upper bound (three launches); 27 MB direct footprint | 15.042 s mean upper bound (three launches); 27 MB direct footprint |
+| In-memory 500 turns | 16.152 s XCTest responsive first frame; 236.152 MB average / 238.938 MB peak average XCTest memory | 71.067 MB average / 73.819 MB peak average XCTest memory; no responsive-first-frame metric. Composer visible by 14.364 s mean upper bound (three launches); 37–38 MB direct footprint. |
+| Archive-backed 500 turns | 17.445 s XCTest responsive first frame; 258.317 MB average / 261.115 MB peak average XCTest memory | Composer visible by 14.172 s mean upper bound (three launches); 41 MB direct footprint. Not comparable to the before XCTest measurements. |
+| Archive-backed 500-turn scroll | 5.872 s to dispatch four drags; 214 MB direct footprint; 14,814.496 ms main-thread hang overlapping all four drags | 5.838 s to dispatch four drags; 41 MB direct footprint. No hang record overlapped the final input window, but the wider trace reported a 5,854.390 ms hang starting 10.735 s into recording. |
+| 500-turn composer typing | No confirmed text entry; 195 MB direct footprint and 14,739.608 ms hang during attempted input | Final archive-backed attempt dispatched 20 keys in 2.165 s (108.27 ms/key), but did not confirm entry; 39 MB direct footprint and 14,695.840 ms hang. No valid typing latency comparison. |
+
+Launch screenshots bound when a control became visible, not when it became responsive. The 500-turn launch captures varied between 10.280 and 16.323 s. The original combined XCTest probe passed the in-memory 500-turn case with memory metrics only; the ordinary tour and archive-backed cases failed because the metric count varied between iterations. The replacement probes measure cold-launch wall time around `XCUIApplication.launch()` and physical memory in separate tests. The new wall-time metric includes XCTest launch automation and is not the original responsive-first-frame metric. Drag timings include three deliberate 1.5 s pauses and are not gesture-to-frame latency. In the after drag window, Time Profiler attributed 5,291 of 5,838 main-thread samples to `_UIHostingView.layoutSubviews()` and 4,468 to `ViewGraph.updateOutputs(at:)` (inclusive counts). Direct scroll footprint fell substantially, but multi-second layout stalls remain, and no launch or typing speedup is established. SwiftUI body counts and the Hitches instrument were unavailable on this Simulator.
 
 ## Release launch smoke check
 
