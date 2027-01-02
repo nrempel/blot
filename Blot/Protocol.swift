@@ -730,6 +730,10 @@ actor PublicHistoryCache {
             .appendingPathComponent("Blot", isDirectory: true).appendingPathComponent("public-github-v1.json")
     )
 
+    /// Keeps nothing. Reads made with a connected account use this, so private
+    /// repository data is never written to disk or offered to another reader.
+    static let none = PublicHistoryCache(file: nil)
+
     private let file: URL?
     private let byteLimit: Int
     private let entryLimit = 32
