@@ -2776,6 +2776,23 @@ Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 c
 - **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
 - **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.
 
+## Release transcript performance — Simulator only
+
+Measured on iPhone 17 / iOS 26.5 Simulator, Xcode 26.6 (`17F113`). The before and after builds were based on `488dae2`, before integrating later changes from main. Both used optimized Release; the stock signed-out case used ad hoc Simulator signing without DEBUG, and the fictional fixtures required DEBUG and explicit launch arguments. These are not physical-device or live sign-in results.
+
+The transcript now initially renders a 40-turn window and pages on demand. The conversation also reuses transcript-derived attention across draft-only edits.
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Ad hoc signed stock Release, signed-out | Sign-in button visible by 0.854 s mean upper bound (five launches); 18 MB direct footprint | 0.838 s mean upper bound (five launches); 18 MB direct footprint |
+| Ordinary `--tour` | Composer visible by 14.883 s mean upper bound (three launches); 27 MB direct footprint | 15.042 s mean upper bound (three launches); 27 MB direct footprint |
+| In-memory 500 turns | 16.152 s XCTest responsive first frame; 236.152 MB average / 238.938 MB peak average XCTest memory | 71.067 MB average / 73.819 MB peak average XCTest memory; no responsive-first-frame metric. Composer visible by 14.364 s mean upper bound (three launches); 37–38 MB direct footprint. |
+| Archive-backed 500 turns | 17.445 s XCTest responsive first frame; 258.317 MB average / 261.115 MB peak average XCTest memory | Composer visible by 14.172 s mean upper bound (three launches); 41 MB direct footprint. Not comparable to the before XCTest measurements. |
+| Archive-backed 500-turn scroll | 5.872 s to dispatch four drags; 214 MB direct footprint; 14,814.496 ms main-thread hang overlapping all four drags | 5.838 s to dispatch four drags; 41 MB direct footprint. No hang record overlapped the final input window, but the wider trace reported a 5,854.390 ms hang starting 10.735 s into recording. |
+| 500-turn composer typing | No confirmed text entry; 195 MB direct footprint and 14,739.608 ms hang during attempted input | Final archive-backed attempt dispatched 20 keys in 2.165 s (108.27 ms/key), but did not confirm entry; 39 MB direct footprint and 14,695.840 ms hang. No valid typing latency comparison. |
+
+Launch screenshots bound when a control became visible, not when it became responsive. The 500-turn launch captures varied between 10.280 and 16.323 s. The original combined XCTest probe passed the in-memory 500-turn case with memory metrics only; the ordinary tour and archive-backed cases failed because the metric count varied between iterations. The replacement probes measure cold-launch wall time around `XCUIApplication.launch()` and physical memory in separate tests. The new wall-time metric includes XCTest launch automation and is not the original responsive-first-frame metric. Drag timings include three deliberate 1.5 s pauses and are not gesture-to-frame latency. In the after drag window, Time Profiler attributed 5,291 of 5,838 main-thread samples to `_UIHostingView.layoutSubviews()` and 4,468 to `ViewGraph.updateOutputs(at:)` (inclusive counts). Direct scroll footprint fell substantially, but multi-second layout stalls remain, and no launch or typing speedup is established. SwiftUI body counts and the Hitches instrument were unavailable on this Simulator.
+
 ## Release launch smoke check
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
