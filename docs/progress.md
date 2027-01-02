@@ -2261,7 +2261,18 @@ An update is one ordinary request in the open channel on the Sign in with ChatGP
 - Unverified: every screen in a simulator or on a device (layout, Dynamic Type, dark mode, VoiceOver order), a real update against ChatGPT including how well the model keeps headings and replies `NO CHANGE`, the on-open routine firing on a real foreground, and a refresh that is interrupted by backgrounding. No UI test or screenshot exists yet.
 - Not built: the inline suggestion under an answer, a compact transcript receipt, sidebar Needs you and Since you left entries for documents, deterministic local pre-checks before a model request, per-section "Couldn't check", PDF export, CloudKit, and the Agents API scheduled route. The `agentsAPIScheduled` case is reserved and nothing selects it. Against the current [Sign in with ChatGPT preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), the plan route still has no background mode, so unattended updates stay out of scope for this route.
 
+## Live Simulator retest of newly merged features (e81c64e)
 
+Retested `main` at `e81c64e` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (account-free tests on iPhone 17, live signed-in checks on `Blot Sign-In`). All results below are Simulator-only and are not device-verified.
+
+- **Signed-in session survival (`Blot Sign-In`):** **Pass** — rebuild and reinstall at `e81c64e` preserved the Keychain ChatGPT session (`Observed session-renewed`, `Observed models-loaded`, no browser).
+- **Account-free E2E tests (`scripts/e2e.sh`, #47):** **Pass** — `FakeResponsesUITests` executed 8/8 tests with 0 failures against the local fake Responses server and exported all 11 screenshots.
+- **Accessibility audits (`BlotUITests/AccessibilityTests`, #60/#61):** **Pass** — 2/2 tests (`testAuditMainTourScreens`, `testAuditSignInAndEmptyConversation`) passed with 0 failures.
+- **First-run flow (#56):** **Pass** — clean signed-out launch displayed the ink drop mark, `What’s on your mind?`, `Continue with ChatGPT`, and the composer voice button. (Note: unsigned `CODE_SIGNING_ALLOWED=NO` Debug launch shows `Unlock Keychain and try again.` when Keychain entitlements are absent.)
+- **Write-review tour (`--tour --write-tour`):** **Pass** — rendered the inline **Open a pull request** approval card (`Needs your decision. Nothing has been sent.`, repository/branch/account/title/description/changes/effect, and Open PR / Edit / Decline actions).
+- **Voice conversation (#58, Simulator):** **Pass (graceful Simulator fallback)** — tapping the composer voice button opened the `Talk with Blot` consent sheet, prompted for microphone permission, and after granting permission paused cleanly with `Paused — On-device speech is unavailable in this language.` (`Resume` / `Done`), with no crash. Real microphone speech recognition and audio playback still require a physical iPhone.
+- **Camera attachment (#59, Simulator):** **Pass (graceful fallback + photo picker)** — **Camera** reported `Camera isn’t available on this device.` without crashing, and **Text from photo** opened the native `PhotosPicker` cleanly. Real camera capture and Vision OCR still require a physical iPhone.
+- **MCP OAuth discovery (#46, live public server):** **Pass (metadata discovery & read/write separation)** — entered `https://mcp.linear.app/mcp` under **Connections · Remote servers → Your servers → Add a server**. Blot discovered the live OAuth metadata (`Signs in at: mcp.linear.app`), separated `read` from `write`, kept `Allow access that can make changes` toggled off by default, and showed `Blot will use: Read-only tools only`. Full end-to-end OAuth token exchange and tool invocation against a signed-in MCP account remain to be tested on device.
 
 ## Optional private sync behind a protocol
 
@@ -2282,4 +2293,3 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.
-
