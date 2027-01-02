@@ -74,50 +74,84 @@ extension OAuthConnections {
         redirect: OAuthRedirect.address(scheme: scheme))
 }
 
-/// Connections the person added by address. Reached from channel details.
+/// Accounts on remote servers, the short reviewed list and, behind
+/// Advanced, a server by address. Reached from Settings. Never part of
+/// first launch.
 struct ConnectionList: View {
     @EnvironmentObject private var store: Store
     @State private var leftovers = [BackgroundLink]()
     @State private var access: BackgroundAccess?
     @State private var grants = [OAuthAccount]()
     @State private var problem: String?
-    @State private var adding = false
-    @State private var loaded = false
+    /// A reviewed entry, or nil inside for a server named by address.
+    @State private var setup: Setup?
+
+    private struct Setup: Identifiable {
+        let listing: ServerListing?
+        var id: String { listing?.id ?? "" }
+    }
 
     var body: some View {
         List {
             if let problem { Text(problem).foregroundStyle(.secondary) }
-            if loaded, grants.isEmpty, problem == nil {
-                Text("No servers connected.").foregroundStyle(.secondary)
-            }
-            ForEach(grants, id: \.id) { grant in
-                NavigationLink {
-                    ConnectionDetail(id: grant.id, changed: reload)
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(grant.endpoint.host ?? "").font(.headline)
-                        Text(
-                            grant.label + " · "
-                                + (grant.connected ? "Connected · Read-only" : "Sign in again")
-                        )
-                        .font(.subheadline).foregroundStyle(.secondary)
+            if !grants.isEmpty {
+                Section("Signed in") {
+                    ForEach(grants, id: \.id) { grant in
+                        NavigationLink {
+                            ConnectionDetail(id: grant.id, changed: reload)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(
+                                    ServerDirectory.bundled.listing(at: grant.endpoint)?.name
+                                        ?? grant.endpoint.host ?? ""
+                                ).font(.headline)
+                                Text(
+                                    grant.label + " · "
+                                        + (grant.connected ? "Connected · Read-only" : "Sign in again")
+                                        + (store.state.channels.contains { $0.reads(from: grant.id) }
+                                            ? " · In use" : "")
+                                )
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
             BackgroundLeftovers(links: leftovers, access: access, changed: reload)
             Section {
-                Button("Add a server", systemImage: "plus") { adding = true }
-                    .accessibilityIdentifier("add-server")
+                ForEach(ServerDirectory.bundled.listings) { listing in
+                    Button {
+                        setup = Setup(listing: listing)
+                    } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(listing.name).font(.headline).foregroundStyle(.primary)
+                                Text(listing.reads.joined(separator: ". "))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("Connect")
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("connect-" + listing.id)
+                    .accessibilityHint("Shows what Blot will ask for before any sign-in")
+                }
+            } header: {
+                Text("Reviewed servers")
             } footer: {
                 Text(
-                    "Blot connects from this iPhone straight to the server, using sign-in the server publishes. Read-only tools only. Blot doesn’t use these servers in conversations yet. A computer task on OpenAI reads from one only after you turn on Use in background jobs for it."
+                    "A short list checked against each publisher’s documentation. Read-only. Blot connects from this iPhone straight to the server and you review the request before the browser opens. Blot doesn’t use these servers in conversations yet. A computer task on OpenAI reads from one only after you turn on Use in background jobs for it."
                 )
+            }
+            Section {
+                NavigationLink("Advanced") { CustomServers { setup = Setup(listing: nil) } }
+                    .accessibilityIdentifier("connections-advanced")
             }
         }
         .navigationTitle("Your servers").navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
-        .sheet(isPresented: $adding, onDismiss: refresh) {
-            ConnectionSetup(reconnecting: nil)
+        .sheet(item: $setup, onDismiss: refresh) { setup in
+            ConnectionSetup(reconnecting: nil, listing: setup.listing)
         }
     }
 
@@ -127,6 +161,8 @@ struct ConnectionList: View {
         do {
             grants = try await OAuthConnections.device.accounts()
             problem = nil
+            // A reference to a sign-in that is gone is dropped, never reassigned.
+            store.keepConnections(Set(grants.map(\.id)))
         } catch { problem = error.localizedDescription }
         // A vault whose account is gone has no other page to be shown on.
         let known = Set(grants.map(\.id))
@@ -134,13 +170,34 @@ struct ConnectionList: View {
         leftovers = (await access?.links() ?? []).filter {
             !known.contains($0.account)
         }
-        loaded = true
+    }
+}
+
+/// A server the person names by address. Nobody reviewed it.
+struct CustomServers: View {
+    /// Opens the address form on the Connections screen.
+    let add: () -> Void
+
+    var body: some View {
+        List {
+            Section {
+                Button("Add a server", systemImage: "plus", action: add)
+                    .accessibilityIdentifier("add-server")
+            } footer: {
+                Text(
+                    "For a remote MCP server that isn’t on the reviewed list. Nobody checked it for you. Blot connects from this iPhone straight to the server, using sign-in the server publishes, and uses read-only tools only."
+                )
+            }
+        }
+        .navigationTitle("Advanced").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 /// Address, then the consent card, then the system sign-in sheet.
 struct ConnectionSetup: View {
     let reconnecting: OAuthAccount?
+    /// The reviewed entry being connected, when the person chose one.
+    var listing: ServerListing?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.webAuthenticationSession) private var browser
     @State private var address = ""
@@ -153,6 +210,7 @@ struct ConnectionSetup: View {
 
     private var endpoint: URL? {
         if let reconnecting { return reconnecting.endpoint }
+        if let listing { return listing.endpoint }
         let text = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: text), url.absoluteString == text, ConnectorEntry.safe(url) else {
             return nil
@@ -165,7 +223,8 @@ struct ConnectionSetup: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let plan { consent(plan) } else { entry }
+                if let listing, reconnecting == nil { reviewed(listing) }
+                if let plan { consent(plan) } else if listing == nil || reconnecting != nil { entry }
                 if busy {
                     ProgressView(plan == nil ? "Asking the server how it signs in…" : "Waiting for sign-in…")
                 }
@@ -173,7 +232,7 @@ struct ConnectionSetup: View {
                     Text(problem).foregroundStyle(.secondary).accessibilityIdentifier("connection-problem")
                 }
             }
-            .navigationTitle(reconnecting == nil ? "Add a server" : "Sign in again")
+            .navigationTitle(reconnecting != nil ? "Sign in again" : listing?.name ?? "Add a server")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -184,7 +243,26 @@ struct ConnectionSetup: View {
                 }
             }
             .interactiveDismissDisabled(busy)
+            // One tap: the unauthenticated check starts as the card opens.
+            .task { if listing != nil, reconnecting == nil, plan == nil { discover() } }
         }
+    }
+
+    @ViewBuilder private func reviewed(_ listing: ServerListing) -> some View {
+        Section {
+            LabeledContent("Publisher", value: listing.publisher)
+            LabeledContent("Reads", value: listing.reads.joined(separator: ". "))
+            LabeledContent("Sign-in", value: listing.auth.label)
+            Link("Publisher’s documentation", destination: listing.docs)
+            TextField("Name for this account, such as Work", text: $label)
+        } header: {
+            Text("Reviewed \(listing.reviewed)")
+        } footer: {
+            Text(
+                listing.boundary
+                    + " Blot checked this entry against the publisher’s documentation, not the publisher’s service itself."
+            )
+        }.accessibilityIdentifier("connection-listing")
     }
 
     @ViewBuilder private var entry: some View {
@@ -290,7 +368,15 @@ struct ConnectionSetup: View {
         Task {
             accepted = false
             do {
-                plan = try await OAuthConnections.device.plan(for: endpoint, reconnecting: reconnecting?.id)
+                let found = try await OAuthConnections.device.plan(
+                    for: endpoint, reconnecting: reconnecting?.id)
+                // A reviewed address is only ever asked for its reviewed read-only
+                // permissions, however the person reached it.
+                plan =
+                    try (listing ?? ServerDirectory.bundled.listing(at: endpoint)).map {
+                        try $0.narrow(found)
+                    }
+                    ?? found
             } catch {
                 problem = error.localizedDescription
             }
@@ -357,6 +443,33 @@ struct ConnectionDetail: View {
                             : "The server no longer accepts this sign-in. Blot removed its tokens from this iPhone."
                     )
                 }
+                Section {
+                    ForEach(store.state.channels.filter { $0.archived != true || $0.reads(from: id) }) {
+                        channel in
+                        let used = channel.reads(from: id)
+                        Button {
+                            if used {
+                                store.unbindConnection(id, from: channel.id)
+                            } else {
+                                store.bindConnection(id, at: grant.endpoint, to: channel.id)
+                            }
+                        } label: {
+                            HStack {
+                                Text(channel.name).foregroundStyle(.primary)
+                                Spacer()
+                                if used { Image(systemName: "checkmark").accessibilityHidden(true) }
+                            }.frame(minHeight: 44).contentShape(Rectangle())
+                        }
+                        .accessibilityAddTraits(used ? .isSelected : [])
+                        .accessibilityIdentifier("connection-bound")
+                    }
+                } header: {
+                    Text("Channels")
+                } footer: {
+                    Text(
+                        "Only channels you choose here may read from this account. Blot doesn’t read from servers in conversations yet."
+                    )
+                }
                 if grant.connected { toolSections(grant) }
                 if let access, store.computers?.connected == true || link != nil {
                     BackgroundSection(
@@ -377,7 +490,10 @@ struct ConnectionDetail: View {
             if let problem { Text(problem).foregroundStyle(.secondary) }
             if let notice { Text(notice).foregroundStyle(.secondary) }
         }
-        .navigationTitle(grant?.endpoint.host ?? "Server").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(
+            grant.map { ServerDirectory.bundled.listing(at: $0.endpoint)?.name ?? $0.endpoint.host ?? "" }
+                ?? "Server"
+        ).navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .sheet(isPresented: $reconnect, onDismiss: refresh) {
             if let grant { ConnectionSetup(reconnecting: grant) }
@@ -490,6 +606,7 @@ struct ConnectionDetail: View {
                 let stored = await access?.stored(id) ?? false
                 if link != nil || stored { removal = await access?.removeEverywhere(id) }
                 let confirmed = try await OAuthConnections.device.disconnect(id)
+                store.unbindConnection(id, from: nil)
                 await changed()
                 if let removal, !removal.deleted {
                     grant = nil

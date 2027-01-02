@@ -1,6 +1,6 @@
 # Curated Remote MCP Directory Research
 
-Status: **research and selection report. Nothing here is implemented or enabled.**
+Status: **research and selection report.** Two entries, Linear (`/readonly`) and Sentry, are now in the bundled list described in [docs/providers.md](../providers.md#reviewed-server-list), still without a verified real sign-in. Nothing else here is implemented or enabled.
 
 This report selects the first **10–20** remote (HTTPS, Streamable HTTP) Model Context Protocol (MCP) servers from official first-party vendors for Blot's in-app curated directory (`ConnectorDirectory` in `Blot/Connector.swift`). It builds on [AGENTS.md](../../AGENTS.md), [ARCHITECTURE.md](../../ARCHITECTURE.md), [docs/providers.md](../providers.md), and [docs/connectors-plan.md](../connectors-plan.md).
 
