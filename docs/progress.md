@@ -2929,6 +2929,10 @@ The transcript now initially renders a 40-turn window and pages on demand. The c
 
 Launch screenshots bound when a control became visible, not when it became responsive. The 500-turn launch captures varied between 10.280 and 16.323 s. The original combined XCTest probe passed the in-memory 500-turn case with memory metrics only; the ordinary tour and archive-backed cases failed because the metric count varied between iterations. The replacement probes measure cold-launch wall time around `XCUIApplication.launch()` and physical memory in separate tests. The new wall-time metric includes XCTest launch automation and is not the original responsive-first-frame metric. Drag timings include three deliberate 1.5 s pauses and are not gesture-to-frame latency. In the after drag window, Time Profiler attributed 5,291 of 5,838 main-thread samples to `_UIHostingView.layoutSubviews()` and 4,468 to `ViewGraph.updateOutputs(at:)` (inclusive counts). Direct scroll footprint fell substantially, but multi-second layout stalls remain, and no launch or typing speedup is established. SwiftUI body counts and the Hitches instrument were unavailable on this Simulator.
 
+## Idle conversation CPU — Simulator-only
+
+On iPhone 17 / iOS 26.5, signed Debug, five process CPU readings starting after ten seconds idle: `7a8412ee` used 96.9–100% in untouched `--tour` and 98.4–100% after stopping a partial fake Responses answer. Removing either the outer minute timeline or the task-card timeline dropped both to 0%; restoring both reproduced the spin. With the new attention clock, all ten readings were 0%. The stopped card kept its partial text and advanced from “just now” to “1m ago.” A tour expansion showed detail in 0.20–0.30 s instead of 1.69–1.79 s (one tap per build). `PerformanceTests/testTourIdleCPU` records idle CPU time separately from launch. No device or live account measured.
+
 ## Release launch smoke check
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
@@ -3043,3 +3047,9 @@ Still unverified: everything listed under the earlier passes, plus notification 
 ## 2027-01-02 · Change-only requests after a result
 
 The reminder fallback asks for explicit acceptance and links the saved date and Edit to the posted proposal. Portable tests cover cancellation, relaunch, ordinary reminders and the public GitHub check path. Strict Swift lint and project checks passed. The local Linux run passed RoutineChecks before the known WebPageChecks ISO-8859-1 assertion. Simulator verification pending. No device or notification delivery test.
+
+## Household approval in the personal tour
+
+**Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
+
+Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.

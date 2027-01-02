@@ -22,6 +22,17 @@ final class PerformanceTests: XCTestCase {
             measureLaunch(app, metric: XCTMemoryMetric(application: app)) { draft(in: app) }
         }
 
+        @MainActor func testTourIdleCPU() {
+            let app = tour()
+            app.launch()
+            XCTAssertTrue(app.buttons["assignment"].firstMatch.waitForExistence(timeout: 15))
+            let options = XCTMeasureOptions()
+            options.iterationCount = 3
+            measure(metrics: [XCTCPUMetric(application: app)], options: options) {
+                Thread.sleep(forTimeInterval: 2)
+            }
+        }
+
         @MainActor func testLargeTourLaunch() {
             let app = tour(large: true)
             measureLaunch(app, metric: XCTClockMetric()) { draft(in: app) }

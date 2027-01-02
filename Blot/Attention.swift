@@ -168,8 +168,7 @@ struct Attention {
                     AttentionItem(
                         id: .write(channel: channel.id, proposal: proposal.id, revision: proposal.revision),
                         channel: channel.name, archived: channel.archived == true,
-                        title: proposal.phase == .unconfirmed
-                            ? "Check an unconfirmed action" : "Review an action",
+                        title: proposal.attentionTitle,
                         detail: "", kind: .blocked, date: proposal.created))
             }
             for entry in channel.brief where !entry.done {
