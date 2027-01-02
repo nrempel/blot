@@ -100,6 +100,17 @@ import Foundation
             let persisted = try JSONDecoder().decode(
                 Workspace.self, from: JSONEncoder().encode(restored.state))
             assert(SyncProjection.draft(persisted.channels[0]).isEmpty)
+            if expected == "follow-up" {
+                let review = restored.channel.followUpReview!
+                assert(!restored.resolveFollowUpDraft(review, choice: .replace))
+                assert(SyncProjection.draft(restored.channel).isEmpty)
+                assert(restored.resolveFollowUpDraft(review, choice: .keep))
+                assert(restored.erase(.request(turn.id), in: restored.channel.id))
+                assert(restored.channel.followUpReview == nil && restored.draft == prompt)
+                let independent = Store(localFolder: path)
+                assert(independent.channel.turns.last != turn)
+                assert(SyncProjection.draft(independent.channel) == prompt)
+            }
             assert(Responses.calls.isEmpty)
         }
 
