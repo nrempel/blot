@@ -15,15 +15,16 @@ struct ChannelPage: View {
     @State private var addingPreference = false
     @State private var reference: ReferencePage?
     @State private var options = false
-    @State private var erasure: Erasure?
+    @State private var confirmation: ChannelAction?
     @State private var rename = false
     @State private var newName = ""
     @State private var issue: String?
 
-    private enum Erasure: String {
+    private enum ChannelAction: String {
         case archive = "Archive channel"
         case clear = "Clear channel"
         case delete = "Delete channel"
+        case signOut = "Sign out"
     }
 
     private enum ReferencePage: Hashable {
@@ -106,7 +107,7 @@ struct ChannelPage: View {
             case .reuseBrief: ReuseBrief(channelID: channel.id, owner: store.state.owner, close: close)
             }
         }
-        .deferReminderNavigation(while: connectGitHub || newEntry != nil || rename || erasure != nil)
+        .deferReminderNavigation(while: connectGitHub || newEntry != nil || rename || confirmation != nil)
         .navigationDestination(isPresented: $connectGitHub) {
             GitHubConnect(channel: nil, reconnecting: nil)
         }
@@ -119,13 +120,13 @@ struct ChannelPage: View {
             Button("Cancel", role: .cancel) {}
         }
         .confirmationDialog(
-            erasure?.rawValue ?? "",
-            isPresented: Binding(get: { erasure != nil }, set: { if !$0 { erasure = nil } }),
-            titleVisibility: .visible, presenting: erasure
+            confirmation?.rawValue ?? "",
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            titleVisibility: .visible, presenting: confirmation
         ) { action in
-            Button(action.rawValue, role: .destructive) { erase(action) }
+            Button(action.rawValue, role: .destructive) { perform(action) }
         } message: { action in
-            Text(erasureMessage(action))
+            Text(confirmationMessage(action))
         }
     }
 
@@ -310,6 +311,15 @@ struct ChannelPage: View {
         if !store.tour || github.fictional {
             NavigationLink("Connection") { connections }
         }
+        if !store.testServerMode, let identity = store.accountStatus.identity {
+            LabeledContent("ChatGPT", value: identity)
+            if case .planOff = store.accountStatus {
+                Text("Signed in · Plan usage off").foregroundStyle(.secondary)
+            } else {
+                Link("Manage usage", destination: PlanPause.usage)
+            }
+            Button("Sign out", role: .destructive) { confirmation = .signOut }.disabled(store.loading)
+        }
         if !home {
             Button("Rename channel") {
                 newName = channel.name
@@ -321,7 +331,7 @@ struct ChannelPage: View {
                     store.save()
                 }
             } else {
-                Button("Archive channel") { erasure = .archive }
+                Button("Archive channel") { confirmation = .archive }
             }
         }
         if !channel.turns.isEmpty && !store.tour && !store.sourceTour {
@@ -331,8 +341,8 @@ struct ChannelPage: View {
                     turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
                 }.joined(separator: "\n\n"))
         }
-        Button("Clear channel", role: .destructive) { erasure = .clear }
-        if !home { Button("Delete channel", role: .destructive) { erasure = .delete } }
+        Button("Clear channel", role: .destructive) { confirmation = .clear }
+        if !home { Button("Delete channel", role: .destructive) { confirmation = .delete } }
     }
 
     private var connections: some View {
@@ -357,8 +367,12 @@ struct ChannelPage: View {
         .navigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
     }
 
-    private func erase(_ action: Erasure) {
+    private func perform(_ action: ChannelAction) {
         switch action {
+        case .signOut:
+            guard !store.loading, store.accountStatus.identity != nil else { return }
+            store.disconnect()
+            close()
         case .archive:
             if let check = channel.repositoryCheck {
                 if check.active { store.endRepositoryCheck(check.id) }
@@ -383,7 +397,11 @@ struct ChannelPage: View {
         }
     }
 
-    private func erasureMessage(_ action: Erasure) -> String {
+    private func confirmationMessage(_ action: ChannelAction) -> String {
+        if action == .signOut {
+            return
+                "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them."
+        }
         if action == .archive {
             return "Return checks and Docs watches turn off. Local work and scheduled reminders continue."
         }
