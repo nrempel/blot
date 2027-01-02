@@ -204,6 +204,7 @@ struct BackgroundConsent: View {
     @State private var problem: String?
     @State private var accepted = false
     @State private var work: Task<Void, Never>?
+    @State private var sending = false
 
     private var host: String { account.endpoint.host ?? "" }
     private var names: [String] { BackgroundLink.names(tools) }
@@ -291,8 +292,9 @@ struct BackgroundConsent: View {
             }
         }
         .navigationTitle("Background jobs").navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(sending)
         .onDisappear {
-            work?.cancel()
+            if !sending { work?.cancel() }
             // The connection’s page reads the result once this one has left.
             Task { await done() }
         }
@@ -316,11 +318,15 @@ struct BackgroundConsent: View {
             do {
                 let attempt = try await access.connections.begin(plan, accepting: accepted)
                 let callback = try await browser.reply(to: attempt)
+                // From here OpenAI may hold a vault, so leaving no longer cancels.
+                sending = true
+                defer { sending = false }
                 _ = try await access.enable(account.id, attempt: attempt, callback: callback, tools: names)
                 dismiss()
             } catch is CancellationError {
             } catch {
                 problem = error.localizedDescription
+                await done()
             }
             busy = false
         }
