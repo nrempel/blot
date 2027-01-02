@@ -56,8 +56,18 @@ struct TranscriptTurns: View, Equatable {
             .padding(.horizontal, 20)
     }
 
+    @ViewBuilder private func stack<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        // A multiline draft can push short lazy content offscreen. Keep the first
+        // exchange and follow-up mounted, but never lay out full pages eagerly.
+        if turns.count <= 2 {
+            VStack(alignment: .leading, spacing: 26, content: rows).scrollTargetLayout()
+        } else {
+            LazyVStack(alignment: .leading, spacing: 26, content: rows).scrollTargetLayout()
+        }
+    }
+
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 26) {
+        stack {
             if hiddenBefore > 0 { loadMore("Show earlier messages", action: expandEarlier) }
             ForEach(turns) { turn in
                 if unreadStart == turn.id {
@@ -98,6 +108,6 @@ struct TranscriptTurns: View, Equatable {
                 .id(item.id.cardID)
             }
             Color.clear.frame(height: 16)
-        }.scrollTargetLayout().padding(.top, 16)
+        }.padding(.top, 16)
     }
 }

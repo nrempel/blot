@@ -34,12 +34,12 @@ struct TranscriptWindow: Equatable {
         self = Self(turns, around: turnID)
     }
 
-    mutating func update(from previousCount: Int, in turns: [Turn]) {
+    mutating func update(from previousCount: Int, in turns: [Turn], sentDraft: Bool = false) {
         if turns.count < previousCount {
             let count = min(bounds.count, turns.count)
             let start = min(bounds.lowerBound, turns.count - count)
             bounds = start..<(start + count)
-        } else if bounds.upperBound >= previousCount || bounds.lowerBound >= turns.count {
+        } else if sentDraft || bounds.upperBound >= previousCount || bounds.lowerBound >= turns.count {
             self = Self(turns)
         }
     }

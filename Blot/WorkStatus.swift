@@ -8,16 +8,18 @@ struct WorkStatus: Equatable {
     let isStopping: Bool
 
     var statusLine: String {
-        ([word.label, fact] + (age.map { [$0] } ?? [])).joined(separator: " · ")
+        ([word.label, fact].filter { !$0.isEmpty } + (age.map { [$0] } ?? [])).joined(separator: " · ")
     }
 
     func voiceOverLabel(assignment: String, action: String) -> String {
-        ([assignment, word.label, fact] + (age.map { [$0] } ?? []) + [action]).joined(separator: ", ")
+        ([assignment, word.label, fact].filter { !$0.isEmpty } + (age.map { [$0] } ?? []) + [action])
+            .joined(separator: ", ")
     }
 
     static func resolve(
         phase: InkStatus.Phase, fact: String, lastConfirmed: Date?, now: Date = .now,
-        hasEvidence: Bool, needsChoice: Bool = false, failed: Bool = false, isStopping: Bool = false
+        hasEvidence: Bool, needsChoice: Bool = false, failed: Bool = false, isStopping: Bool = false,
+        onRequest: Bool = false
     ) -> Self {
         let stopping = phase == .running && isStopping
         let word: InkStatus
@@ -34,6 +36,8 @@ struct WorkStatus: Equatable {
         let visibleFact: String
         if stopping {
             visibleFact = "Stopping…"
+        } else if onRequest {
+            visibleFact = ""
         } else if word == .stopped && (failed || detail.isEmpty) {
             visibleFact = "Couldn't finish"
         } else {
@@ -93,7 +97,7 @@ struct WorkStatus: Equatable {
             needsChoice: (!worker.isNetworkPaused && !worker.isPlanPaused
                 && (hasPendingChoice || (worker.phase == .paused && canRecover && worker.canRetry)))
                 || (failed && worker.retryable == true) || checks?.missing.isEmpty == false,
-            failed: failed, isStopping: isStopping)
+            failed: failed, isStopping: isStopping, onRequest: worker.stoppedOnRequest)
     }
 
     init(turn: Turn, now: Date = .now, stoppingWorkers: Set<UUID> = [], canRecover: Bool = false) {
@@ -138,7 +142,7 @@ struct WorkStatus: Equatable {
             if let gap = missingCoverageSummary(for: worker) {
                 return String(gap.dropFirst("Couldn't check · ".count))
             }
-            guard hasFinding else { return nil }
+            guard hasFinding, !worker.stoppedOnRequest else { return nil }
             switch worker.phase {
             case .blocked, .paused, .stopped, .closed: break
             case .finished, .partial:

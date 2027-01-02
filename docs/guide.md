@@ -57,7 +57,7 @@ Tap a role or note to edit it in place. The entry’s menu contains **Use in rep
 
 The selected requests and all their answers stay readable. Direct replies, manually attached answers and later messages may still include earlier details. To include an exchange again while it’s in the six-request window, open **Review recent context** in the channel settings.
 
-Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **Move to new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
+Already talking about something you want to keep working on? Open **…** beneath a finished answer and choose **More → Move to a new channel**. Name the channel, expand a question to check the full exchange and select any related messages. Tap **Move** to open the new conversation. The selected questions and answers leave the original channel in one step. Messages with sources, active replies or links to other work stay in place.
 
 Archiving a channel turns off its return checks and Docs watches. Local work keeps running while Blot is open, pending requests and upcoming follow-ups stay in **Needs you**, and scheduled reminders continue. Archiving never deletes the channel.
 
@@ -119,13 +119,19 @@ OpenAI’s ChatGPT-plan catalog does not document reasoning support per model. I
 
 | When you want to… | Try this |
 | --- | --- |
-| Ask something else | Write in the channel while Blot answers. Send the draft when the answer ends, or use **Reply** to send to a specific worker. |
+| Ask something else | Write in the channel while Blot answers and tap **Send**. Blot stops the answer it was writing, keeps what it wrote so far, and answers with both messages in mind. Use **Reply** to send to a specific worker instead. |
 | Change one task | Expand the assignment and tap **Reply**. Check **Reply to** above the composer; workers with the same name show their assignment number and any source. **Clear reply** returns to your Blot draft and keeps the worker’s unsent text for later. Sending starts a new request for that worker with earlier instructions and available partial text. |
 | Get another perspective | Choose **+ → Add independent review**. Both requests use your plan. |
 | See what’s running | Expand **Working** in the sidebar. Tap a task for its thread and evidence, or a public GitHub read to open its channel and check progress or stop it. |
 | Stop work | Type **stop that** or select a worker. **Stop all on this request** lets you review the group first. A request that reached OpenAI may still count toward usage. |
 
-**Stop a streamed answer.** While Blot is writing in this channel, the composer’s send arrow becomes **Stop answer**, even if you’ve typed another message. Tap it to stop receiving the answer and keep both the partial answer and your unsent draft. The task card still has its own Stop control. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
+**The … menu under an answer.** **Reply**, **Copy**, **Read aloud**, **Remind me** and **Remember this** come first. **More** lets you open the answer on its own page, keep it updated, make a follow-up, edit a copy, move the conversation to a new channel or delete it.
+
+**Starters.** An empty General offers **Plan a trip**, **Sort out this week** and **Read a letter or bill for me**. A new channel shows its role, then **What’s due this week?**, **Remind me about…** and **Help me plan…**. A starter only fills the composer; nothing is sent until you tap Send.
+
+**Send a second message.** While Blot is writing and your draft is empty, the send arrow becomes **Stop answer**. Once you type, it is **Send** again. Sending stops the ordinary answer, keeps the partial text and starts a new answer using both messages if recent messages are enabled. Independent tasks keep running.
+
+**Stop without sending.** Tap **Stop** on the **Working** row to keep both the partial answer and your unsent draft. Expand **Stopped → How this was made** for the usage note. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
 
 **Use a computer.** Choose **+ → Use a computer…** and type or edit the request. You can start with an empty composer. Tap **How it works and what is shared** to see what goes to OpenAI, who pays, the limits of read-only browsing and the best-effort cost limit before you decide.
 
@@ -457,7 +463,7 @@ Opening a thread clears just its update. Other results stay marked when you swit
 
 In **Channels**, tap the status icon beside a channel to open the item in its preview. The clock opens a follow-up, the exclamation mark opens a blocker and the tray opens a result for review. Tap the channel name to open the conversation. A dot marks unread updates.
 
-Turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending.
+Turn on **Needs you** to see blocked requests, interrupted work, incomplete public checks and follow-ups due within a day. Search by channel, task, status or the reason a task stopped. Opening an item takes you back to it. Reading a decision leaves it pending. If a task stopped because Blot lost access to an account, the item says so and offers **Reconnect** and **Skip this part**. Skipping closes only that part and sends nothing.
 
 **Ready for review** counts returned pages and public changes separately. When only results are waiting, the switch reads **Ready for review**. To mute result updates, choose **Muted** in **Channel options → Alerts**; choosing any other alert setting turns them back on. Due follow-ups and decisions stay visible.
 
@@ -481,7 +487,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 - To keep a plain draft without sending it, choose **+ → Make follow-up**. A draft starting with “Remind me to…” also offers this above the composer. Review the wording and time. Saving moves the draft into the channel brief. Cancel keeps the draft.
 - Turn on **Alert me when due** for a single local notification on a new follow-up. Allow notifications if prompted. If permission is denied, your follow-up stays saved. You can set an alert later from the brief. This choice applies to the current date only.
-- Expand a finished request and choose **Keep in brief → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
+- Expand a finished request and choose **… → More → Make a follow-up**. Select a passage if prompted, edit it, check the date and save. The copied text stays private unless you enable it for replies.
 - On a future follow-up, tap the calendar-plus button to **Review in Calendar**. Blot suggests a 30-minute event starting at the due time. Check the title, duration and destination calendar in Apple’s editor. Choose **Add** or cancel. The event and your Blot follow-up stay independent. If you see **Save unconfirmed**, check Calendar first. Confirm what you found in the brief. Blot never retries on its own.
 - In the channel page, choose **+ → From Calendar** to review titles, start times and available end times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
 - Tap **Prepare** to draft a question about one follow-up. The brief groups open items under **Overdue**, **Next 24 hours** and **Later**.
@@ -496,7 +502,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 
 **Choose an earlier version.** Open **Results → All results**, choose a finished answer and select its version. Tap **Remind me about this version** to set a one-time, daily or weekly reminder. Changing its time under **Reminders** keeps that version. To switch versions, schedule from the other answer and confirm the replacement. If the version is unavailable, Blot opens the request without preparing a different draft.
 
-The alert repeats every week even if nothing changed. It takes a tap to review the instructions, choose fresh sources and ask again. This shortcut recognizes complete English weekday phrases in a plain draft after a single finished response from a temporary worker. For other requests use **Remind me to revisit** on the result.
+The alert repeats every week even if nothing changed. It takes a tap to review the instructions, choose fresh sources and ask again. This shortcut recognizes complete English weekday phrases in a plain draft after a single finished response from a temporary worker. For other requests use **Remind me** on the result.
 
 **Find last Friday’s format.** Start a plain draft with “Use last Friday’s format for this week’s update.” Tap the date above the composer or the review button. Blot searches this channel for answers completed that day in your current time zone. Any English weekday works. On Friday, “last Friday” means seven days ago. Choose a version, read the exact text and tap **Attach format example**. Your original message stays editable. **Continue without an example** returns to your draft without attaching or sending anything.
 
@@ -552,7 +558,7 @@ If no answer arrives, or Blot closes while a request is in flight, the card says
 
 *In progress. Not yet verified on a device or with a real ChatGPT account.*
 
-**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it in **Results**.
+**Start from an answer you like.** Under a finished answer, open **… → More** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it in **Results**.
 
 **Update it.** Open the document and tap **Update now**. Blot sends one ordinary request on your ChatGPT plan, and it appears in the conversation like any other. Under **Updates**, choose whether Blot also checks when you open Blot every six hours, daily or weekly, or only when you ask. Updates run only while Blot is open. Blot never uses an API key for them and never updates a document while closed.
 

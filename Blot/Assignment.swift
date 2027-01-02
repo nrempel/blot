@@ -4,8 +4,16 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
+// Share the conversation clock. A separate periodic timeline per card can
+// keep the compact navigation transition in a layout loop.
+extension EnvironmentValues {
+    @Entry var workStatusTick: Date = .distantPast
+}
+
 struct Assignment: View {
     @EnvironmentObject private var store: Store
+    @Environment(\.workStatusTick) private var tick
+    @Environment(\.dynamicTypeSize) private var typeSize
     var turn: Turn
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
@@ -244,12 +252,18 @@ struct Assignment: View {
         }
     }
 
+    private var statusLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private var taskCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                TimelineView(.periodic(from: .now, by: 15)) { context in
+            statusLayout {
+                Group {
                     let status = WorkStatus(
-                        turn: turn, now: max(context.date, .now), stoppingWorkers: stoppingWorkers,
+                        turn: turn, now: max(tick, .now), stoppingWorkers: stoppingWorkers,
                         canRecover: store.canRequest && !store.tour)
                     Button {
                         expanded.toggle()
@@ -271,7 +285,23 @@ struct Assignment: View {
                     )
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
-                actionsMenu
+                HStack(spacing: 8) {
+                    if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop {
+                        let waiting = stoppingWorkers.contains(worker.generation)
+                        Button {
+                            stoppingWorkers.insert(worker.generation)
+                            store.stop(worker)
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .disabled(waiting)
+                        .accessibilityLabel((waiting ? "Stopping " : "Stop ") + worker.title)
+                        .accessibilityIdentifier("working-stop")
+                    }
+                    actionsMenu
+                }
             }
             ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
                 worker in
@@ -343,6 +373,11 @@ struct Assignment: View {
                     .accessibilityHint("Review the request from " + worker.title)
                 } else if canRetry(worker) {
                     retryButton(worker)
+                } else if worker.lostAccess != nil, worker.phase == .blocked {
+                    NavigationLink(value: Route.worker(route(for: worker))) {
+                        Label("Reconnect or skip", systemImage: "arrow.turn.down.right")
+                    }
+                    .accessibilityHint("Open " + worker.title)
                 } else {
                     resolveButton(worker)
                 }
@@ -387,12 +422,14 @@ struct Assignment: View {
             .buttonStyle(.plain)
             .accessibilityHint("Open worker thread")
             .accessibilityIdentifier("thread-" + worker.title)
-            if worker.canStop {
-                Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
+            if worker.canStop, turn.workers.count > 1 {
+                Button {
                     stoppingWorkers.insert(worker.generation)
                     store.stop(worker)
+                } label: {
+                    Label(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.disabled(waitingForStop)
-                    .frame(minHeight: 44)
                     .accessibilityLabel((waitingForStop ? "Stopping " : "Stop ") + worker.title)
             }
         }.font(.subheadline)
@@ -400,11 +437,6 @@ struct Assignment: View {
 
     private var actionsMenu: some View {
         Menu {
-            if let worker = turn.ordinaryAnswer {
-                NavigationLink(value: Route.worker(route(for: worker))) {
-                    Label("Open thread", systemImage: "arrow.turn.down.right")
-                }
-            }
             ForEach(turn.workers) { worker in
                 if turn.workers.count > 1 {
                     Section(worker.title) { workerActions(worker) }
@@ -422,12 +454,43 @@ struct Assignment: View {
                 Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
                     .accessibilityHint("Review which tasks will stop")
             }
+            if !running && !blocked {
+                Button("Remind me", systemImage: "bell", action: remind)
+                    .accessibilityIdentifier("reminder")
+            }
             if !store.tour {
-                Button("Keep in brief", systemImage: "bookmark") {
+                Button("Remember this", systemImage: "bookmark") {
                     keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
                 }
+            }
+            if !store.tour || turn.ordinaryAnswer != nil {
+                moreMenu
+            }
+        } label: {
+            Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(turn.ordinaryAnswer == nil ? "Assignment actions" : "Answer actions")
+        .accessibilityIdentifier(turn.ordinaryAnswer == nil ? "assignment-menu" : "answer-menu")
+    }
+
+    private var moreMenu: some View {
+        Menu("More", systemImage: "ellipsis.circle") {
+            if let worker = turn.ordinaryAnswer {
+                NavigationLink(value: Route.worker(route(for: worker))) {
+                    Label("Open on its own page", systemImage: "arrow.turn.down.right")
+                }
+            }
+            ForEach(turn.workers) { worker in
+                if turn.workers.count > 1 {
+                    Section(worker.title) { moreWorkerActions(worker) }
+                } else {
+                    moreWorkerActions(worker)
+                }
+            }
+            if !store.tour {
                 if !store.sourceTour, turn.ordinaryAnswer != nil {
-                    Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
+                    Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
                         moving = ConversationMove(store.state, startingAt: turn.id)
                         if moving == nil {
                             store.issue =
@@ -435,19 +498,9 @@ struct Assignment: View {
                         }
                     }.accessibilityIdentifier("move-conversation")
                 }
+                Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
             }
-            if !running && !blocked {
-                Button("Remind me to revisit", systemImage: "bell", action: remind)
-                    .accessibilityIdentifier("reminder")
-            }
-            if !store.tour {
-                Button("Delete request", systemImage: "trash", role: .destructive) { deleting = true }
-            }
-        } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .accessibilityLabel(turn.ordinaryAnswer == nil ? "Assignment actions" : "Answer actions")
-        .accessibilityIdentifier(turn.ordinaryAnswer == nil ? "assignment-menu" : "answer-menu")
     }
 
     @ViewBuilder private func workerActions(_ worker: Worker) -> some View {
@@ -465,14 +518,17 @@ struct Assignment: View {
                 .accessibilityHint("Plays this answer using iPhone speech")
         }
         if canRetry(worker), turn.needsDecision?.id != worker.id { retryButton(worker) }
-        if worker.phase != .running && !store.tour {
-            Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
-        }
+    }
+
+    @ViewBuilder private func moreWorkerActions(_ worker: Worker) -> some View {
         if !store.tour, worker.phase == .finished, let answer = worker.savedAnswers.first,
             let selection = AnswerCapture(route: route(for: worker), answer: answer)
         {
-            Button("Make a follow-up", systemImage: "calendar.badge.plus") { followUp(selection) }
             KeepUpdatedButton(route: selection.route)
+            Button("Make a follow-up", systemImage: "calendar.badge.plus") { followUp(selection) }
+        }
+        if worker.phase != .running && !store.tour {
+            Button("Edit a copy", systemImage: "square.and.pencil") { copying = worker }
         }
     }
 
@@ -484,7 +540,9 @@ struct Assignment: View {
     private func replyButton(_ worker: Worker) -> some View {
         let resume = store.channel.parkedDrafts?[worker.id] != nil
         let title = (resume ? "Resume draft for " : "Reply to ") + worker.title
-        return Button(title, systemImage: "arrowshape.turn.up.left") { reply(worker) }
+        let short = turn.workers.count > 1 ? title : (resume ? "Resume draft" : "Reply")
+        return Button(short, systemImage: "arrowshape.turn.up.left") { reply(worker) }
+            .accessibilityLabel(title)
             .accessibilityIdentifier("reply-" + worker.title)
     }
 }

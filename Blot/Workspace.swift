@@ -569,6 +569,7 @@ struct Channel: Codable, Identifiable {
         else { return false }
         let empty = turns[i].workers[j].answer.isEmpty
         turns[i].workers[j].pendingTool = nil
+        turns[i].workers[j].lostAccess = nil
         turns[i].workers[j].phase = empty ? .closed : .partial
         if !empty { turns[i].workers[j].keptPartial = true }
         turns[i].workers[j].updated = Date()
@@ -694,6 +695,7 @@ struct Channel: Codable, Identifiable {
             revised.investigation?.modelRetryDenied = false
         }
         revised.pageRequest = nil
+        revised.lostAccess = nil
         revised.requestModel = nil
         revised.requestEffort = nil
         revised.effortUnsupported = nil
@@ -741,6 +743,7 @@ struct Channel: Codable, Identifiable {
         if !later.isEmpty { prior.laterReadings = later }
         worker.pendingTool = nil
         worker.pageRequest = nil
+        worker.lostAccess = nil
         worker.requestModel = nil
         worker.requestEffort = nil
         worker.effortUnsupported = nil
@@ -1284,6 +1287,8 @@ struct Worker: Codable, Identifiable, Equatable {
     var pendingTool: PendingDeviceTool?
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
+    /// The account or service this task lost access to, when that is why it stopped.
+    var lostAccess: String?
     var readings: [ToolReading]?
     var deviceRetry: DeviceCoverage.Retry?
     /// Which connected account reads ran, never what they returned.
@@ -1326,6 +1331,9 @@ struct Worker: Codable, Identifiable, Equatable {
             ? "The device tool ran. Follow-up delivery is uncertain."
             : "OpenAI started the follow-up. No complete answer was saved."
     }
+
+    /// The person asked for this stop, so it is not a failure to report.
+    var stoppedOnRequest: Bool { phase == .stopped && note == stoppedNotice }
 
     var stoppedNotice: String {
         if requestWithheld == true { return "Stopped before sending to OpenAI." }

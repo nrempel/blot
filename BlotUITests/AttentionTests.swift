@@ -1,6 +1,60 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testLostAccessOffersReconnectOrSkip() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        app.buttons["assignment-menu"].tap()
+        app.buttons["reply-Checkout review"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        draft.tap()
+        draft.typeText("Only look at iOS")
+        app.buttons["send"].tap()
+        app.buttons["channels"].tap()
+        let decision = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(decision.label.contains("Analytics access expired"))
+        decision.tap()
+        let reconnect = app.buttons["reconnect-access"]
+        XCTAssertTrue(reconnect.waitForExistence(timeout: 8))
+        if !reconnect.isHittable { app.swipeUp() }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "LostAccess"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(app.buttons["Close request"].exists)
+        reconnect.tap()
+        XCTAssertTrue(app.staticTexts["Demo only. There is nothing to reconnect in the tour."].exists)
+        let skip = app.buttons["skip-part"]
+        if !skip.isHittable || skip.frame.maxY > app.frame.height * 0.7 { app.swipeUp() }
+        skip.tap()
+        XCTAssertTrue(reconnect.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testOpeningWorkerResultLeavesOnlyTheDecision() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--review-updates", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let channels = app.buttons["channels"]
+        channels.tap()
+        let rows = app.buttons.matching(identifier: "attention-item")
+        XCTAssertTrue(app.staticTexts["Since you left"].waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 2)
+        rows.element(boundBy: 1).tap()
+        XCTAssertTrue(
+            app.staticTexts["The latest checkout adds a confirmation step."].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        channels.tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertTrue(rows.firstMatch.label.contains("Trial figures are missing"))
+        XCTAssertFalse(app.staticTexts["Since you left"].exists)
+    }
+
     @MainActor func testReturnToGroupedUpdates() {
         continueAfterFailure = false
         let app = XCUIApplication()

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Resolve the live worker on every render. The navigation stack retains IDs only.
 struct WorkerThread: View {
+    @Environment(\.workStatusTick) private var tick
     @State private var pausedFollowing = false
     @State private var stoppingGeneration: UUID?
     @EnvironmentObject private var store: Store
@@ -10,6 +11,7 @@ struct WorkerThread: View {
     let route: WorkerRoute
     let connect: () -> Void
     @State private var keeping: Worker?
+    @State private var demoReconnect = false
     @FocusState private var focused: Bool
 
     private var draft: Binding<String> {
@@ -202,9 +204,9 @@ struct WorkerThread: View {
 
     private func result(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
+            Group {
                 let status = WorkStatus(
-                    worker: worker, now: max(context.date, .now),
+                    worker: worker, now: max(tick, .now),
                     isStopping: stoppingGeneration == worker.generation, canRecover: store.canRequest)
                 WorkStatusLine(status: status)
                     .accessibilityElement(children: .ignore)
@@ -390,6 +392,20 @@ struct WorkerThread: View {
                     }
                 }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }.controlSize(.large).padding(.top, 6)
+        } else if let source = worker.lostAccess, worker.phase == .blocked, !retry {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "Blot lost access to " + source
+                        + ", so this part stopped. Reconnect and you can carry on from here."
+                ).foregroundStyle(.primary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { lostAccessButtons(worker) }
+                    VStack(alignment: .leading, spacing: 8) { lostAccessButtons(worker) }
+                }
+                if demoReconnect {
+                    Text("Demo only. There is nothing to reconnect in the tour.").font(.footnote)
+                }
+            }.padding(.top, 6).padding(.bottom, typeSize.isAccessibilitySize ? 52 : 0)
         } else {
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
@@ -402,6 +418,20 @@ struct WorkerThread: View {
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
         }
+    }
+
+    @ViewBuilder private func lostAccessButtons(_ worker: Worker) -> some View {
+        Button {
+            if store.tour { demoReconnect = true } else { connect() }
+        } label: {
+            Text("Reconnect").foregroundStyle(Color(uiColor: .systemBackground))
+        }
+        .buttonStyle(.borderedProminent).tint(.primary)
+        .accessibilityIdentifier("reconnect-access")
+        Button("Skip this part") { store.resolve(worker, in: route.turn) }
+            .buttonStyle(.plain).foregroundStyle(.primary).frame(minHeight: 44)
+            .accessibilityIdentifier("skip-part")
+            .accessibilityHint("Closes this part without sending another request")
     }
 
     private func composer(_ worker: Worker) -> some View {
@@ -549,6 +579,7 @@ struct WorkProvenance: View {
             if let started = worker.responseStarted {
                 Text("Response started " + started.formatted())
             }
+            if worker.stoppedOnRequest { Text(worker.note) }
             ToolHistory(worker: worker, instruction: worker.instructions.count - 1)
             if includePast {
                 ForEach(worker.attempts ?? []) { attempt in
@@ -778,7 +809,7 @@ struct ReplyReviewSheet: View {
                 )
             } else if review.retry {
                 Text(
-                    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
+                    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit a copy."
                 )
             } else {
                 Text(

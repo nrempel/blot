@@ -89,17 +89,14 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Review the launch")
         XCTAssertTrue(app.buttons["send"].isEnabled)
-        let hide = app.buttons["dismiss-draft-keyboard"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
-        hide.tap()
-        XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         XCTAssertFalse(app.alerts.firstMatch.exists)
         let add = app.buttons["composer-add"]
         add.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let search = app.buttons["Search the web…"]
-        XCTAssertTrue(search.waitForExistence(timeout: 8))
-        if !search.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !(search.exists && search.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(search.isHittable)
         search.tap()
         let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
@@ -193,7 +190,7 @@ extension BlotUITests {
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
-        draft.typeText("Summarize the shorebird survey")
+        draft.typeText("Tides?")
         let send = app.buttons["send"]
         send.tap()
 
@@ -219,23 +216,26 @@ extension BlotUITests {
         }
 
         draft.tap()
-        draft.typeText("Keep this follow-up")
-        XCTAssertTrue(stop.isHittable)
-        XCTAssertFalse(send.exists)
-        capture(name, after: stop)
-        if checkScrolling {
-            scrollUp()
-            XCTAssertTrue(jump.waitForExistence(timeout: 5))
-        }
-        stop.tap()
+        draft.typeText("Friday?")
+        XCTAssertFalse(stop.exists)
+        XCTAssertTrue(send.isHittable)
+        let rowStop = app.buttons["working-stop"]
+        // Pause following and pull the keyboard away. At AX5 the draft and
+        // keyboard together can leave less than one row of visible text.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.035)).tap()
+        XCTAssertTrue(rowStop.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        capture(name, after: rowStop)
+        rowStop.tap()
 
-        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(rowStop.waitForNonExistence(timeout: 5))
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.isEnabled)
-        XCTAssertEqual(draft.value as? String, "Keep this follow-up")
-        XCTAssertEqual(writing.label, "Stopped locally")
+        XCTAssertEqual(draft.value as? String, "Friday?")
+        XCTAssertTrue(writing.label.contains(", Stopped,"))
         if checkScrolling {
-            XCTAssertTrue(jump.exists)
             send.tap()
             XCTAssertTrue(stop.waitForExistence(timeout: 8))
             XCTAssertTrue(jump.waitForNonExistence(timeout: 5))
@@ -290,14 +290,13 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("General question")
 
-        let assignment = app.buttons["assignment"]
-        XCTAssertTrue(assignment.waitForExistence(timeout: 5))
-        assignment.tap()
+        let menu = app.buttons["assignment-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let reply = app.buttons["reply-Checkout review"]
         let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
         let clear = app.buttons["clear-reply"]
         let send = app.buttons["send"]
-        if !reply.isHittable { app.swipeUp() }
+        menu.tap()
         reply.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertEqual(target.label, "Reply to Checkout review")
@@ -321,7 +320,7 @@ extension BlotUITests {
         cleared.lifetime = .keepAlways
         add(cleared)
 
-        if !reply.isHittable { app.swipeUp() }
+        menu.tap()
         reply.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Only look at iOS")

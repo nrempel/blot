@@ -3067,6 +3067,14 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
 
+## Conversation product pass — Simulator-only
+
+On the iPhone 17 Simulator, checked the single Channels button, General and new-channel starters, answer menu and More, Working and Stopped rows, lost-access choices and Settings after switching channels. Reviewed fictional tour and local test-server screens in light mode, dark mode and at the largest accessibility text size. Long menus and transcripts can require scrolling at that size.
+
+The fake server required both messages and the partial answer to produce the follow-up. Relaunch showed one copy of each message. Stopping without sending kept the draft; the usage notice appeared under How this was made, not as a second failure. Settings opened Connections after returning through Channels from Studio and General.
+
+Not verified on a physical iPhone, with live ChatGPT streaming or with an expired live account. The tour demonstrates the recovery choices without connecting to a service.
+
 ## Computer setup, hosted results and account consent
 
 **Simulator-only.** Product pass P0-4, P1-8 and P1-9; live-pass P1-1 through P1-6 and P2-3. Used an iPhone 17 Simulator with a local test server, not OpenAI. The screenshot fixture adds Markdown and a simulated cost to the server response.

@@ -50,10 +50,18 @@ class Scenario:
             item["content"] for item in items
             if item.get("role") == "developer" and isinstance(item.get("content"), str)
         ]
+        answers = [
+            item["content"] for item in items
+            if item.get("role") == "assistant" and isinstance(item.get("content"), str)
+        ]
         outputs = [item for item in items if item.get("type") in OUTPUT_TYPES]
         with self.lock:
             for index, rule in enumerate(self.data["rules"]):
                 if "match" in rule and not any(rule["match"] in message for message in messages):
+                    continue
+                if not all(any(text in message for message in messages) for text in rule.get("match_all", [])):
+                    continue
+                if "assistant_match" in rule and not any(rule["assistant_match"] in text for text in answers):
                     continue
                 if "role_match" in rule and not any(rule["role_match"] in role for role in roles):
                     continue
