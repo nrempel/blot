@@ -40,6 +40,8 @@ struct ComputerSetup: Identifiable, Equatable {
         var transport: any AgentsTransport
         var files: any ComputerFiles
         var configuration = ComputerConfiguration()
+        /// Connected MCP accounts. Nil leaves background sign-ins off.
+        var connections: OAuthConnections?
         /// Asks once for permission to post the two local notices.
         var permit: @Sendable () async -> Void = {}
         var notify: @Sendable (ComputerNotice) async -> Void = { _ in }
@@ -93,6 +95,27 @@ struct ComputerSetup: Identifiable, Equatable {
             api: api, files: services.files,
             update: { [weak self] id, change in await self?.update(id, change) },
             pause: services.pause)
+    }
+
+    /// Vault work for connected servers. Nil in the tour and with the Debug
+    /// test server, so a real sign-in never reaches either.
+    func background() -> BackgroundAccess? {
+        load()
+        guard let connections = services.connections, !testServer, let store else { return nil }
+        let api = key.map {
+            AgentsAPI(configuration: services.configuration, key: $0, transport: services.transport)
+        }
+        return BackgroundAccess(
+            connections: connections, api: api, organization: identity?.organization,
+            project: identity?.project,
+            scope: store.account.slot.key + " " + (store.state.owner?.uuidString ?? ""))
+    }
+
+    /// Connections a new task may be allowed to read from. Read again at
+    /// each start, so one turned off since is never attached.
+    func sources() async -> [ComputerConnection] {
+        guard connected, let background = background() else { return [] }
+        return ComputerConnection.list(await background.links().filter(background.owns))
     }
 
     private func locate(_ id: UUID) -> (channel: Int, task: Int)? {
@@ -254,6 +277,11 @@ struct ComputerSetup: Identifiable, Equatable {
                     "OpenAI didn’t confirm every stop, so the key was kept. Stop again, or delete the key only."
             }
         }
+        // Without the key nothing could take a sign-in back out of OpenAI’s vault.
+        if let background = background(), await background.removeAll() > 0 {
+            return
+                "OpenAI didn’t confirm removing every background sign-in, so the key was kept. Try again, or open Your servers to see what is left."
+        }
         do { try services.keys.delete() } catch {
             return "Couldn’t delete the key from Keychain. Unlock the iPhone and try again."
         }
@@ -283,8 +311,21 @@ struct ComputerSetup: Identifiable, Equatable {
         return nil
     }
 
+    /// Starts with the connected servers the person switched on for this
+    /// task, checked again now.
+    func start(_ pending: ComputerSetup, reading accounts: Set<UUID>) async {
+        let chosen = accounts.isEmpty ? [] : await sources().filter { accounts.contains($0.account) }
+        guard chosen.count == accounts.count else {
+            store?.issue = "A connected server is no longer available to background jobs. Nothing was sent."
+            return
+        }
+        start(pending, connections: chosen)
+    }
+
     /// Saves the task as sent, then sends it once.
-    func start(_ pending: ComputerSetup, includeTranscript: Bool = false) {
+    func start(
+        _ pending: ComputerSetup, includeTranscript: Bool = false, connections: [ComputerConnection] = []
+    ) {
         guard let store else { return }
         // A second tap on the same sheet must not start a second session.
         guard setup?.id == pending.id else { return }
@@ -303,10 +344,12 @@ struct ComputerSetup: Identifiable, Equatable {
         guard let runner = runner(), !store.usesFictionalIntentWorkspace || testServer,
             let index = store.state.channels.firstIndex(where: { $0.id == pending.channel })
         else { return }
-        let task = ComputerTask(
+        var made = ComputerTask(
             prompt: pending.prompt, environment: services.configuration.environment,
             testServer: testServer, kind: pending.isKeepGoing ? .keepGoing : .computer,
             sentTranscript: sentTranscript)
+        if !connections.isEmpty { made.connections = connections }
+        let task = made
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
         let draft = store.state.channels[index].draft
         if draft == pending.prompt { store.state.channels[index].draft = "" }
