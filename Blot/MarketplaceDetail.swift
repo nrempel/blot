@@ -156,13 +156,13 @@ struct MarketplaceDetail: View {
 
     @ViewBuilder private var management: some View {
         switch item.kind {
-        case .google where item.connected || item.reconnect:
+        case .google where !store.googleAccounts.isEmpty:
             Section {
                 NavigationLink("Manage Google accounts") {
                     List { GoogleConnection() }.navigationTitle(item.name)
                 }
             }
-        case .gmail where item.connected || item.reconnect:
+        case .gmail where !store.googleAccounts.isEmpty:
             Section {
                 NavigationLink("Manage Gmail accounts") {
                     List {
@@ -171,13 +171,15 @@ struct MarketplaceDetail: View {
                     }.navigationTitle(item.name)
                 }
             }
-        case .microsoft where item.connected || item.reconnect:
+        case .microsoft where !store.microsoftAccounts.isEmpty:
             Section {
                 NavigationLink("Manage Microsoft accounts") {
                     List { MicrosoftConnection() }.navigationTitle(item.name)
                 }
             }
-        case .github where item.connected || item.reconnect:
+        case .github
+        where github.configured || !github.accounts.isEmpty || github.unreadable
+            || (GitHubWriteAccess.device != nil && !store.tour):
             Section { NavigationLink("Manage GitHub access") { GitHubPage() } }
         default: EmptyView()
         }

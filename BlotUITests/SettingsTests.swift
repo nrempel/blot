@@ -102,6 +102,17 @@ extension BlotUITests {
         XCTAssertTrue(
             app.staticTexts["Real server connections aren’t available in the fictional tour."].exists)
         XCTAssertFalse(app.staticTexts["OpenAI API key (optional)"].exists)
+        let github = app.buttons["connector-github"]
+        XCTAssertEqual(github.value as? String, "Connect")
+        github.tap()
+        let manageGitHub = app.buttons["Manage GitHub access"]
+        XCTAssertTrue(manageGitHub.waitForExistence(timeout: 8))
+        manageGitHub.tap()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["github-binding"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars["GitHub"].buttons.firstMatch.tap()
+        XCTAssertTrue(manageGitHub.waitForExistence(timeout: 8))
+        app.navigationBars["GitHub"].buttons.firstMatch.tap()
         app.buttons["connections-advanced"].firstMatch.tap()
         app.buttons["Advanced"].tap()
         XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
