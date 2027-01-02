@@ -41,10 +41,19 @@ struct WriteReview: View {
     }
 
     private func header(_ adapter: WriteAdapter) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let approval = item.sealed?.operation
+        return VStack(alignment: .leading, spacing: 2) {
             Text(adapter.title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(status(adapter)).font(.subheadline).foregroundStyle(ReviewDetailStyle())
-                .accessibilityIdentifier("write-status")
+            HStack(alignment: .firstTextBaseline, spacing: approval == nil ? 0 : 6) {
+                Image(systemName: "checkmark")
+                    .inkSymbolBounce(trigger: approval)
+                    .frame(width: approval == nil ? 0 : nil)
+                    .opacity(approval == nil ? 0 : 1)
+                    .accessibilityHidden(true)
+                Text(status(adapter)).accessibilityIdentifier("write-status")
+            }
+            .font(.subheadline).foregroundStyle(ReviewDetailStyle())
+            .inkHaptic(.decisionRecorded, trigger: approval) { _, current in current != nil }
         }
     }
 

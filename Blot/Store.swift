@@ -259,6 +259,15 @@ final class Store: ObservableObject {
         return Attention(state, at: now, transcript: transcript)
     }
     @Published var issue: String?
+    @Published var acceptedTurn: UUID?
+    @Published var creationFeedback = 0
+    private var liftedTurn: UUID?
+
+    func takeMessageLift(_ id: UUID) -> Bool {
+        guard acceptedTurn == id, liftedTurn != id else { return false }
+        liftedTurn = id
+        return true
+    }
     // Never archive provider request IDs. One task failing must not displace
     // another task’s recovery details.
     @Published var failures: [UUID: (generation: UUID, diagnostic: RequestDiagnostic)] = [:]
@@ -2015,6 +2024,7 @@ final class Store: ObservableObject {
             assignment.workers, in: next, draftScope: scope,
             allowSecondTool: review != nil && choices.allowSecondTool,
             includeWriting: review == nil && channel.target == nil)
+        if channel.turns.last?.id == assignment.id { acceptedTurn = assignment.id }
     }
 
     /// Update or clear the current channel's writing preference from channel details.

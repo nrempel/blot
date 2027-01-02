@@ -128,11 +128,14 @@ final class FakeResponsesUITests: XCTestCase {
 
     @MainActor func testStreamedAnswer() async throws {
         let app = try launch("streamed-answer")
+        capture("motion-empty-conversation", in: app)
         send("Show a streamed answer", in: app)
+        XCTAssertTrue(app.staticTexts["Show a streamed answer"].waitForExistence(timeout: 8))
         let partial = labelled("A streamed", in: app.staticTexts)
         let complete = app.staticTexts["A streamed answer from the test server."]
         XCTAssertTrue(partial.waitForExistence(timeout: 8))
         XCTAssertFalse(complete.exists, "Expected to see the answer before it completed")
+        capture("motion-first-token", in: app)
         try await fixture("streamed-answer", action: "__release/finish")
         XCTAssertTrue(complete.waitForExistence(timeout: 35))
         capture("streamed-answer", in: app)

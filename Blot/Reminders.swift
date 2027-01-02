@@ -421,6 +421,7 @@ struct ReminderSheet: View {
             store.issue = feedback
         }
         if let proposal { store.finishRevisitReminder(proposal) }
+        if !existing { store.creationFeedback += 1 }
         dismiss()
     }
 }
@@ -434,6 +435,7 @@ struct ChannelReminders: View {
     @State private var saved: [UUID: SavedReminder] = [:]
     @State private var disabled = false
     @State private var revision = UUID()
+    @State private var refreshCount = 0
     let close: () -> Void
 
     var body: some View {
@@ -470,7 +472,7 @@ struct ChannelReminders: View {
                         }
                         .buttonStyle(.bordered).disabled(!canCompose)
                         .accessibilityIdentifier("new-reminder")
-                    }.listRowBackground(Color.clear)
+                    }.inkEmptyState().listRowBackground(Color.clear)
                 } else {
                     ForEach(rows) { row in
                         Button {
@@ -506,7 +508,8 @@ struct ChannelReminders: View {
                 await refresh()
             }
         }
-        .refreshable { await refresh() }
+        .refreshable { await refresh(userInitiated: true) }
+        .inkHaptic(.refresh, trigger: refreshCount)
     }
 
     private var canCompose: Bool {
@@ -543,7 +546,7 @@ struct ChannelReminders: View {
             .accessibilityElement(children: .combine).accessibilityHint("Change or remove reminder")
     }
 
-    @MainActor private func refresh() async {
+    @MainActor private func refresh(userInitiated: Bool = false) async {
         guard !store.tour && !store.sourceTour else { return }
         let marker = revision
         let key = SavedReminder.key(for: store)
@@ -562,6 +565,7 @@ struct ChannelReminders: View {
                 id: id,
                 schedule: ReminderSchedule(date: next, frequency: original.frequency, zone: original.zone))
         }
+        if userInitiated { refreshCount += 1 }
     }
 }
 
