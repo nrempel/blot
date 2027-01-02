@@ -1171,6 +1171,7 @@ struct Details: View {
                 webPages
                 preferenceSettings
             }
+            if store.channel.archived != true { DeviceDataSettings() }
             history
             contextSettings
             connections
