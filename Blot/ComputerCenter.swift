@@ -46,7 +46,7 @@ struct ComputerSetup: Identifiable, Equatable {
         case keepGoingHandoff(turn: UUID, worker: UUID)
     }
     let id = UUID()
-    let prompt: String
+    var prompt: String
     let channel: UUID
     var mode: Mode = .computer
     var transcript: String? = nil
@@ -203,12 +203,8 @@ struct ComputerSetup: Identifiable, Equatable {
 
     /// The composer’s entry. Without a key this only opens the guided setup.
     func request(_ prompt: String, in channel: UUID) {
-        guard let store else { return }
+        guard store != nil else { return }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
-            store.issue = "Write what the computer should look up first."
-            return
-        }
         load()
         setup = ComputerSetup(prompt: text, channel: channel)
     }
@@ -376,7 +372,8 @@ struct ComputerSetup: Identifiable, Equatable {
     ) {
         guard let store else { return }
         // A second tap on the same sheet must not start a second session.
-        guard setup?.id == pending.id else { return }
+        guard setup?.id == pending.id, !pending.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
         let sentTranscript = pending.isKeepGoing && includeTranscript && pending.transcript != nil
         let input =
             sentTranscript ? combinedInput(prompt: pending.prompt, transcript: pending.transcript) : nil

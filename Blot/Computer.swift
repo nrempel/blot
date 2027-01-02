@@ -587,6 +587,23 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         var title: String
         var status: String?
         var shot: String?
+
+        var summary: String {
+            let outcome =
+                switch status {
+                case "completed": "completed"
+                case "failed": "failed"
+                case "incomplete": "incomplete"
+                case "in_progress": "in progress"
+                default: "outcome unknown"
+                }
+            return (title.isEmpty ? "Browser action" : title) + " · " + outcome
+        }
+
+        func screenshotLabel(at index: Int, count: Int) -> String {
+            let prefix = index < count - 1 ? "Earlier screenshot" : "Screenshot"
+            return "\(prefix) · step \(index + 1) of \(count) saved: \(summary)"
+        }
     }
     struct Decision: Codable, Equatable, Sendable {
         var origin: String
@@ -1604,7 +1621,9 @@ struct ComputerRunner: Sendable {
             task.remote = removed ? .deleted : .uncertain
             var note =
                 removed
-                ? "Stopped. OpenAI’s session is deleted. Partial results kept."
+                ? (task.state == .ready
+                    ? "Deleted from OpenAI. The answer stays on this iPhone."
+                    : "Stopped. OpenAI’s session is deleted. Partial results kept.")
                 : !reached
                     ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
                     : confirmed

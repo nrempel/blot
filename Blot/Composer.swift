@@ -96,7 +96,7 @@ extension Conversation {
                 }.accessibilityIdentifier("use-computer")
                 if let task = channel.computerTasks?.last(where: { computers.canRepeat($0) }) {
                     Button("Repeat a computer task…", systemImage: "calendar.badge.clock") {
-                        add { computers.offer(task.id) }
+                        add { computers.offer(task.id, draft: channel.draft) }
                     }.accessibilityIdentifier("repeat-computer")
                 }
             }

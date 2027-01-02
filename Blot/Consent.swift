@@ -13,7 +13,12 @@ struct ConsentSheet: View {
         List {
             Section("What is sent") { Text(verbatim: proposal.whatIsSent) }
             Section("To whom") { Text(verbatim: proposal.toWhom) }
-            Section("Who pays") { Text(verbatim: proposal.whoPays) }
+            Section("Who pays") {
+                Text(verbatim: proposal.whoPays)
+                if let accounts = proposal.accounts {
+                    Text(verbatim: accounts).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
             if let relatedLink { Link(relatedLink.title, destination: relatedLink.destination) }
             if let extra { Section { Text(extra).foregroundStyle(.secondary) } }
         }

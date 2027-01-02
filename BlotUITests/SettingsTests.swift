@@ -59,6 +59,8 @@ extension BlotUITests {
         XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
+        app.buttons["computer-next-limit"].tap()
+        app.buttons["computer-next-paste"].tap()
 
         let key = app.secureTextFields["computer-key"]
         XCTAssertTrue(key.waitForExistence(timeout: 8))

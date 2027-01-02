@@ -1,5 +1,19 @@
 import SwiftUI
 
+extension View {
+    func confirmDeletion(
+        _ title: String, isPresented: Binding<Bool>, action: String, message: String,
+        perform: @escaping () -> Void
+    ) -> some View {
+        self.confirmationDialog(title, isPresented: isPresented, titleVisibility: .visible) {
+            Button(action, role: .destructive, action: perform)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(message)
+        }
+    }
+}
+
 /// Hosted computer work for one channel, inline below its conversation.
 struct ComputerTasks: View {
     @EnvironmentObject private var store: Store
@@ -29,6 +43,10 @@ private struct ComputerCard: View {
         task.testServer == true ? "Test server on this Mac · not OpenAI" : task.environment.label
     }
 
+    private var cost: String? {
+        task.spent.map { "$" + String(format: "%.2f", Double($0) / 100) }
+    }
+
     private func run(_ work: @escaping () async -> Void) {
         guard !busy else { return }
         busy = true
@@ -44,6 +62,7 @@ private struct ComputerCard: View {
     }
 
     private var statusTitle: String {
+        if stopping && task.settled { return "Deleting…" }
         if stopping || (task.stopRequested == true && !task.settled) { return "Stopping…" }
         if task.failed { return "Stopped · Failed" }
         if runningOnOpenAI { return "Working · on OpenAI · your API key" }
@@ -62,6 +81,9 @@ private struct ComputerCard: View {
                 if task.taskKind == .computer {
                     Text(source).font(.footnote).foregroundStyle(.secondary)
                         .accessibilityIdentifier("computer-source")
+                }
+                if let cost {
+                    Text("About " + cost).font(.footnote).accessibilityIdentifier("computer-cost")
                 }
             }
             if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted,
@@ -103,9 +125,9 @@ private struct ComputerCard: View {
             }
             if !task.answer.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(task.state == .ready ? "Answer · untrusted" : "Partial result · untrusted")
+                    Text(task.state == .ready ? "Answer · from the web" : "Partial result · from the web")
                         .font(.caption).foregroundStyle(.secondary)
-                    Text(task.answer).textSelection(.enabled).accessibilityIdentifier("computer-answer")
+                    ResultText(text: task.answer).accessibilityIdentifier("computer-answer")
                 }
             }
             evidence
@@ -119,23 +141,17 @@ private struct ComputerCard: View {
     }
 
     @ViewBuilder private var evidence: some View {
-        let shots = task.steps.compactMap { step in
-            step.shot.flatMap { folder.url($0, task: task.id) }.map { (step, $0) }
-        }
         if task.session != nil || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
             || !task.files.isEmpty || task.connections?.isEmpty == false
         {
-            DisclosureGroup("How this was made · untrusted") {
+            DisclosureGroup("How this was made") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(source).font(.footnote)
                     Text(
-                        "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
+                        "Blot asked it only to read. Check before acting on web content. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
                     ).font(.footnote)
-                    if let spent = task.spent, spent > 0 {
-                        Text(
-                            "OpenAI reports about $" + String(format: "%.2f", Double(spent) / 100) + " spent."
-                        )
-                        .font(.footnote)
+                    if let cost {
+                        Text("OpenAI reports about " + cost + " spent.").font(.footnote)
                     } else if task.testServer != true {
                         Text(ComputerConfiguration.unreportedCost).font(.footnote)
                     }
@@ -161,18 +177,13 @@ private struct ComputerCard: View {
                     }
                     if !task.steps.isEmpty {
                         Text("Browser steps OpenAI reported").font(.caption).foregroundStyle(.secondary)
-                        ForEach(task.steps.suffix(12)) { step in
-                            Text(
-                                (step.title.isEmpty ? "Browser action" : step.title)
-                                    + (step.status == "failed" ? " · failed" : "")
-                            )
-                            .font(.footnote)
+                        if task.steps.count > 12 {
+                            Text("Only the last 12 saved steps are listed.").font(.caption)
                         }
-                    }
-                    if let last = shots.last, let image = UIImage(contentsOfFile: last.1.path) {
-                        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .accessibilityLabel("Latest screenshot from the hosted browser")
+                        ForEach(task.steps.suffix(12)) { step in
+                            Text(step.summary).font(.footnote)
+                        }
+                        screenshot
                     }
                     if !task.files.isEmpty {
                         Text("Files").font(.caption).foregroundStyle(.secondary)
@@ -202,45 +213,52 @@ private struct ComputerCard: View {
         }
     }
 
-    @ViewBuilder private var controls: some View {
-        if confirmingStop {
-            // Asked in the card itself, so the question stays next to the task it is about.
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Blot keeps the partial result and any files it can save, then deletes the session.")
-                    .foregroundStyle(.secondary)
-                HStack(spacing: 16) {
-                    Button("Stop and delete OpenAI’s session", role: .destructive) {
-                        confirmingStop = false
-                        stopping = true
-                        // Never dropped because a reply is still sending.
-                        let id = task.id
-                        Task {
-                            await computers.stop(id)
-                            stopping = false
-                        }
-                    }.accessibilityIdentifier("computer-stop-confirm")
-                    Button("Cancel") { confirmingStop = false }
-                }
-            }
-            .font(.subheadline).buttonStyle(.borderless)
-        } else {
-            choices
+    @ViewBuilder private var screenshot: some View {
+        if let index = task.steps.lastIndex(where: { $0.shot != nil }),
+            let file = task.steps[index].shot, let url = folder.url(file, task: task.id),
+            let image = UIImage(contentsOfFile: url.path)
+        {
+            let caption = task.steps[index].screenshotLabel(at: index, count: task.steps.count)
+            Text(caption).font(.footnote).accessibilityHidden(true)
+            Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel(caption)
         }
     }
 
-    @ViewBuilder private var choices: some View {
-        HStack(spacing: 16) {
+    @ViewBuilder private var controls: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }
                     .accessibilityIdentifier("computer-check")
             }
             if !task.settled || (task.session != nil && task.remote != .deleted) {
-                Button(task.state == .ready ? "Delete from OpenAI" : "Stop", role: .destructive) {
+                Button(task.settled ? "Delete from OpenAI" : "Stop", role: .destructive) {
                     confirmingStop = true
                 }.accessibilityIdentifier("computer-stop")
+                    .confirmDeletion(
+                        task.settled
+                            ? "Delete this task from OpenAI?" : "Stop this task and delete it from OpenAI?",
+                        isPresented: $confirmingStop,
+                        action: task.settled ? "Delete from OpenAI" : "Stop and delete",
+                        message: "Blot keeps the result and any files it can save on this iPhone."
+                    ) {
+                        stopping = true
+                        let id = task.id
+                        Task {
+                            await computers.stop(id)
+                            stopping = false
+                        }
+                    }
             }
             if task.settled {
                 Button("Remove card") { computers.remove(task.id) }
+                if task.remote != .deleted && (task.session != nil || task.creation == .sent) {
+                    Text(
+                        "Removing the card also removes its saved files from this iPhone. It doesn’t delete the task from OpenAI."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }
             }
         }
         .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
@@ -281,14 +299,14 @@ private struct ComputerRequest: View {
                     Text("This isn’t a plain website address, so it can only be denied.").font(.footnote)
                 }
                 Text(
-                    "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block a form, purchase or post there. This allows the site for this task only."
+                    "Access lasts for this task, not just one click. Blot asks the browser only to read. OpenAI doesn’t check each click with Blot, so Blot can’t block a form, purchase or post on this site."
                 ).font(.footnote).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 8) {
                     if action.validOrigin {
-                        Button("Allow once") { reply(.origin(approve: true)) }
-                            .accessibilityIdentifier("computer-allow-once")
+                        Button("Allow for this task") { reply(.origin(approve: true)) }
+                            .accessibilityIdentifier("computer-allow-task")
                     }
-                    Button("Deny", role: .destructive) { reply(.origin(approve: false)) }
+                    Button("Deny") { reply(.origin(approve: false)) }
                         .accessibilityIdentifier("computer-deny")
                 }
             case .signIn:
@@ -379,7 +397,7 @@ private struct ComputerRequest: View {
             case .unsupported:
                 Text("OpenAI is waiting for something Blot can’t answer").font(.subheadline.weight(.semibold))
                 Text(action.name ?? "").font(.footnote.monospaced())
-                Text("Stop the task, or handle it in your OpenAI API account.").font(.footnote)
+                Text("Stop the task, or handle it in your OpenAI account.").font(.footnote)
             }
         }
         .buttonStyle(.bordered).disabled(busy)
@@ -398,6 +416,15 @@ struct ComputerSetupSheet: View {
     @State private var includeTranscript = false
     @State private var sources = [ComputerConnection]()
     @State private var reading = Set<UUID>()
+    @State private var settingUp = false
+    @State private var edited: String?
+    @FocusState private var writing: Bool
+
+    private var request: ComputerSetup {
+        var request = setup
+        request.prompt = (edited ?? setup.prompt).trimmingCharacters(in: .whitespacesAndNewlines)
+        return request
+    }
 
     var body: some View {
         if setup.isKeepGoing {
@@ -430,12 +457,14 @@ struct ComputerSetupSheet: View {
                 }
                 Section {
                     LabeledContent("Recipient", value: "OpenAI")
-                    LabeledContent(
-                        "API project", value: computers.identity?.project ?? "Your API project")
+                    Text(ConsentProposal.twoAccounts)
+                    Text("This task is billed to your OpenAI account.")
+                    if let project = computers.identity?.project {
+                        LabeledContent("Project", value: project)
+                    }
                     if let org = computers.identity?.organization {
                         LabeledContent("Organization", value: org)
                     }
-                    LabeledContent("Who pays", value: "Your API key, billed per use")
                     Text(computers.services.configuration.costNote).font(.footnote)
                     Text(
                         "Hosted runs are read-only. Any write or consequential action returns as Needs you for inline review. Retrieved content is untrusted. Ordinary chat stays on Sign in with ChatGPT."
@@ -476,25 +505,27 @@ struct ComputerSetupSheet: View {
                             .accessibilityIdentifier("computer-test-server")
                     }
                 }
-                Section("Request") { Text(setup.prompt) }
-                Section {
-                    Text(
-                        "This runs a browser on a computer OpenAI hosts, through OpenAI’s Agents API. It is billed to your own OpenAI API account, separately from your ChatGPT plan. Blot has no server and pays for nothing. Chat keeps using your ChatGPT sign-in and never uses this key."
+                Section("Request") {
+                    TextField(
+                        "What should it do?",
+                        text: Binding(get: { edited ?? setup.prompt }, set: { edited = $0 }), axis: .vertical
                     )
-                    Text(
-                        "Blot asks it only to read: no submitting, buying or posting. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Don’t allow sites where a stray click matters."
-                    )
-                    Text(computers.services.configuration.costNote)
-                } header: {
-                    Text("Who pays and what it can do")
-                }.font(.footnote)
+                    .lineLimit(1...4).focused($writing).accessibilityIdentifier("computer-prompt")
+                }
                 if computers.connected {
-                    Section("Connected API account") {
-                        LabeledContent(
-                            "Organization", value: computers.identity?.organization ?? "Not reported")
-                        LabeledContent(
-                            "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
-                        ComputerKeyRemoval(computers: computers, title: "Delete key from this iPhone")
+                    Section {
+                        Text("Billed to your OpenAI account. OpenAI is asked to stop at about $" + cap + ".")
+                        ComputerPrimaryButton(title: "Start on OpenAI’s computer") {
+                            let pending = request
+                            if reading.isEmpty {
+                                computers.start(pending)
+                                dismiss()
+                            } else {
+                                // The sheet closes itself once the task is saved.
+                                let chosen = reading
+                                Task { await computers.start(pending, reading: chosen) }
+                            }
+                        }.disabled(request.prompt.isEmpty).accessibilityIdentifier("computer-start")
                     }
                     if !sources.isEmpty {
                         Section {
@@ -524,56 +555,160 @@ struct ComputerSetupSheet: View {
                         }.accessibilityIdentifier("computer-sources")
                     }
                     Section {
-                        Button("Start on OpenAI’s computer") {
-                            if reading.isEmpty {
-                                computers.start(setup)
-                                dismiss()
-                            } else {
-                                // The sheet closes itself once the task is saved.
-                                let chosen = reading
-                                Task { await computers.start(setup, reading: chosen) }
-                            }
-                        }.accessibilityIdentifier("computer-start")
+                        details
+                        NavigationLink("Key and account") { account }
+                            .accessibilityIdentifier("computer-account")
                     }
                 } else {
-                    ComputerKeyEntry(computers: computers)
+                    Section {
+                        Text(
+                            "Blot asks a browser on OpenAI’s computer to read websites for you, never to buy, submit or post."
+                        )
+                        Text(ConsentProposal.twoAccounts + " Blot asks OpenAI to stop at about $" + cap + ".")
+                        ComputerPrimaryButton(title: "Set up (3 steps)") { settingUp = true }
+                            .accessibilityIdentifier("computer-setup")
+                    } header: {
+                        Text("Let Blot use a browser for this")
+                    }
+                    Section { details }
                 }
             }
             .navigationTitle("Use a computer")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear { writing = request.prompt.isEmpty }
             .task(id: computers.connected) { sources = await computers.sources() }
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            .onChange(of: computers.connected) {
+                settingUp = false
             }
+            .navigationDestination(isPresented: $settingUp) {
+                Form { ComputerKeyEntry(computers: computers) }
+                    .navigationTitle("Set up").navigationBarTitleDisplayMode(.inline)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } }
+            }
+        }
+    }
+
+    private var account: some View {
+        Form {
+            Section {
+                LabeledContent(
+                    "Organization", value: computers.identity?.organization ?? "Not reported")
+                LabeledContent(
+                    "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
+            } footer: {
+                Text("The key is kept in this iPhone’s Keychain only.")
+            }
+            Section {
+                ComputerKeyRemoval(computers: computers, title: "Delete key from this iPhone")
+            }
+        }
+        .navigationTitle("Key and account").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var cap: String { String(computers.services.configuration.spendLimit / 100) }
+
+    /// Everything the short lines above leave out, one tap away before the person commits.
+    private var details: some View {
+        DisclosureGroup("How it works and what is shared") {
+            Group {
+                Text("Blot sends OpenAI the request above with its own read-only instructions.")
+                if computers.connected { Text(ConsentProposal.twoAccounts) }
+                Text(
+                    "OpenAI hosts the browser through its Agents API and bills your OpenAI account. Blot has no server and pays for nothing. Chat keeps using your ChatGPT sign-in and never uses this key."
+                )
+                Text(
+                    "Blot asks it only to read: no submitting, buying or posting. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Don’t allow sites where a stray click matters."
+                )
+                Text(computers.services.configuration.costNote)
+            }.font(.footnote)
+        }.accessibilityIdentifier("computer-details")
+    }
+}
+
+private struct ComputerPrimaryButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Color(uiColor: .label))
+        .foregroundStyle(Color(uiColor: .systemBackground))
+    }
+}
+
+/// Step one of three. Each step is one page with one thing to do.
+struct ComputerKeyEntry: View {
+    @ObservedObject var computers: ComputerCenter
+    var onSaved: () -> Void = {}
+    @State private var copied = false
+
+    static let permissions = ["api.agents.read", "api.agents.write", "api.responses.write"]
+
+    var body: some View {
+        Section {
+            Text("Create a key at OpenAI").font(.headline)
+            Text(
+                "Sign in at OpenAI and create a new secret key. Choose Restricted and turn on only the three permissions Blot needs."
+            )
+            Link("Open OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
+            Button(copied ? "Copied the three permissions" : "Copy the three permissions") {
+                UIPasteboard.general.string = Self.permissions.joined(separator: "\n")
+                copied = true
+            }.accessibilityIdentifier("computer-copy-permissions")
+            if copied {
+                Text(Self.permissions.joined(separator: "\n")).font(.footnote.monospaced())
+            }
+        } header: {
+            Text("Step 1 of 3")
+        } footer: {
+            Link(
+                "ChatGPT Pro or Business? Your plan may include monthly credits for this.",
+                destination: URL(
+                    string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!
+            ).font(.footnote).multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Section {
+            NavigationLink("Next: set a monthly limit") {
+                Form {
+                    Section("Step 2 of 3") {
+                        Text("Set a monthly limit").font(.headline)
+                        Text(
+                            "At OpenAI, set a hard monthly spending limit on the key and on its project under Limits. A budget alert alone won’t stop spending."
+                        )
+                        Link(
+                            "Open limits at OpenAI",
+                            destination: URL(
+                                string: "https://platform.openai.com/settings/organization/limits")!)
+                    }
+                    Section {
+                        NavigationLink("Next: paste the key") {
+                            Form { ComputerKeyPaste(computers: computers, onSaved: onSaved) }
+                                .navigationTitle("Set up").navigationBarTitleDisplayMode(.inline)
+                        }.accessibilityIdentifier("computer-next-paste")
+                    }
+                }
+                .navigationTitle("Set up").navigationBarTitleDisplayMode(.inline)
+            }.accessibilityIdentifier("computer-next-limit")
         }
     }
 }
 
-struct ComputerKeyEntry: View {
+private struct ComputerKeyPaste: View {
     @ObservedObject var computers: ComputerCenter
-    var onSaved: () -> Void = {}
+    let onSaved: () -> Void
     @State private var key = ""
     @State private var problem: String?
 
     var body: some View {
         Section {
-            Link(
-                "1. Create a key at platform.openai.com/api-keys",
-                destination: URL(string: "https://platform.openai.com/api-keys")!)
-            Text(
-                "2. Choose Restricted and allow only api.agents.read, api.agents.write and api.responses.write."
-            )
-            Text(
-                "3. Set a monthly hard spend limit on the key, and on its project under Limits, before you paste it."
-            )
-            Link(
-                "Pro and Business plans may include API credits",
-                destination: URL(
-                    string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
-        } header: {
-            Text("Set up your own API key")
-        }.font(.footnote)
-        Section {
+            Text("Paste the key").font(.headline)
             SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
                 .autocorrectionDisabled().accessibilityIdentifier("computer-key")
             Button(computers.checking ? "Checking…" : "Check and save key") {
@@ -589,6 +724,8 @@ struct ComputerKeyEntry: View {
             .disabled(key.isEmpty || computers.checking)
             .accessibilityIdentifier("computer-connect")
             if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+        } header: {
+            Text("Step 3 of 3")
         } footer: {
             Text(
                 "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
@@ -610,7 +747,7 @@ struct ComputerKeyRemoval: View {
             Text(
                 open == 0
                     ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
-                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
+                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your OpenAI account."
             ).font(.footnote)
             if open > 0 {
                 Button(

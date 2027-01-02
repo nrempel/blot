@@ -3021,3 +3021,14 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
+
+## Computer setup, hosted results and account consent
+
+**Simulator-only.** Product pass P0-4, P1-8 and P1-9; live-pass P1-1 through P1-6 and P2-3. Used an iPhone 17 Simulator with a local test server, not OpenAI. The screenshot fixture adds Markdown and a simulated cost to the server response.
+
+- **Use a computer** without a key shows two lines, **Set up (3 steps)** and the **How it works and what is shared** disclosure, which holds the earlier consent text unchanged in substance. The three steps are separate pages; permission names appear only after **Copy the three permissions**. With a key saved, the start button is at the top and **Key and account** opens organization, project and delete.
+- “Chat uses your ChatGPT plan. Browser tasks are extra and are paid through your own OpenAI account.” is one constant used on the sign-in sheet, Use a computer, Keep going and Settings.
+- The sign-in sheet’s **What is sent** is in plain words; Settings → Privacy keeps the full list.
+- A blank request opens the editor. Repeat offers the latest eligible result; changing the request requires a successful run before it can repeat. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
+- Design review 2 and 9: site access names its task-wide scope before a neutral decline; one-off tool reads remain separate. The receipt flags omitted steps and labels the image with its own saved step, title and reported outcome, including for accessibility.
+- Checked in light, dark and the largest Dynamic Type size. Not verified: a physical iPhone, VoiceOver, a real OpenAI key, and the **Open OpenAI** and limits links outside the Simulator.

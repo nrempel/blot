@@ -163,6 +163,13 @@ private func demand(_ condition: Bool, _ message: String) {
 
     // Malformed and hostile events never crash and never change a task.
     var generator = SystemRandomNumberGenerator()
+    let earlier = ComputerTask.Step(id: "first", title: "Opened example.com", status: "completed")
+    let last = ComputerTask.Step(id: "last", title: "Read page", status: "failed")
+    demand(
+        earlier.screenshotLabel(at: 0, count: 2)
+            == "Earlier screenshot · step 1 of 2 saved: Opened example.com · completed"
+            && last.summary == "Read page · failed",
+        "an earlier screenshot describes only its own step")
     var untouched = ComputerTask(prompt: "p")
     untouched.session = "asess_1"
     let before = untouched
@@ -312,6 +319,8 @@ private func demand(_ condition: Bool, _ message: String) {
     let channel = store.channel.id
 
     // Nothing is sent or saved before the key is accepted.
+    computers.request("  ", in: channel)
+    demand(computers.setup?.prompt == "" && store.issue == nil, "blank draft opens an editable request")
     computers.request("  Find the opening hours  ", in: channel)
     demand(computers.setup?.prompt == "Find the opening hours" && !computers.connected, "setup first")
     demand(agents.sent.isEmpty, "asking sends nothing")
@@ -335,6 +344,11 @@ private func demand(_ condition: Bool, _ message: String) {
         "cheap check")
     demand(check.headers["openai-beta"] == "agents=v1", "beta header")
     demand(check.headers["authorization"] == "Bearer " + testKey, "bearer key")
+    var empty = computers.setup!
+    empty.prompt = "  "
+    let countBefore = agents.sent.count
+    computers.start(empty)
+    demand(computers.setup != nil && agents.sent.count == countBefore, "no empty task can start")
 
     // Unknown outcome: saved as sent, never sent twice, found by metadata.
     var creates = 0

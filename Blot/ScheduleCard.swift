@@ -53,7 +53,7 @@ private struct StrayJobs: View {
                     if busy { ProgressView().controlSize(.small) }
                 }
                 Text(
-                    "Your API account has ^[\(computers.strays.count) scheduled job](inflect: true) made by Blot that this iPhone doesn’t have, from another device or from before Blot was reinstalled. Any that isn’t paused keeps running and is billed to your API account."
+                    "Your OpenAI account has ^[\(computers.strays.count) scheduled job](inflect: true) made by Blot that this iPhone doesn’t have, from another device or from before Blot was reinstalled. Any that isn’t paused keeps running and is billed to your OpenAI account."
                 ).font(.footnote).accessibilityIdentifier("stray-fact")
                 ForEach(computers.strays) { stray in
                     VStack(alignment: .leading, spacing: 6) {
@@ -144,7 +144,7 @@ private struct JobCard: View {
                 Text(job.time.summary).font(.subheadline)
                 Text(
                     job.testServer == true
-                        ? "Test server on this Mac · not OpenAI" : "Each run is billed to your API account"
+                        ? "Test server on this Mac · not OpenAI" : "Each run is billed to your OpenAI account"
                 ).font(.footnote).foregroundStyle(.secondary)
             }
             Text(job.prompt).font(.subheadline).lineLimit(4)
@@ -163,7 +163,7 @@ private struct JobCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
                         unreachable
-                            ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your API account."
+                            ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your OpenAI account."
                             : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
                     ).font(.footnote)
                     Button("Delete the schedule on OpenAI", role: .destructive) {
@@ -286,6 +286,10 @@ struct ScheduleSheet: View {
     @State private var day = Calendar.current.component(.weekday, from: .now) - 1
     @State private var starting = false
     @State private var refusal: String?
+    @State private var edited: String?
+
+    private var text: String { edited ?? draft.initialText ?? draft.prompt }
+    private var request: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var chosen: ScheduleTime? {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
@@ -306,53 +310,29 @@ struct ScheduleSheet: View {
                 if computers.testServer {
                     Section { Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer") }
                 }
-                Section("Repeat this request") { Text(draft.prompt) }
-                Section {
-                    DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
-                    Picker("Repeat", selection: $pattern) {
-                        ForEach(Repeat.allCases) { Text($0.rawValue).tag($0) }
-                    }
-                    if pattern == .weekly {
-                        Picker("Day", selection: $day) {
-                            ForEach(0..<7, id: \.self) { Text(ScheduleTime.days[$0]).tag($0) }
-                        }
-                    }
-                } footer: {
-                    if let chosen { Text(chosen.summary) }
+                Section("Repeat this request") {
+                    TextField(
+                        "What should it do?", text: Binding(get: { text }, set: { edited = $0 }),
+                        axis: .vertical
+                    )
+                    .lineLimit(1...4).disabled(starting).accessibilityIdentifier("schedule-prompt")
                 }
-                Section {
-                    Text(
-                        "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI API account."
-                    )
-                    Text(
-                        "OpenAI is asked to stop each run at about $" + String(computers.runLimit / 100)
-                            + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
-                    )
-                    Text(
-                        "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you, following this channel’s alert setting and quiet hours. Starting a job turns on alerts for changes in a channel where you haven’t chosen. Every run leaves a dated receipt here."
-                    )
-                    Text(
-                        "A run that needs a website waits for you to allow that site. Blot asks it only to read."
-                    )
-                } header: {
-                    Text("What happens")
-                }.font(.footnote)
-                Section {
-                    Button(starting ? "Starting…" : "Start") {
-                        guard let chosen else { return }
-                        starting = true
-                        Task {
-                            refusal = await computers.start(draft, time: chosen)
-                            starting = false
-                            if refusal == nil { dismiss() }
-                        }
+                if request == draft.prompt {
+                    schedule
+                } else {
+                    Section {
+                        Text(
+                            "Run the new request once first. When it’s ready, choose Do this every… on its result."
+                        )
+                        Button("Review in Use a computer") {
+                            computers.scheduling = nil
+                            computers.request(request, in: draft.channel)
+                        }.disabled(request.isEmpty).accessibilityIdentifier("schedule-review")
+                        Button("Use the last successful request") { edited = draft.prompt }
                     }
-                    .disabled(starting || chosen == nil)
-                    .accessibilityIdentifier("schedule-start")
-                } footer: {
-                    if let refusal { Text(refusal).accessibilityIdentifier("schedule-refusal") }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("Do this every…")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -360,8 +340,55 @@ struct ScheduleSheet: View {
                     Button("Cancel") { dismiss() }.disabled(starting)
                 }
             }
-            // The request can’t be taken back, so the sheet waits for its answer.
             .interactiveDismissDisabled(starting)
+        }
+    }
+
+    @ViewBuilder private var schedule: some View {
+        Section {
+            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+            Picker("Repeat", selection: $pattern) {
+                ForEach(Repeat.allCases) { Text($0.rawValue).tag($0) }
+            }
+            if pattern == .weekly {
+                Picker("Day", selection: $day) {
+                    ForEach(0..<7, id: \.self) { Text(ScheduleTime.days[$0]).tag($0) }
+                }
+            }
+        } footer: {
+            if let chosen { Text(chosen.summary) }
+        }
+        Section {
+            Text(
+                "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI account."
+            )
+            Text(
+                "OpenAI is asked to stop each run at about $" + String(computers.runLimit / 100)
+                    + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
+            )
+            Text(
+                "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you, following this channel’s alert setting and quiet hours. Starting a job turns on alerts for changes in a channel where you haven’t chosen. Every run leaves a dated receipt here."
+            )
+            Text(
+                "A run that needs a website waits for you to allow that site. Blot asks it only to read."
+            )
+        } header: {
+            Text("What happens")
+        }.font(.footnote)
+        Section {
+            Button(starting ? "Starting…" : "Start") {
+                guard let chosen else { return }
+                starting = true
+                Task {
+                    refusal = await computers.start(draft, time: chosen)
+                    starting = false
+                    if refusal == nil { dismiss() }
+                }
+            }
+            .disabled(starting || chosen == nil)
+            .accessibilityIdentifier("schedule-start")
+        } footer: {
+            if let refusal { Text(refusal).accessibilityIdentifier("schedule-refusal") }
         }
     }
 }

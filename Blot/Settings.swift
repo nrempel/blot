@@ -34,7 +34,7 @@ struct SettingsView: View {
                     Text(
                         "ChatGPT and GitHub credentials stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
                     )
-                    Text(ConsentProposal.chatGPTPlan(includesWebSearch: store.searchEnabled).whatIsSent)
+                    Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
                     Text("OpenAI is Blot’s only model provider.")
                 }.navigationTitle("Privacy")
             } label: {
@@ -98,6 +98,12 @@ private struct ConnectionsSettingsView: View {
         .navigationDestination(isPresented: $addingKey) {
             if let computers {
                 Form {
+                    Section {
+                        Text(
+                            "This optional key lets Blot browse the web or run scheduled checks while Blot is closed. Ordinary chat doesn’t need it."
+                        )
+                        Text("The key stays in this iPhone’s Keychain.").font(.footnote)
+                    }
                     ComputerKeyEntry(computers: computers) { addingKey = false }
                 }
                 .navigationTitle("Add API key")
@@ -127,7 +133,7 @@ private struct APIKeySettings: View {
                     )
                     .accessibilityIdentifier("always-keep-going")
                     Text(
-                        "When iOS is about to stop a task you left running, finish it on OpenAI with your API key. Billed to your key, capped per run."
+                        "When you leave Blot during a long task, let OpenAI finish it using your key. You pay through your OpenAI account, with a limit per task."
                     )
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -139,12 +145,10 @@ private struct APIKeySettings: View {
         } header: {
             Text("OpenAI API key (optional)")
         } footer: {
-            Text(
-                "Unlocks hosted computer and browser tasks, billed to your OpenAI API project. Ordinary chat never uses this key."
-            )
+            Text(ConsentProposal.twoAccounts + " Background and scheduled tasks also use this key.")
             if !computers.connected {
                 Link(
-                    "ChatGPT Pro or Business? Your plan may include monthly API credits.",
+                    "ChatGPT Pro or Business? Your plan may include monthly credits for this.",
                     destination: URL(
                         string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
             }
