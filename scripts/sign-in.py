@@ -36,9 +36,9 @@ def target(devices, name=NAME):
 
 
 def verification_args(arguments):
-    if arguments in ([], ["--verify-web-search"], ["--verify-session"], ["--verify-connection"], ["--verify-continuation"]):
+    if arguments in ([], ["--verify-web-search"], ["--verify-session"], ["--verify-connection"]):
         return arguments
-    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search | --verify-session | --verify-connection | --verify-continuation]")
+    raise SystemExit("Usage: python3 scripts/sign-in.py [--verify-web-search | --verify-session | --verify-connection]")
 
 
 def product_id(app):
