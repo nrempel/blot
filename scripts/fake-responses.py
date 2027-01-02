@@ -16,6 +16,7 @@ MODEL = {"slug": "gpt-test", "display_name": "Test Model", "visibility": "list"}
 SCENARIOS = Path(__file__).resolve().parents[1] / "Tests" / "scenarios"
 ROUTE = re.compile(r"(?:/s/([a-z0-9-]+))?/v1/(models|responses)")
 RESET = re.compile(r"/s/([a-z0-9-]+)/__reset")
+RELEASE = re.compile(r"/s/([a-z0-9-]+)/__release/([a-z0-9-]+)")
 OUTPUT_TYPES = {"function_call_output", "custom_tool_call_output"}
 
 
@@ -28,11 +29,17 @@ class Scenario:
         self.name = path.stem
         self.data = json.loads(path.read_text(encoding="utf-8"))
         self.position = {}
+        self.gates = {}
         self.lock = threading.Lock()
 
     def reset(self):
         with self.lock:
             self.position.clear()
+            self.gates.clear()
+
+    def gate(self, name):
+        with self.lock:
+            return self.gates.setdefault(name, threading.Event())
 
     def next_step(self, items):
         messages = [
@@ -110,6 +117,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"models": scenario.data.get("models", [MODEL])})
 
     def do_POST(self):
+        release = RELEASE.fullmatch(urlsplit(self.path).path)
+        if release is not None:
+            scenario = self.server.scenarios.get(release[1])
+            if scenario is None:
+                self.error(404, "test_scenario_not_found")
+            else:
+                scenario.gate(release[2]).set()
+                self.reply(200, {"ok": True})
+            return
         reset = RESET.fullmatch(urlsplit(self.path).path)
         if reset is not None:
             scenario = self.server.scenarios.get(reset[1])
@@ -142,14 +158,14 @@ class Handler(BaseHTTPRequestHandler):
             error = step["error"]
             self.error(error["status"], error["code"], error.get("retry_after"))
         else:
-            self.stream(step)
+            self.stream(step, scenario)
 
     def send_event(self, kind, **fields):
         frame = b"data: " + body_bytes({"type": kind, **fields}) + b"\n\n"
         self.wfile.write(f"{len(frame):X}\r\n".encode("ascii") + frame + b"\r\n")
         self.wfile.flush()
 
-    def stream(self, step):
+    def stream(self, step, scenario):
         self.close_connection = True
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -174,6 +190,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_event("response.output_text.delta", delta=chunk)
                 if index == 0:
                     time.sleep(step.get("stall_ms", 0) / 1000)
+                    if "gate" in step:
+                        gate = scenario.gate(step["gate"])
+                        deadline = time.monotonic() + 240
+                        while not gate.wait(2):
+                            if time.monotonic() >= deadline:
+                                return
+                            self.send_event("fixture.keepalive")
             if not chunks:
                 time.sleep(step.get("stall_ms", 0) / 1000)
             if step.get("disconnect", False):

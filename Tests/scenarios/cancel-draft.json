@@ -8,7 +8,7 @@
             "Slow worker started. ",
             "This worker was not stopped."
           ],
-          "stall_ms": 30000
+          "gate": "finish"
         }
       ]
     }

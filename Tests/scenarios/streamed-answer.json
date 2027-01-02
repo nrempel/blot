@@ -9,7 +9,7 @@
             "the test server."
           ],
           "delay_ms": 350,
-          "stall_ms": 4000
+          "gate": "finish"
         }
       ]
     }
