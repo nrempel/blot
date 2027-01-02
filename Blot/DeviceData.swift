@@ -36,15 +36,15 @@ struct DeviceCoverage {
 
     let original: Int
     let requested: Set<DeviceDataKind>
-    let checked: Set<DeviceDataKind>
+    private(set) var checkedAt = [DeviceDataKind: Int]()
     let limited: Set<DeviceDataKind>
     private let dayOffset: Int?
     private let firstRead: Date?
 
-    var missing: [DeviceDataKind] { DeviceDataKind.allCases.filter { !checked.contains($0) } }
+    var missing: [DeviceDataKind] { DeviceDataKind.allCases.filter { checkedAt[$0] == nil } }
     var summary: String {
         DeviceDataKind.allCases.map { kind in
-            if checked.contains(kind) { return kind.name + " checked" }
+            if checkedAt[kind] != nil { return kind.name + " checked" }
             return kind.name + (limited.contains(kind) ? " partly checked" : " not checked")
         }.joined(separator: " · ")
     }
@@ -161,7 +161,6 @@ struct DeviceCoverage {
         }
         let start = original
         firstRead = worker.readings?.first(where: { $0.instruction >= start })?.date
-        var complete = Set<DeviceDataKind>()
         var partial = Set<DeviceDataKind>()
         for reading in worker.readings ?? [] where (original...index).contains(reading.instruction) {
             guard reading.responseCompleted, reading.followUpWithheld != true,
@@ -170,10 +169,9 @@ struct DeviceCoverage {
             if receipt.truncated || receipt.capped == true || receipt.missingContainers == true {
                 partial.insert(receipt.kind)
             } else {
-                complete.insert(receipt.kind)
+                checkedAt[receipt.kind] = reading.instruction
             }
         }
-        checked = complete
         limited = partial
     }
 
@@ -207,6 +205,16 @@ struct DeviceCoverage {
 }
 
 extension Worker {
+    /// Pair the two local answers by receipt, not by the order of failed attempts.
+    var completedDeviceRetry: (earlier: DeviceDataKind, text: String, latest: DeviceDataKind)? {
+        guard phase == .finished, !answer.isEmpty, let retry = activeDeviceRetry,
+            let checks = DeviceCoverage(self), checks.checkedAt[retry.kind] == retry.instruction,
+            let other = DeviceDataKind.allCases.first(where: { $0 != retry.kind }),
+            let index = checks.checkedAt[other], let text = answer(beforeRevisionAt: index)
+        else { return nil }
+        return (other, text, retry.kind)
+    }
+
     var deviceGaps: [DeviceDataKind] {
         guard phase == .partial || phase == .finished, keptPartial != true, responseStarted != nil
         else { return [] }

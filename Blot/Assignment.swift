@@ -305,7 +305,14 @@ struct Assignment: View {
             }
             ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
                 worker in
-                if worker.activeDeviceRetry != nil, let earlier = worker.previous.last {
+                let pair = worker.completedDeviceRetry
+                if let pair {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(pair.earlier.name + " · Earlier").font(.subheadline.bold())
+                            .accessibilityAddTraits(.isHeader)
+                        Text(verbatim: pair.text).lineSpacing(3).textSelection(.enabled)
+                    }
+                } else if worker.activeDeviceRetry != nil, let earlier = worker.previous.last {
                     DisclosureGroup("Earlier answer") { Text(earlier).textSelection(.enabled) }
                         .font(.subheadline)
                 }
@@ -313,10 +320,17 @@ struct Assignment: View {
                     if expanded && turn.workers.count > 1 {
                         Text(worker.title).font(.subheadline.weight(.semibold))
                     }
-                    trackedAnswer(worker) {
-                        EvidenceFinding(
-                            worker: worker, linked: expanded && !store.tour,
-                            compact: !expanded && worker.phase != .running && DeviceCoverage(worker) == nil)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let pair {
+                            Text(pair.latest.name + " · Now checked").font(.subheadline.bold())
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        trackedAnswer(worker) {
+                            EvidenceFinding(
+                                worker: worker, linked: expanded && !store.tour,
+                                compact: !expanded && worker.phase != .running
+                                    && DeviceCoverage(worker) == nil)
+                        }
                     }
                 }
                 if expanded {

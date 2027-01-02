@@ -3127,6 +3127,8 @@ On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light,
 
 **Simulator-only follow-up.** After the conversation controls changed, the keyboard could cover the consent button during the test. Revealing the latest message before choosing a source or retrying restored the same checks in all three display modes. The combined read, answer menu, cancellation with draft restoration and second message during a response also passed together at default text size.
 
+**Simulator-only · Results after a retry.** On an iPhone SE (3rd generation, iOS 26.5), checking Reminders hid the Calendar result under **Earlier answer**. With fictional data, both results now fit above the open keyboard at default text size. On iPhone 17, checked light, dark and the largest accessibility text size, where the results scroll together without a disclosure. Portable tests check both source orders, an intervening failed attempt and unchanged retry context. No physical phone, real EventKit data or live account was used.
+
 ## 2027-01-02 · One citation per opened page
 
 The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
