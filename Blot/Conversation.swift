@@ -1066,7 +1066,7 @@ struct Conversation: View {
                     }
                 },
                 toggleExpanded: { id, open in
-                    withAnimation(reduceMotion ? nil : .snappy) {
+                    withAnimation(reduceMotion || store.personalTour ? nil : .snappy) {
                         if open { expanded.insert(id) } else { expanded.remove(id) }
                     }
                 },

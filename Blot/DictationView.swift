@@ -18,7 +18,7 @@ extension Dictation {
     private static func make() -> Dictation {
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
-            if arguments.contains("--tour") {
+            if Store.isTourLaunch(arguments) {
                 return Dictation(
                     service: ExampleDictation(denied: arguments.contains("--dictation-denied")), defaults: nil
                 )
