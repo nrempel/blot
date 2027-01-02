@@ -101,6 +101,7 @@ enum Responses {
         let input: [[String: String]]
         let preference: String
         let performTool: @MainActor (DeviceCall, Date) throws -> Calculation?
+        let openPage: (@MainActor (String, Date) async throws -> PageOutcome)?
         let deliver: @MainActor (String) -> Void
         let continuation: CheckedContinuation<Void, Error>
 
@@ -167,7 +168,7 @@ extension Inference {
                     let result = try performTool(call, date)
                     try beforeOpen?(false)
                     return result
-                }, deliver: deliver,
+                }, openPage: openPage, deliver: deliver,
                 continuation: continuation)
         }
         try Task.checkCancellation()
