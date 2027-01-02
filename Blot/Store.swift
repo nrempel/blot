@@ -1334,10 +1334,11 @@ final class Store: ObservableObject {
         jobs.removeValue(forKey: workerID)?.cancel()
     }
 
-    func isWorkerStopped(_ workerID: UUID) -> Bool {
+    func isWorkerStopped(_ workerID: UUID, generation: UUID? = nil) -> Bool {
         for channel in state.channels {
             for turn in channel.turns {
                 if let worker = turn.workers.first(where: { $0.id == workerID }) {
+                    if let generation, worker.generation != generation { return true }
                     return worker.phase == .stopped
                 }
             }
@@ -1345,10 +1346,13 @@ final class Store: ObservableObject {
         return false
     }
 
-    func markWorkerHandedOff(_ workerID: UUID, taskID: UUID) {
+    func markWorkerHandedOff(_ workerID: UUID, generation: UUID? = nil, taskID: UUID) {
         for c in state.channels.indices {
             for t in state.channels[c].turns.indices {
                 if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    if let generation, state.channels[c].turns[t].workers[w].generation != generation {
+                        return
+                    }
                     state.channels[c].turns[t].workers[w].handoffTask = taskID
                     state.channels[c].turns[t].workers[w].phase = .stopped
                     state.channels[c].turns[t].workers[w].note = "Handed off to OpenAI."
@@ -1359,10 +1363,15 @@ final class Store: ObservableObject {
         }
     }
 
-    func restoreWorkerPaused(_ workerID: UUID, note: String, handoffTask: UUID? = nil) {
+    func restoreWorkerPaused(
+        _ workerID: UUID, generation: UUID? = nil, note: String, handoffTask: UUID? = nil
+    ) {
         for c in state.channels.indices {
             for t in state.channels[c].turns.indices {
                 if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.id == workerID }) {
+                    if let generation, state.channels[c].turns[t].workers[w].generation != generation {
+                        return
+                    }
                     state.channels[c].turns[t].workers[w].phase = .paused
                     state.channels[c].turns[t].workers[w].note = note
                     if let handoffTask {

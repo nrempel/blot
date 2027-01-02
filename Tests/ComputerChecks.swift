@@ -1271,6 +1271,43 @@ private func checkComputerLiveFindings() async {
             "removing a stopped, deleted handoff with no answer restores local retry")
     }
 
+    // 9b. A local retry started while an automatic handoff is in flight is never overwritten.
+    var cancelledSuperseded = false
+    let retriedWorker = Worker(
+        title: "Blot", instructions: ["Task retried during handoff"], phase: .paused,
+        note: "Paused in background at 10:02")
+    store.channel.turns.append(Turn(prompt: "Task retried during handoff", workers: [retriedWorker]))
+    let retriedTurnIndex = store.channel.turns.count - 1
+    agents.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions"):
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    store.channel.turns[retriedTurnIndex].workers[0].generation = UUID()
+                    store.channel.turns[retriedTurnIndex].workers[0].phase = .running
+                    store.channel.turns[retriedTurnIndex].workers[0].note = "Writing"
+                }
+            }
+            return json(["id": "asess_superseded", "status": "in_progress"])
+        case ("POST", "/v1/agents/sessions/asess_superseded/events"):
+            cancelledSuperseded = true
+            return json(["id": "asess_superseded", "status": "cancelled"])
+        case ("DELETE", "/v1/agents/sessions/asess_superseded"):
+            return json(["id": "asess_superseded", "deleted": true])
+        case ("GET", "/v1/agents/sessions/asess_superseded"):
+            return json(["id": "asess_superseded", "status": "cancelled"])
+        default:
+            return json(["data": [Any](), "has_more": false])
+        }
+    }
+    let supersededResult = await computers.handoffWorker(
+        retriedWorker.id, in: channelID, allowPaused: true)
+    for _ in 0..<20 where !cancelledSuperseded { try? await Task.sleep(for: .milliseconds(10)) }
+    demand(
+        !supersededResult && cancelledSuperseded
+            && store.channel.turns[retriedTurnIndex].workers[0].phase == .running,
+        "local retry started during handoff is preserved and remote session is cancelled")
+
     // 10. Deleting the API key hides the feature and resets Always keep going.
     _ = await computers.disconnect(stopping: false)
     demand(

@@ -392,21 +392,23 @@ struct ComputerSetup: Identifiable, Equatable {
             return false
         }
         var foundTurn: UUID?
+        var foundGeneration: UUID?
         var foundPrompt: String?
         for turn in store.state.channels[channelIndex].turns {
             if let worker = turn.workers.first(where: { $0.id == workerID }),
                 worker.canHandOffToOpenAI(allowPaused: allowPaused)
             {
                 foundTurn = turn.id
+                foundGeneration = worker.generation
                 let joined = worker.instructions.joined(separator: "\n\n")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 foundPrompt = prompt ?? (joined.isEmpty ? turn.prompt : joined)
                 break
             }
         }
-        guard let turnID = foundTurn, let taskPrompt = foundPrompt, !taskPrompt.isEmpty else {
-            return false
-        }
+        guard let turnID = foundTurn, let workerGeneration = foundGeneration,
+            let taskPrompt = foundPrompt, !taskPrompt.isEmpty
+        else { return false }
         handingOff.insert(workerID)
         defer { handingOff.remove(workerID) }
 
@@ -438,9 +440,9 @@ struct ComputerSetup: Identifiable, Equatable {
         let created = await create.value
         creating[id] = nil
 
-        // If the user stopped the original worker while creation was in flight, stop the hosted session too.
-        let workerStopped = store.isWorkerStopped(workerID)
-        if workerStopped || self.task(id)?.stopRequested == true {
+        // If the user stopped or retried the original worker while creation was in flight, stop the hosted session too.
+        let workerSuperseded = store.isWorkerStopped(workerID, generation: workerGeneration)
+        if workerSuperseded || self.task(id)?.stopRequested == true {
             if let created, created.creation == .confirmed, created.session != nil,
                 self.task(id)?.settled != true
             {
@@ -451,7 +453,7 @@ struct ComputerSetup: Identifiable, Equatable {
 
         // 3. Confirmed creation -> mark handed off and follow. Otherwise restore local task as Paused.
         if let created, created.creation == .confirmed, created.session != nil {
-            store.markWorkerHandedOff(workerID, taskID: id)
+            store.markWorkerHandedOff(workerID, generation: workerGeneration, taskID: id)
             let permit = services.permit
             Task { await permit() }
             if self.task(id)?.stopRequested != true { follow(id) }
@@ -465,11 +467,13 @@ struct ComputerSetup: Identifiable, Equatable {
                     store.state.channels[place.channel].computerTasks = nil
                 }
             }
-            store.restoreWorkerPaused(workerID, note: "Paused. Couldn’t hand off to OpenAI.")
+            store.restoreWorkerPaused(
+                workerID, generation: workerGeneration, note: "Paused. Couldn’t hand off to OpenAI.")
         } else {
             // Creation outcome is unknown: keep the record for reconciliation and block duplicate handoff.
             store.restoreWorkerPaused(
-                workerID, note: "Paused. OpenAI didn’t confirm the handoff yet.", handoffTask: id)
+                workerID, generation: workerGeneration,
+                note: "Paused. OpenAI didn’t confirm the handoff yet.", handoffTask: id)
         }
         return false
     }
