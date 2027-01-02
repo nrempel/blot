@@ -204,7 +204,7 @@ extension Store {
         try startWeekly(proposal, schedule: proposal.weekly, now: now, calendar: calendar)
     }
 
-    private func startWeekly(_ proposal: WeeklyStart, schedule: WeeklyCheck, now: Date, calendar: Calendar)
+    func startWeekly(_ proposal: WeeklyStart, schedule: WeeklyCheck, now: Date, calendar: Calendar = .current)
         throws
     {
         guard weeklyStart(now: now, calendar: calendar) == proposal,
@@ -212,7 +212,8 @@ extension Store {
         else { throw Problem("The source, draft or time changed. Review the schedule again.") }
         var next = state
         next.channels[index].onReturn = ReturnCheck(
-            repo: proposal.repo, owner: state.owner, weekly: schedule,
+            repo: proposal.repo, owner: state.owner, alert: configuredCheckAlert(in: proposal.id),
+            weekly: schedule,
             sample: ReturnCheck.Sample(proposal.sample))
         next.channels[index].draft = ""
         guard checkpointState(next) else {
@@ -233,7 +234,8 @@ extension Store {
             guard channel.onReturn == nil, channel.archived != true,
                 channel.nextReview(for: repo, now: now) != nil
             else { return }
-            next.channels[index].onReturn = ReturnCheck(repo: repo, owner: state.owner)
+            next.channels[index].onReturn = ReturnCheck(
+                repo: repo, owner: state.owner, alert: configuredCheckAlert(in: id))
         } else {
             guard let permission = channel.onReturn else { return }
             next.channels[index].onReturn = nil
@@ -259,7 +261,11 @@ extension Store {
         else { return }
         var next = state
         next.channels[index].onReturn?.onAppReturn = enabled ? true : nil
-        if !enabled {
+        if enabled {
+            if let alert = configuredCheckAlert(in: id), permission.alert == nil {
+                next.channels[index].onReturn?.alert = alert
+            }
+        } else {
             next.channels[index].onReturn?.background = nil
             next.channels[index].onReturn?.alert = nil
         }
@@ -1084,14 +1090,38 @@ extension Store {
     }
 
     func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) {
+        guard !locked, !identityMismatch, !usesFictionalIntentWorkspace,
+            let index = state.channels.firstIndex(where: { $0.id == channelID }),
+            state.channels[index].archived != true,
+            alerts == .inBlotOnly || state.channels[index].muteResults != true
+        else { return }
+        let origin = state.channels[index]
+        if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
+            let alert = CheckAlert.forChannel(alerts, preserving: rule.alert)
+            if rule.alert != alert {
+                var next = state
+                next.channels[index].onReturn?.alert = alert
+                guard checkpointState(next) else {
+                    issue = "Couldn’t save your alert preference."
+                    return
+                }
+                state = next
+                clearPublicChange(origin.repositoryCheck?.id)
+            }
+        }
         var local = routineState(in: channelID)
         local.alerts = alerts
-        if saveRoutineState(local, in: channelID),
-            let notice = state.channels.first(where: { $0.id == channelID })?
-                .publicNotice(owner: state.owner), !allowsPublicNotice(notice, in: channelID)
-        {
-            clearPublicChange(notice.check)
+        guard saveRoutineState(local, in: channelID) else { return }
+        for alert in resultAlerts.values where alert.channel == channelID {
+            if alerts == .inBlotOnly || (alerts == .whenItNeedsMe && alert.timing == .completion) {
+                cancelResultAlert(alert.id)
+            }
         }
+    }
+
+    private func configuredCheckAlert(in channelID: UUID) -> CheckAlert? {
+        guard let alerts = routineState(in: channelID).alerts else { return nil }
+        return CheckAlert.forChannel(alerts)
     }
 
     private func allowsPublicNotice(_ notice: CheckAlert.Notice, in id: UUID) -> Bool {
@@ -1158,6 +1188,15 @@ extension Store {
         local.receipts[key, default: []].removeAll { $0.id == receipt.id }
         local.receipts[key, default: []].append(receipt)
         saveRoutineState(local, in: channelID)
+    }
+
+    func recentReceipts(in channelID: UUID) -> [RoutineReceipt] {
+        guard !locked, !identityMismatch, state.channels.contains(where: { $0.id == channelID })
+        else { return [] }
+        let logged = routineState(in: channelID).receipts[channelID] ?? []
+        let receipts = routines(in: channelID).flatMap(\.receipts) + logged
+        var seen = Set<UUID>()
+        return receipts.filter { seen.insert($0.id).inserted }.sorted { $0.date > $1.date }
     }
 
     func resolveDeepLink(_ identifier: String, channelID: UUID? = nil, kind: ProactiveAlertKind? = nil)

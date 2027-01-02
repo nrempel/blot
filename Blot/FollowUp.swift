@@ -631,9 +631,7 @@ struct BriefEditor: View {
                         saved.due = item.kind == .commitment ? date : nil
                         saved.done = saved.due != nil && item.done
                         saved.recurrence = recurrence
-                        saved.alertOnRepeat =
-                            saved.recurrence == original?.recurrence
-                            ? original?.alertOnRepeat : nil
+                        saved.alertOnRepeat = original?.repeatAlert(for: saved.recurrence)
                         commit(saved)
                     }.disabled(
                         item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

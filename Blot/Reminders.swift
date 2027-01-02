@@ -76,6 +76,10 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                 identifier: notification.identifier, content: content(notification, version: version),
                 trigger: trigger))
         center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+        if quietHours.isQuiet(at: next) {
+            center.removePendingNotificationRequests(withIdentifiers: [notification.identifier])
+            return false
+        }
         return true
     }
 
@@ -132,12 +136,12 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
-    fileprivate static func reminderID(_ identifier: String) -> UUID? {
+    static func reminderID(_ identifier: String) -> UUID? {
         UUID(uuidString: identifier)
             ?? (identifier.hasPrefix("reminder.") ? UUID(uuidString: String(identifier.dropFirst(9))) : nil)
     }
 
-    private static var quietHours: QuietHours {
+    static var quietHours: QuietHours {
         UserDefaults.standard.data(forKey: "Blot.Routines.QuietHours")
             .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
     }
@@ -572,7 +576,10 @@ struct ResultAlertButton: View {
             defer { requesting = false }
             var alert = selection
             alert.timing = choice == .whenItNeedsMe ? .needsAttention : .completion
-            await store.enableResultAlert(alert) { try await ReminderDelegate.requestDueAccess() }
+            await store.enableResultAlert(alert) {
+                let allowed = try await ReminderDelegate.requestDueAccess()
+                return allowed && store.channelAlerts(for: alert.channel) == choice
+            }
         }
     }
 }
@@ -997,10 +1004,7 @@ struct WeeklyStartReview: View {
             .navigationTitle("Weekly changes").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        skip()
-                        dismiss()
-                    }
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
@@ -1012,22 +1016,9 @@ struct WeeklyStartReview: View {
             return
         }
         let now = Date.now
-        guard store.weeklyStart(now: now) == proposal,
-            case .schedule(let timing) = preferred.routine.trigger, let schedule = timing.weekly(after: now),
-            let index = store.state.channels.firstIndex(where: { $0.id == proposal.id })
+        guard case .schedule(let timing) = preferred.routine.trigger, let schedule = timing.weekly(after: now)
         else { throw Problem("The source, draft or time changed. Review the schedule again.") }
-        if schedule == proposal.weekly {
-            try store.startWeekly(proposal, now: now)
-            return
-        }
-        var next = store.state
-        next.channels[index].onReturn = ReturnCheck(repo: proposal.repo, owner: next.owner, weekly: schedule)
-        next.channels[index].draft = ""
-        guard store.checkpointState(next) else {
-            store.scheduleSave()
-            throw Problem("Couldn’t save the schedule. Your message is still here.")
-        }
-        store.state = next
+        try store.startWeekly(proposal, schedule: schedule, now: now)
     }
 
     private func tryOnce(_ preferred: RoutineProposal) throws -> ProactiveRoute {

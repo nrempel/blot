@@ -253,7 +253,8 @@ enum RoutineChecks {
         print("Routine proposals stay reminders and quiet check records stay distinguishable")
         try migrations()
         notifications()
-        try proposalsAndLinks()
+        try await proposalsAndLinks()
+        try await alertPolicyAndRepeatPermission()
         try await receiptSurvivesDenial()
         print(
             "D7 RoutineChecks passed: migration, private alerts, quiet hours, receipts, resolved links and proposals"
@@ -454,7 +455,7 @@ enum RoutineChecks {
         return turn
     }
 
-    private static func proposalsAndLinks() throws {
+    private static func proposalsAndLinks() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
@@ -477,15 +478,33 @@ enum RoutineChecks {
             schedule.weekday == 6 && schedule.hour == 9 && schedule.minute == 0
                 && schedule.first == at(9, day: 8))
         assert(proposal.changingTime(to: now, now: now, calendar: clock) == nil)
-        let changed = proposal.changingTime(to: at(14, 15, day: 8), now: now, calendar: clock)!
-        assert(
-            changed.routine.trigger
-                == .schedule(
-                    .init(
-                        WeeklyCheck(weekday: 6, hour: 14, minute: 15, zone: clock.timeZone, after: now)!)))
+        let trial = try store.tryProposalOnce(proposal, now: now, calendar: clock) { request in
+            (
+                Data("[]".utf8),
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            )
+        }
+        guard case .open(.check(let channel, let check)) = trial, channel == id else {
+            throw Problem("Try once should open its check")
+        }
+        await store.repositoryJobs[check]?.value
+        assert(store.channel.onReturn == nil && store.channel.draft == request)
+        assert(store.routines(in: id).isEmpty)
+        let trialReceipts = Store(localFolder: root).recentReceipts(in: id)
+        assert(trialReceipts.map(\.id) == [check] && trialReceipts.first?.isUnchanged == true)
+        store.endRepositoryCheck(check, discard: true)
+
+        let chosen = at(14, 15, day: 22)
+        let changed = proposal.changingTime(to: chosen, now: now, calendar: clock)!
+        guard case .schedule(let changedTiming) = changed.routine.trigger else {
+            throw Problem("Changing the date must keep a weekly schedule")
+        }
+        assert(changedTiming.first == chosen && changedTiming.weekly(after: now)?.first == chosen)
+        assert(changedTiming.weekly(after: chosen) == nil)
         try store.startProposal(changed, now: now, calendar: clock)
         let restored = Store(localFolder: root)
-        assert(restored.channel.onReturn?.weekly?.first == at(14, 15, day: 8))
+        assert(restored.channel.onReturn?.weekly?.first == chosen)
+        assert(restored.channel.onReturn?.weekly?.next(after: at(14, 15, day: 15)) == chosen)
         assert(restored.channel.onReturn?.background == nil && restored.channel.onReturn?.alert == nil)
         assert(restored.channel.draft.isEmpty && restored.channelAlerts(for: id) == .inBlotOnly)
         do {
@@ -528,6 +547,66 @@ enum RoutineChecks {
                     title: reviewed.receipt.label, detail: "You reviewed these changes."))
     }
 
+    private static func alertPolicyAndRepeatPermission() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let id = store.channel.id
+        let now = at(12)
+        _ = try result(in: store, now: now)
+        let repo = store.channel.repo!
+        store.setChannelAlerts(.whenItNeedsMe, for: id)
+        store.setCheckOnReturn(true, repo: repo, in: id, now: now)
+        let initial = store.channel.onReturn!
+        assert(initial.onAppReturn == nil && initial.background == nil)
+        assert(initial.alert?.includeProblems == true && initial.alert?.notifyChanges == false)
+        let row = Evidence(
+            id: "sample", title: "Changed", url: URL(string: "https://github.com/example/project")!)
+        let check = RepositoryCheck(
+            permission: initial.id, alertID: initial.alert?.id, id: UUID(), repo: repo,
+            window: DateInterval(start: at(9), end: now), range: "Sample", stage: .ready, rows: [row])
+        store.channel.repositoryCheck = check
+        assert(store.channel.publicNotice(owner: nil) == nil)
+        store.channel.repositoryCheck?.stage = .failed
+        assert(store.channel.publicNotice(owner: nil)?.outcome == .failed)
+
+        store.setChannelAlerts(.whenSomethingChanges, for: id)
+        let current = store.channel.onReturn!
+        assert(current.background == nil && current.onAppReturn == nil)
+        assert(current.alert?.notifyChanges == true && current.alert?.includeProblems == true)
+        assert(store.channel.publicNotice(owner: nil) == nil, "A notice cannot reuse an old rule")
+        store.channel.repositoryCheck?.alertID = current.alert?.id
+        store.channel.repositoryCheck?.stage = .ready
+        assert(store.channel.publicNotice(owner: nil)?.outcome == .changes)
+        assert(Store(localFolder: root).channel.onReturn?.alert == current.alert)
+
+        let turn = Turn(
+            prompt: "Question", workers: [Worker(title: "Working", instructions: [], phase: .running)])
+        store.channel.turns.append(turn)
+        let alert = ResultAlert(channel: store.channel, turn: turn)!
+        await store.enableResultAlert(alert) { true }
+        assert(store.resultAlerts[turn.id] == alert)
+        store.setChannelAlerts(.inBlotOnly, for: id)
+        assert(store.resultAlerts[turn.id] == nil && store.channel.onReturn?.alert == nil)
+        assert(store.channel.publicNotice(owner: nil) == nil && store.channelAlerts(for: id) == .inBlotOnly)
+        store.channel.repositoryCheck = nil
+
+        let recurrence = FollowUpRecurrence(.weekly, starting: now, in: clock.timeZone)
+        let repeated = BriefItem(
+            kind: .commitment, text: "Repeat", due: now, recurrence: recurrence, alertOnRepeat: true)
+        let moved = FollowUpRecurrence(.weekly, starting: at(13, day: 8), in: clock.timeZone)
+        var updated = repeated
+        updated.due = moved.anchor
+        updated.recurrence = moved
+        updated.alertOnRepeat = repeated.repeatAlert(for: moved)
+        assert(
+            updated.alertOnRepeat == true && updated.nextOccurrence(now: moved.anchor)?.alertOnRepeat == true)
+        assert(repeated.repeatAlert(for: nil) == nil)
+        assert(repeated.repeatAlert(for: .init(.daily, starting: moved.anchor, in: clock.timeZone)) == nil)
+        updated.alertOnRepeat = nil
+        assert(updated.repeatAlert(for: moved) == nil)
+    }
+
     private static func receiptSurvivesDenial() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -542,10 +621,10 @@ enum RoutineChecks {
         _ = try result(in: store, now: now)
         store.setCheckOnReturn(true, repo: "example/project", in: origin, now: now)
         store.setWorkspaceReturn(true, permission: store.channel.onReturn!, in: origin)
-        let filter = CheckAlert("Private filter", includeProblems: true)!
-        try await store.setCheckAlert(filter, permission: store.channel.onReturn!, in: origin) { true }
+        assert(store.channel.onReturn?.alert == nil)
+        store.setChannelAlerts(.whenItNeedsMe, for: origin)
         let permission = store.channel.onReturn!
-        assert(store.channelAlerts(for: origin) == .whenSomethingChanges)
+        assert(store.channelAlerts(for: origin) == .whenItNeedsMe)
         assert(store.createChannel(named: "Elsewhere"))
         let other = store.channel.id
         var authorizations = 0

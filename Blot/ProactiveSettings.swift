@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct ProactiveSettingsView: View {
     let channel: UUID
@@ -34,7 +35,7 @@ struct ChannelAlertsSection: View {
                     get: { hours.enabled },
                     set: { enabled in
                         hours.enabled = enabled
-                        store.quietHours = hours
+                        saveQuietHours()
                     }))
             if hours.enabled {
                 DatePicker("Start", selection: time(start: true), displayedComponents: .hourAndMinute)
@@ -42,7 +43,10 @@ struct ChannelAlertsSection: View {
             }
         } footer: {
             if hours.enabled {
-                Text("Quiet hours silence new alerts on this iPhone.")
+                Text(
+                    "Quiet hours silence new alerts. If a reminder’s next alert falls inside, "
+                        + "Blot removes that iPhone alert. To set it again, resave the reminder."
+                )
             }
         }
         .disabled(store.identityMismatch || store.locked)
@@ -66,6 +70,12 @@ struct ChannelAlertsSection: View {
         }
     }
 
+    private func saveQuietHours() {
+        store.quietHours = hours
+        guard !store.usesFictionalIntentWorkspace else { return }
+        Task { await ReminderDelegate.enforceQuietHours() }
+    }
+
     private func time(start: Bool) -> Binding<Date> {
         let calendar = Calendar.current
         let hour = start ? hours.startHour : hours.endHour
@@ -82,7 +92,7 @@ struct ChannelAlertsSection: View {
                     hours.endHour = hour
                     hours.endMinute = minute
                 }
-                store.quietHours = hours
+                saveQuietHours()
             })
     }
 }
@@ -92,7 +102,7 @@ struct RoutineReceiptsSection: View {
     let channel: UUID
 
     var body: some View {
-        let receipts = store.routines(in: channel).flatMap(\.receipts).sorted { $0.date > $1.date }
+        let receipts = store.recentReceipts(in: channel)
         if !receipts.isEmpty {
             Section("Recent runs") {
                 ForEach(receipts) { receipt in
@@ -105,5 +115,23 @@ struct RoutineReceiptsSection: View {
                 }
             }
         }
+    }
+}
+
+extension ReminderDelegate {
+    @MainActor static func enforceQuietHours() async {
+        let center = UNUserNotificationCenter.current()
+        let requests = await center.pendingNotificationRequests()
+        let hours = quietHours
+        guard hours.enabled else { return }
+        let silenced = requests.compactMap { request -> String? in
+            guard let id = reminderID(request.identifier),
+                let trigger = request.trigger as? UNCalendarNotificationTrigger,
+                let date = trigger.nextTriggerDate(),
+                ProactiveNotification.reminder(id: id, quietHours: hours, at: date) == nil
+            else { return nil }
+            return request.identifier
+        }
+        center.removePendingNotificationRequests(withIdentifiers: silenced)
     }
 }

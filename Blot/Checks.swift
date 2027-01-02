@@ -347,6 +347,20 @@ struct WeeklyCheck: Codable, Equatable {
             matchingPolicy: .nextTime, repeatedTimePolicy: .first)
     }
 
+    init?(startingAt date: Date, zone: TimeZone) {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = calendar.dateComponents([.weekday, .hour, .minute], from: date)
+        guard let start = calendar.dateInterval(of: .minute, for: date)?.start,
+            let weekday = parts.weekday, let hour = parts.hour, let minute = parts.minute
+        else { return nil }
+        self.weekday = weekday
+        self.hour = hour
+        self.minute = minute
+        self.zone = zone.identifier
+        first = start
+    }
+
     func next(after attempt: Date?) -> Date {
         guard let zone = TimeZone(identifier: zone), (1...7).contains(weekday),
             (0...23).contains(hour), (0...59).contains(minute)
@@ -472,8 +486,12 @@ struct CheckAlert: Codable, Equatable {
     // implies permission to interrupt for an unsuccessful check.
     let includeProblems: Bool?
     let fileUnmatched: Bool?
+    let notifyChanges: Bool?
 
-    init?(_ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false) {
+    init?(
+        _ input: String, includeProblems: Bool = false, fileUnmatched: Bool = false,
+        notifyChanges: Bool? = nil
+    ) {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.count <= 80, !text.contains(where: { $0.isNewline }),
             input.isEmpty || !text.isEmpty, !fileUnmatched || !text.isEmpty
@@ -482,6 +500,16 @@ struct CheckAlert: Codable, Equatable {
         phrase = text
         self.includeProblems = includeProblems ? true : nil
         self.fileUnmatched = fileUnmatched ? true : nil
+        self.notifyChanges = notifyChanges
+    }
+
+    static func forChannel(_ alerts: ChannelAlerts, preserving old: CheckAlert? = nil) -> CheckAlert? {
+        guard alerts != .inBlotOnly else { return nil }
+        let changes = alerts.allows(kind: .changeDetected)
+        if old?.notifyChanges == changes, old?.includeProblems == true { return old }
+        return CheckAlert(
+            old?.phrase ?? "", includeProblems: true, fileUnmatched: old?.fileUnmatched == true,
+            notifyChanges: changes)
     }
 
     struct Notice: Equatable {
@@ -515,8 +543,9 @@ extension Channel {
 
     func publicNotice(owner: UUID?) -> CheckAlert.Notice? {
         guard muteResults != true, archived != true, let permission = onReturn,
-            permission.owner == owner, permission.onAppReturn == true, permission.repo == repo,
-            let alert = permission.alert, let check = repositoryCheck,
+            permission.owner == owner, permission.repo == repo, let alert = permission.alert,
+            permission.onAppReturn == true || alert.notifyChanges != nil,
+            let check = repositoryCheck,
             check.permission == permission.id, check.alertID == alert.id, check.repo == permission.repo
         else { return nil }
         let outcome: CheckAlert.Notice.Outcome
@@ -525,7 +554,8 @@ extension Channel {
         case .ready where check.partial:
             guard alert.includeProblems == true else { return nil }
             outcome = .partial
-        case .ready where check.rows?.contains(where: alert.matches) == true: outcome = .changes
+        case .ready where alert.notifyChanges != false && check.rows?.contains(where: alert.matches) == true:
+            outcome = .changes
         default: return nil
         }
         return CheckAlert.Notice(check: check.id, rule: alert.id, outcome: outcome)

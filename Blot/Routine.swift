@@ -44,8 +44,10 @@ struct Routine: Codable, Identifiable, Equatable, Sendable {
         }
 
         func weekly(after now: Date) -> WeeklyCheck? {
-            guard let zone = TimeZone(identifier: zone) else { return nil }
-            return WeeklyCheck(weekday: weekday, hour: hour, minute: minute, zone: zone, after: now)
+            guard first > now, let zone = TimeZone(identifier: zone),
+                let weekly = WeeklyCheck(startingAt: first, zone: zone), Schedule(weekly) == self
+            else { return nil }
+            return weekly
         }
     }
 
@@ -102,7 +104,8 @@ struct Routine: Codable, Identifiable, Equatable, Sendable {
         return Self(
             id: rule.id, channelID: channelID, title: "Public GitHub check",
             alerts: .migrate(
-                muted: muted || rule.onAppReturn != true, changeAlert: rule.alert != nil,
+                muted: muted || (rule.onAppReturn != true && rule.alert?.notifyChanges == nil),
+                changeAlert: rule.alert != nil && rule.alert?.notifyChanges != false,
                 failureAlert: rule.alert?.includeProblems == true),
             trigger: trigger, runner: .publicGitHub(repo: rule.repo, owner: rule.owner),
             onAppReturn: rule.onAppReturn == true, backgroundRefresh: rule.background == true,
@@ -183,13 +186,7 @@ struct RoutineProposal: Identifiable, Equatable, Sendable {
         switch routine.trigger {
         case .schedule(let timing):
             guard let zone = TimeZone(identifier: timing.zone) else { return nil }
-            var clock = calendar
-            clock.timeZone = zone
-            let parts = clock.dateComponents([.weekday, .hour, .minute], from: date)
-            guard
-                let weekly = WeeklyCheck(
-                    weekday: parts.weekday ?? 0, hour: parts.hour ?? -1, minute: parts.minute ?? -1,
-                    zone: zone, after: now)
+            guard let weekly = WeeklyCheck(startingAt: date, zone: zone), weekly.first > now
             else { return nil }
             proposal.routine.trigger = .schedule(.init(weekly))
         case .manualReminder(let reminder):
@@ -198,6 +195,15 @@ struct RoutineProposal: Identifiable, Equatable, Sendable {
         default: return nil
         }
         return proposal
+    }
+}
+
+extension BriefItem {
+    func repeatAlert(for updated: FollowUpRecurrence?) -> Bool? {
+        guard let recurrence, let updated,
+            recurrence.frequency == updated.frequency, recurrence.zoneID == updated.zoneID
+        else { return nil }
+        return alertOnRepeat
     }
 }
 
