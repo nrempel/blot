@@ -21,6 +21,7 @@ enum SpeechInput {
     @MainActor static func install(
         _ transcriber: any SpeechModule, locale: Locale, progress: (@MainActor (Double) -> Void)? = nil
     ) async throws {
+        guard await AssetInventory.status(forModules: [transcriber]) != .installed else { return }
         // iOS limits how many languages an app may hold. Make room only when Blot has reached the limit.
         let held = await AssetInventory.reservedLocales
         if held.count >= AssetInventory.maximumReservedLocales,
