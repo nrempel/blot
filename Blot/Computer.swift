@@ -1202,7 +1202,16 @@ struct ComputerRunner: Sendable {
                 for item in items { task.apply(.item(item, done: item.finished)) }
             }
             await keep(items, task: id)
-            _ = await update(id) { $0.reconcile(snapshot, items: items, turn: turn) }
+            _ = await update(id) { task in
+                // Past the step limit a replay rebuilds steps, so carry their screenshots over.
+                let shots = Dictionary(
+                    task.steps.compactMap { step in step.shot.map { (step.id, $0) } },
+                    uniquingKeysWith: { first, _ in first })
+                task.reconcile(snapshot, items: items, turn: turn)
+                for index in task.steps.indices where task.steps[index].shot == nil {
+                    task.steps[index].shot = shots[task.steps[index].id]
+                }
+            }
             if task.environment.publishesArtifacts, let list = try? await api.artifacts(session) {
                 _ = await update(id) { task in
                     task.files = list.prefix(40).map { file in

@@ -738,4 +738,34 @@ private final class TaskBox: @unchecked Sendable {
     await runner.reconcile(seed.id)
     demand(box.current.state == .ready && box.current.steps.first?.shot != nil, "ready with evidence")
     demand(!box.readyWithoutEvidence, "never Ready before its evidence is saved")
+
+    // More steps than a card keeps: the kept ones still show their screenshots.
+    var long = ComputerTask(prompt: "p")
+    long.session = "asess_1"
+    long.creation = .confirmed
+    let longBox = TaskBox(long)
+    let shot = "data:image/jpeg;base64," + Data([0xFF, 0xD8, 0xFF]).base64EncodedString()
+    let many: [[String: Any]] = (0..<70).map {
+        [
+            "id": "item_" + String($0), "type": "computer_use_call", "status": "completed",
+            "turn_id": "turn_1", "title": "Step",
+            "output": ["type": "computer_screenshot", "image_url": shot],
+        ]
+    }
+    scripted.answer { sent in
+        switch sent.path {
+        case "/v1/agents/sessions/asess_1": return json(session("idle"))
+        case "/v1/agents/sessions/asess_1/turns":
+            return json(["data": [["id": "turn_1", "status": "completed"]]])
+        case "/v1/agents/sessions/asess_1/items":
+            return json(["data": many + [message("Done.")], "has_more": false])
+        default: return json(["data": [Any](), "has_more": false])
+        }
+    }
+    let longRunner = ComputerRunner(
+        api: AgentsAPI(key: testKey, transport: scripted), files: MemoryFiles(),
+        update: { _, change in longBox.update(change) })
+    await longRunner.reconcile(long.id)
+    let kept = longBox.current.steps
+    demand(kept.count == 60 && kept.allSatisfy { $0.shot != nil }, "screenshots survive the step limit")
 }
