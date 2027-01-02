@@ -295,9 +295,12 @@ private func demand(_ condition: Bool, _ message: String) {
     let keys = MemoryKeys()
     let files = MemoryFiles()
     let notices = Notices()
+    let permitMark = UUID()
     func services() -> ComputerCenter.Services {
         ComputerCenter.Services(
-            keys: keys, transport: agents, files: files, notify: { notices.add($0) },
+            keys: keys, transport: agents, files: files,
+            permit: { notices.add(ComputerNotice(task: permitMark, state: .working)) },
+            notify: { notices.add($0) },
             pause: { _ in try? await Task.sleep(for: .milliseconds(5)) })
     }
     let store = Store(localFolder: root)
@@ -368,6 +371,7 @@ private func demand(_ condition: Bool, _ message: String) {
     let id = store.channel.computerTasks!.first!.id
     await wait { computers.task(id)?.state == .paused }
     demand(creates == 1, "creation sent once")
+    demand(!notices.all.contains { $0.task == permitMark }, "In Blot only never asks to send alerts")
     demand(computers.task(id)?.creationUnknown == true, "outcome unknown, not failed and not ready")
     demand(computers.task(id)?.note.contains("not sent again") == true, "honest note")
     let created = agents.sent.first { $0.method == "POST" }!
@@ -644,11 +648,14 @@ private final class TaskBox: @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: root) }
     let agents = ScriptedAgents()
     let keys = MemoryKeys()
+    let asks = Notices()
     try keys.save(ComputerCredential(key: testKey, identity: KeyIdentity()))
     let store = Store(localFolder: root)
     store.computerServices = ComputerCenter.Services(
         keys: keys, transport: agents, files: MemoryFiles(),
+        permit: { asks.add(ComputerNotice(task: UUID(), state: .working)) },
         pause: { _ in try? await Task.sleep(for: .milliseconds(1)) })
+    store.channel.alerts = .whenItNeedsMe
     let computers = store.computers!
     var calls = [String]()
     var deleted = false
@@ -680,6 +687,8 @@ private final class TaskBox: @unchecked Sendable {
     demand(store.channel.computerTasks?.count == 1, "a second start adds no task")
     let id = store.channel.computerTasks![0].id
     await wait { agents.sent.contains { $0.method == "POST" } }
+    await wait { asks.all.count == 1 }
+    demand(asks.all.count == 1, "a channel with alerts on asks once to send them")
     let stopping = Task { await computers.stop(id) }
     await wait { computers.task(id)?.stopRequested == true }
     let held = computers.task(id)!

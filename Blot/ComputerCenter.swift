@@ -279,8 +279,11 @@ struct ComputerSetup: Identifiable, Equatable {
         let draft = store.state.channels[index].draft
         if draft == pending.prompt { store.state.channels[index].draft = "" }
         setup = nil
-        let permit = services.permit
-        Task { await permit() }
+        // A channel that keeps alerts in Blot never asks for permission here.
+        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
+            let permit = services.permit
+            Task { await permit() }
+        }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
