@@ -2962,6 +2962,12 @@ Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and
 
 The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
 
+## What adding a custom server enables
+
+**Simulator-only.** **Add a server** now explains that connecting lets you see the server’s read-only tools. The sheet identifies unreviewed servers and the chat limitation. Only a saved API key brings up the separate approval for computer tasks.
+
+Compared both key states on an iPhone SE (3rd generation), iOS 26.5, in light mode at default size and dark mode at the largest accessibility size. The saved-key state used a fixture. At the largest size, **Next** could lose focus when the account name was offscreen. Keeping both fields in one row at their full height fixed that and kept the optional label readable. Verified typing, **Done** and scrolling to **Continue** without pressing it. No live discovery, sign-in, grant, physical device or spoken VoiceOver check.
+
 ## Readable server setup fields
 
 **Simulator-only.** Reproduced the small, dim placeholders on iPhone 17 Simulators running iOS 26.5 and 27.0. Compared **Add a server** and a fictional **Linear** setup before and after in light mode at default size and dark mode at the largest accessibility size. Both labels stay visible as you type. The examples scale with text size and the example URL wraps in full.

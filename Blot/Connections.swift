@@ -428,10 +428,23 @@ struct ConnectionSetup: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Text("This server isn’t available in chat.")
-                    if reconnecting == nil, store.computers?.connected == true {
-                        Text("Connect first. Computer tasks need your separate approval.")
+                if listing == nil, reconnecting == nil {
+                    Section {
+                        Text("Connect to see which read-only tools this server offers.")
+                        if store.computers?.connected == true {
+                            Text("Computer tasks need your separate approval to use these tools.")
+                        }
+                    } footer: {
+                        Text(
+                            "Blot hasn’t reviewed servers outside the list. This server isn’t available in chat."
+                        )
+                    }
+                } else {
+                    Section {
+                        Text("This server isn’t available in chat.")
+                        if reconnecting == nil, store.computers?.connected == true {
+                            Text("Connect first. Computer tasks need your separate approval.")
+                        }
                     }
                 }
                 if let listing, reconnecting == nil { reviewed(listing) }
@@ -496,6 +509,7 @@ struct ConnectionSetup: View {
             if let reconnecting {
                 Text(reconnecting.endpoint.absoluteString).textSelection(.enabled)
             } else {
+                // Keep both fields in one row so Next can focus the name even when it’s offscreen.
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Server address").font(.headline)
                     TextField("", text: $address)
@@ -506,8 +520,10 @@ struct ConnectionSetup: View {
                         .submitLabel(.next)
                         .onSubmit { naming = true }
                     Text(verbatim: "Example: https://example.com/mcp").font(.subheadline)
+                    Divider().padding(.vertical, 4)
+                    accountName
                 }
-                accountName
+                .fixedSize(horizontal: false, vertical: true)
             }
         } header: {
             if reconnecting != nil { Text("Server address") }

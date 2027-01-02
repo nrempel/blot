@@ -33,31 +33,35 @@ extension BlotUITests {
         }
     }
 
-    /// The custom and reviewed sign-in sheets share the same availability notice.
-    /// Opening the custom sheet stops before discovery or any request to a provider.
+    /// Stop before discovery or any request to a provider.
     @MainActor private func checkServerSetup(_ app: XCUIApplication, savedKey: Bool) {
         let add = app.buttons["add-server"]
         for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeDown() }
         add.tap()
-        XCTAssertTrue(app.staticTexts["This server isn’t available in chat."].waitForExistence(timeout: 8))
-        let approval = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Connect first.'"))
-        XCTAssertEqual(approval.firstMatch.exists, savedKey)
+        let purpose = app.staticTexts["Connect to see which read-only tools this server offers."]
+        XCTAssertTrue(purpose.waitForExistence(timeout: 8))
+        let warning = app.staticTexts[
+            "Blot hasn’t reviewed servers outside the list. This server isn’t available in chat."
+        ]
+        XCTAssertTrue(warning.exists)
+        XCTAssertLessThan(purpose.frame.minY, warning.frame.minY)
+        let approval = app.staticTexts["Computer tasks need your separate approval to use these tools."]
+        XCTAssertEqual(approval.exists, savedKey)
+        keep(savedKey ? "Server-setup-saved" : "Server-setup", after: purpose)
         XCTAssertFalse(app.descendants(matching: .any)["background-use"].exists)
-        if !savedKey {
-            let address = app.textFields["server-address"]
-            let name = app.textFields["server-account-name"]
-            for _ in 0..<4 where !(address.exists && address.isHittable) { app.swipeUp(velocity: .slow) }
-            XCTAssertTrue(app.staticTexts["Example: https://example.com/mcp"].exists)
-            address.tap()
-            address.typeText("https://example.com/mcp\n")
-            // Next should focus the name without a second tap or a discovery request.
-            XCTAssertTrue(name.waitForExistence(timeout: 5))
-            name.typeText("Home\n")
-            XCTAssertEqual(name.value as? String, "Home")
-            XCTAssertTrue(app.staticTexts["Account name (optional)"].exists)
-            XCTAssertTrue(app.staticTexts["Example: Work"].exists)
-            XCTAssertFalse(app.keyboards.firstMatch.exists)
-        }
+        let address = app.textFields["server-address"]
+        let name = app.textFields["server-account-name"]
+        for _ in 0..<4 where !(address.exists && address.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.staticTexts["Example: https://example.com/mcp"].exists)
+        address.tap()
+        address.typeText("https://example.com/mcp\n")
+        // Next should focus the name without a second tap or a discovery request.
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.typeText("Home\n")
+        XCTAssertEqual(name.value as? String, "Home")
+        XCTAssertTrue(app.staticTexts["Account name (optional)"].exists)
+        XCTAssertTrue(app.staticTexts["Example: Work"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
     }
