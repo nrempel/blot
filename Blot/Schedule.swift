@@ -805,7 +805,8 @@ extension ComputerCenter {
         if testServer {
             scheduling = ScheduleDraft(task: id, channel: channel, prompt: task.prompt)
         } else {
-            request(task.prompt, in: channel)
+            load()
+            setup = ComputerSetup(prompt: task.prompt, channel: channel, mode: .repeatOnce)
         }
     }
 

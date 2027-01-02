@@ -396,11 +396,12 @@ private func checkScheduleModel() {
     let notices = Box([ComputerNotice]())
     let permissionRequests = Box(0)
     let store = Store(localFolder: root)
+    let liveAgents = Script()
     let live = ComputerCenter(
-        store: store, services: .init(keys: Keys(), transport: agents, files: NoFiles()))
-    agents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
+        store: store, services: .init(keys: Keys(), transport: liveAgents, files: NoFiles()))
+    liveAgents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
     demand(await live.connect(testKey) == nil, "scripted key accepted")
-    agents.log.value = []
+    liveAgents.log.value = []
     var result = finished("Check the example page title")
     result.testServer = nil
     store.state.channels[0].computerTasks = [result]
@@ -414,12 +415,19 @@ private func checkScheduleModel() {
     demand(
         await live.start(stale, time: daily) == ComputerFailure.unsupportedScheduleLimit.message,
         "a stale live schedule cannot start")
-    demand(live.jobs.isEmpty && agents.log.value.isEmpty, "no automatic run or schedule request")
+    demand(live.jobs.isEmpty && liveAgents.log.value.isEmpty, "no automatic run or schedule request")
     store.state.channels[0].computerSchedules = [
         ComputerSchedule(prompt: result.prompt, time: daily, baseline: result.answer)
     ]
     demand(live.canRepeat(result), "an existing job does not hide one-time repeats")
     store.state.channels[0].computerSchedules = nil
+    store.state.channels[0].draft = result.prompt
+    liveAgents.handler.value = { _ in json(["error": ["code": "invalid_request"]], status: 400) }
+    live.start(live.setup!)
+    await wait { liveAgents.count("POST", "/v1/agents/sessions") == 1 }
+    demand(liveAgents.count("POST", "/v1/agents/sessions") == 1, "confirmation starts a single task")
+    demand(store.state.channels[0].draft == result.prompt, "repeat never consumes a matching draft")
+    store.state.channels[0].draft = ""
     var configuration = ComputerConfiguration()
     configuration.testServer = true
     configuration.endpoint = URL(string: "http://127.0.0.1/v1")!
