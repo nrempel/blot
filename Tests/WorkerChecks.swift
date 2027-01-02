@@ -618,7 +618,8 @@ extension Inference {
                 let followUp = "result-retry-clock"
                 try await Responses.waitFor { retryWire.calls[followUp] != nil }
                 if acknowledged {
-                    retryWire.calls[followUp]!.yield(#"data: {"type":"response.in_progress","response":{}}"#)
+                    retryWire.calls[followUp]!.yield(
+                        #"data: {"type":"response.in_progress","response":{"id":"follow-up"}}"#)
                     try await Responses.waitFor {
                         store.channel.workers.last?.currentReading?.followUpStarted != nil
                     }
