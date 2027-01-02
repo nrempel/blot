@@ -14,6 +14,12 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 
 The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
 
+## 2027-01-02 · Sign-in at maximum text size
+
+**Simulator only.** On an iPhone SE (3rd generation), iOS 26.5, the new signed-out test reproduced the clipped label on `78c145d` in light and dark mode. At maximum Dynamic Type the button grew from 239.5 to 327 pt wide, and all three lines cleared the rounded corners. The standard-size capsule measured 196.5 × 44 pt.
+
+In each appearance, repeated short scrolls reached the recipient, plan terms and final line about separate browser billing. Both consent actions remained reachable. **Not now** returned to the gate and cancellation survived relaunch. The fixture stopped before browser sign-in. Physical iPhone behavior remains unverified.
+
 ## Personal gallery refresh on 9916d9b
 
 Simulator only. Ran the light and dark personal tours and calendar approval tests on iPhone 17 with fictional data. Checked the conversation controls, sources, Needs you, Home’s Saved requests and the demo receipt at default text size. Physical iPhone and accessibility sizes remain unverified for this refresh.
@@ -3132,6 +3138,8 @@ Portable checks cover unchanged answer bytes, delayed layout, scrolling away, Vo
 On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light, dark and the largest accessibility text size with a local test server and fictional records only. It chose Field notes, received a partial answer, checked Reminders through a separate Errands grant, then asked again with both grants. Portable tests cover the read budget, denied access, date bounds, empty and truncated results, saved receipts and retry isolation. No live credentials, physical iPhone or real EventKit stores were tested.
 
 **Simulator-only follow-up.** After the conversation controls changed, the keyboard could cover the consent button during the test. Revealing the latest message before choosing a source or retrying restored the same checks in all three display modes. The combined read, answer menu, cancellation with draft restoration and second message during a response also passed together at default text size.
+
+**Simulator-only · Results after a retry.** On an iPhone SE (3rd generation, iOS 26.5), checking Reminders hid the Calendar result under **Earlier answer**. With fictional data, both results now fit above the open keyboard at default text size. On iPhone 17, checked light, dark and the largest accessibility text size, where the results scroll together without a disclosure. Portable tests check both source orders, an intervening failed attempt and unchanged retry context. No physical phone, real EventKit data or live account was used.
 
 ## 2027-01-02 · One citation per opened page
 

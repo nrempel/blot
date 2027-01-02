@@ -483,6 +483,33 @@ enum DeviceDataChecks {
         assert(restored.deviceGaps == [.reminders])
         restored.readings?[1].followUpWithheld = nil
         assert(restored.deviceGaps.isEmpty && WorkStatus(worker: restored).word == .ready)
+        var finished = restored
+        finished.phase = .finished
+        let pair = finished.completedDeviceRetry!
+        assert(pair.earlier == .calendar && pair.text == worker.answer && pair.latest == .reminders)
+        assert(finished.contextAnswer == "No reminders." && channel.context(for: finished) == input)
+        assert(finished.readings?.compactMap { $0.data?.kind } == [.calendar, .reminders])
+        finished.readings?[1].followUpWithheld = true
+        assert(finished.completedDeviceRetry == nil)
+
+        var first = worker
+        first.readings?[0].data = empty
+        first.answer = "No reminders."
+        channel.turns[0].workers[0] = first
+        var missed = channel.checkMissing(.calendar, for: first, in: turn.id)!
+        missed.recordResponseStart(start)
+        missed.phase = .partial
+        missed.answer = "Calendar unavailable."
+        channel.turns[0].workers[0] = missed
+        var last = channel.checkMissing(.calendar, for: missed, in: turn.id)!
+        last.recordResponseStart(start)
+        last.recordTool(start, data: calendar)
+        last.completeToolResponse()
+        last.phase = .finished
+        last.answer = "Harbour survey."
+        let reverse = last.completedDeviceRetry!
+        assert(
+            reverse.earlier == .reminders && reverse.text == "No reminders." && reverse.latest == .calendar)
         restored.readings?[1].data = .init(kind: .reminders, containers: [], count: 0, truncated: false)
         assert(restored.deviceGaps == [.reminders])
         restored.readings?[1].data = .init(
