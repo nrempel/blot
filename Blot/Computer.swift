@@ -1377,7 +1377,7 @@ struct ComputerRunner: Sendable {
                             let before = await update(id, { _ in })
                             // Only a read. The deletion an unconfirmed stop owes must not
                             // start here, where the stream ending would cancel it halfway.
-                            guard let now = await read(id), now.needsReconcile else { break }
+                            guard let now = await read(id), now.needsReconcile, !now.settled else { break }
                             let moved = now.state != before?.state || now.steps.count != before?.steps.count
                             wait = moved ? Self.poll : min(30, wait + Self.poll)
                         }
