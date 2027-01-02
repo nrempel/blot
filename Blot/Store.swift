@@ -1157,36 +1157,37 @@ final class Store: ObservableObject {
     @discardableResult
     func handleContinuedProcessingExpiration(runID: UUID) async -> Bool {
         var matchedChannel: UUID?
-        var matchedWorker: UUID?
+        var matchedWorker: Worker?
         for channel in state.channels {
             for turn in channel.turns {
                 if let worker = turn.workers.first(where: { $0.id == runID }) {
                     guard worker.phase == .running else { return false }
                     matchedChannel = channel.id
-                    matchedWorker = worker.id
+                    matchedWorker = worker
                     break
                 }
                 if turn.id == runID,
                     let worker = turn.workers.first(where: { $0.phase == .running && $0.handoffTask == nil })
                 {
                     matchedChannel = channel.id
-                    matchedWorker = worker.id
+                    matchedWorker = worker
                     break
                 }
             }
             if matchedWorker != nil { break }
         }
-        guard let channelID = matchedChannel, let workerID = matchedWorker else { return false }
+        guard let channelID = matchedChannel, let worker = matchedWorker else { return false }
 
-        // Never fall back to the API key on ChatGPT plan limits or pauses, or when the opt-in switch is off.
-        guard state.requestPause == nil, state.keepGoingAutomatically,
+        // Never fall back to the API key on ChatGPT plan limits or pauses, when the opt-in switch is off,
+        // or when the worker relies on local attachments/passages/repos that wouldn't be sent.
+        guard state.requestPause == nil, state.keepGoingAutomatically, worker.canHandOffToOpenAI,
             let computers, computers.hasSavedKey
         else {
-            stopWorkerForHandoff(workerID)
-            restoreWorkerPaused(workerID, note: "Paused when iOS ended background time.")
+            stopWorkerForHandoff(worker.id)
+            restoreWorkerPaused(worker.id, note: "Paused when iOS ended background time.")
             return false
         }
-        return await computers.handoffWorker(workerID, in: channelID)
+        return await computers.handoffWorker(worker.id, in: channelID)
     }
 
     func stop(_ scope: AssignmentStop) {

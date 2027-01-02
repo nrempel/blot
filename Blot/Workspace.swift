@@ -1403,6 +1403,12 @@ struct Worker: Codable, Identifiable, Equatable {
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
 
+    /// Only plain-text running tasks without local attachments, passages, or repo context can be handed off.
+    var canHandOffToOpenAI: Bool {
+        phase == .running && handoffTask == nil && passage == nil && reference == nil
+            && (additionalReferences?.isEmpty ?? true) && repo == nil && pendingTool == nil
+    }
+
     mutating func recordResponseStart(_ date: Date) {
         if let reading = currentReading, let index = readings?.indices.last {
             guard reading.followUpStarted == nil, !reading.responseCompleted else { return }

@@ -294,7 +294,7 @@ struct Assignment: View {
                 ForEach(turn.workers) { worker in
                     Divider()
                     workerRow(worker)
-                    if worker.phase == .running, worker.handoffTask == nil,
+                    if worker.canHandOffToOpenAI,
                         !store.tour, !store.sourceTour,
                         let computers = store.computers
                     {

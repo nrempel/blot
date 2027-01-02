@@ -170,7 +170,7 @@ struct ComputerSetup: Identifiable, Equatable {
         guard let channelItem = store.state.channels.first(where: { $0.id == channel }) else { return }
         for turn in channelItem.turns {
             if let worker = turn.workers.first(where: { $0.id == workerID }),
-                worker.phase == .running, worker.handoffTask == nil
+                worker.canHandOffToOpenAI
             {
                 let prompt = worker.instructions.joined(separator: "\n\n")
                     .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -351,7 +351,7 @@ struct ComputerSetup: Identifiable, Equatable {
         var foundPrompt: String?
         for turn in store.state.channels[channelIndex].turns {
             if let worker = turn.workers.first(where: { $0.id == workerID }),
-                worker.phase == .running, worker.handoffTask == nil
+                worker.canHandOffToOpenAI
             {
                 foundTurn = turn.id
                 let joined = worker.instructions.joined(separator: "\n\n")

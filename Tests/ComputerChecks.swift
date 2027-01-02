@@ -1191,6 +1191,17 @@ private func checkComputerLiveFindings() async {
     let secondTry = await store.handleContinuedProcessingExpiration(runID: onWorker.id)
     demand(!secondTry && autoCreates == 1, "repeat expiration call creates no duplicate session")
 
+    // Workers with local attached source material are not handed off without their attachment.
+    let repoWorker = Worker(
+        title: "Blot", instructions: ["Analyze repo"], repo: "nrempel/blot", phase: .running,
+        note: "Working")
+    store.channel.turns.append(Turn(prompt: "Analyze repo", workers: [repoWorker]))
+    computers.requestHandoff(worker: repoWorker.id, in: channelID)
+    demand(computers.setup == nil, "manual handoff refused for worker with attached source material")
+    let repoResult = await store.handleContinuedProcessingExpiration(runID: repoWorker.id)
+    demand(!repoResult && autoCreates == 1, "automatic handoff skips worker with attached source material")
+    demand(store.channel.turns.last?.workers.first?.phase == .paused, "attached worker pauses locally")
+
     // 8. ChatGPT plan pause NEVER triggers a handoff, even with switch ON and API key saved.
     store.state.planPause = .limit
     let planWorker = Worker(
