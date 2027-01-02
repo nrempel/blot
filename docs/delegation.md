@@ -6,7 +6,7 @@ It follows the [product experience](../PRODUCT.md#give-a-worker-its-own-computer
 
 ## What Milestone 3 requires
 
-From [PRODUCT.md](../PRODUCT.md#milestones):
+From [PRODUCT.md](../PRODUCT.md#milestones-and-evidence):
 
 - Two remote workers, each with an isolated computer and browser.
 - Each continues after the iPhone app is terminated and returns an artifact.

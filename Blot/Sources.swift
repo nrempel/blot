@@ -71,6 +71,8 @@ struct SourceReview: View {
     @State private var lookupWarning: String?
     @State private var check: Check?
 
+    private var fictionalCommits: Bool { store.sourceTour || store.personalTour }
+
     private struct Check {
         let source: PublicHistory
         let prior: Channel.ReviewContinuation
@@ -168,7 +170,7 @@ struct SourceReview: View {
                     evidence(preview).disabled(request != nil)
                     personalReview(preview)
                     checkAction
-                    if !store.sourceTour && !preview.rows.isEmpty {
+                    if !fictionalCommits && !preview.rows.isEmpty {
                         pullRequests(preview).disabled(request != nil)
                     }
                     if let problem { Text(problem).font(.subheadline) }
@@ -228,7 +230,7 @@ struct SourceReview: View {
                         }
                     } header: {
                         Text(
-                            (store.sourceTour ? "Fictional tour · " : "")
+                            (fictionalCommits ? "Fictional tour · " : "")
                                 + (privateAccount.map { "Repository · @" + $0.login } ?? "Public repository"))
                     } footer: {
                         if pastedRepository == nil {
@@ -273,10 +275,14 @@ struct SourceReview: View {
                             }.disabled(repo.isEmpty).accessibilityIdentifier("preview-commits")
                         }
                     } footer: {
-                        Text(
-                            privateAccount.map { "Reads commits from GitHub with @" + $0.login + "." }
-                                ?? "Reads public commits from GitHub. No account used."
-                        )
+                        if store.personalTour {
+                            Text("Shows fictional commits. No request goes to GitHub.")
+                        } else {
+                            Text(
+                                privateAccount.map { "Reads commits from GitHub with @" + $0.login + "." }
+                                    ?? "Reads public commits from GitHub. No account used."
+                            )
+                        }
                     }
                     if pastedRepository != nil && privateAccount == nil { privateAccess }
                     if !store.tour && !store.sourceTour && continuingFrom == nil && request == nil,
@@ -308,7 +314,7 @@ struct SourceReview: View {
                     if let problem {
                         Section {
                             Text(problem)
-                            if github.configured, privateAccount == nil {
+                            if !store.personalTour, github.configured, privateAccount == nil {
                                 Button("Connect GitHub for private access", systemImage: "lock.open") {
                                     connectingGitHub = true
                                 }
@@ -402,7 +408,7 @@ struct SourceReview: View {
                 request = nil
             }
             .task(id: lookup?.id) {
-                guard let current = lookup else { return }
+                guard !fictionalCommits, let current = lookup else { return }
                 defer { if lookup?.id == current.id { lookup = nil } }
                 lookupWarning = nil
                 let lease = github.lease(for: channelID)
@@ -470,7 +476,7 @@ struct SourceReview: View {
 
     /// Offered inline, never required. Public repositories work without it.
     @ViewBuilder private var privateAccess: some View {
-        if let account = privateAccount {
+        if !store.personalTour, let account = privateAccount {
             if account.needsReconnect == true {
                 Section {
                     Text("GitHub access for @" + account.login + " expired or was revoked.")
@@ -484,7 +490,7 @@ struct SourceReview: View {
                             : "") + "Blot won’t use another account in this channel.")
                 }
             }
-        } else if github.configured && (preview == nil) {
+        } else if !store.personalTour && github.configured && (preview == nil) {
             Section {
                 Button("Connect GitHub", systemImage: "lock.open") { connectingGitHub = true }
                     .accessibilityIdentifier("inline-connect-github")
@@ -820,7 +826,7 @@ struct SourceReview: View {
 
     @ViewBuilder private func resumePulls(_ saved: RepositoryCheck, preview: Preview) -> some View {
         let pending = saved.unfinishedPulls
-        if !pending.isEmpty, !store.sourceTour, store.channel.archived != true,
+        if !pending.isEmpty, !fictionalCommits, store.channel.archived != true,
             store.anonymousCheckRefusal(in: channelID) == nil, saved == destination.check,
             saved.rows == preview.rows,
             selection == Set(preview.rows.map(\.id)), lookup == nil, !choosingTitles
@@ -910,7 +916,7 @@ struct SourceReview: View {
                 }
             }
         } header: {
-            if store.sourceTour { Text("Fictional tour") }
+            if fictionalCommits { Text("Fictional tour") }
         } footer: {
             Text(
                 "If you attach commits, your next message in " + store.channel.name
@@ -1104,7 +1110,7 @@ struct SourceReview: View {
 
     private func fetch(_ source: PublicHistory) async throws -> PublicHistory.Result {
         #if DEBUG
-            if store.sourceTour {
+            if fictionalCommits {
                 let examples = [
                     ("a839f024", "Move plan selection to the first tap"),
                     ("b735aac0", "Refresh internal test snapshots"),
