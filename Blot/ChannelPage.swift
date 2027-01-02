@@ -3,6 +3,7 @@ import SwiftUI
 struct ChannelPage: View {
     @Environment(\.dismiss) private var dismiss
     @State private var returningToConversation = false
+    @State private var composerNotice: String?
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
@@ -93,6 +94,10 @@ struct ChannelPage: View {
         .onAppear {
             // Popping both pages at once can reveal the sidebar in a compact split view.
             if returningToConversation { dismiss() }
+        }
+        .onDisappear {
+            // Presenting the draft notice during the pop can strand the user on this page.
+            if let composerNotice, store.issue == nil { store.issue = composerNotice }
         }
         .toolbar {
             Menu("Add to channel", systemImage: "plus") {
@@ -203,7 +208,11 @@ struct ChannelPage: View {
                 }
                 if !store.sourceTour {
                     NavigationLink("Saved requests") {
-                        ChannelRoutines { returningToConversation = true }
+                        ChannelRoutines {
+                            composerNotice = store.issue
+                            store.issue = nil
+                            returningToConversation = true
+                        }
                     }.accessibilityIdentifier("routines")
                 }
             }

@@ -88,7 +88,7 @@
                 return
             }
             if run.outcome == .held {
-                store.issue = nil
+                if store.issue == run.reason { store.issue = nil }
                 problem = run.reason
             } else {
                 // Sent, or waiting in the composer: either way the conversation shows it.

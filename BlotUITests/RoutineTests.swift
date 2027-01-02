@@ -25,6 +25,12 @@ extension BlotUITests {
         app.buttons["Cancel"].tap()
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My week'")).firstMatch.tap()
         // With no account, the request waits in the composer rather than being sent.
+        let notice = app.alerts.firstMatch
+        XCTAssertTrue(notice.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            notice.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Nothing was sent.'")).firstMatch
+                .exists)
+        notice.buttons["OK"].tap()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertEqual(draft.value as? String, "What is on this week?")
