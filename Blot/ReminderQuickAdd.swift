@@ -55,7 +55,7 @@ enum ReminderQuickParser {
     }
 
     private static let words =
-        #/(?i)\b(?:(every\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)|tonight|tomorrow|this weekend|daily|weekly)\b(?:\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b)?/#
+        #/(?i)\b(?:(every\s+)?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)|tonight|tomorrow|this weekend|daily|weekly)\b(?:\s+(?:at\s+)?(?:(\d{1,2})(?::(\d{2}))?\s*(am|pm)|(\d{1,2}):(\d{2}))\b)?/#
     #if canImport(Darwin)
         private static let detector = try? NSDataDetector(
             types: NSTextCheckingResult.CheckingType.date.rawValue)
@@ -63,20 +63,23 @@ enum ReminderQuickParser {
 
     static func parse(_ text: String, now: Date = .now, calendar: Calendar = .current) -> Draft {
         if let match = text.firstMatch(of: words) {
-            let (_, every, weekday, hour, minute, meridiem) = match.output
+            let (_, every, weekday, hour, minute, meridiem, twentyFourHour, twentyFourMinute) = match.output
             let phrase = text[match.range].lowercased()
-            let time = hour.flatMap { Int($0) }
-            let minutes = minute.flatMap { Int($0) } ?? 0
+            let time = (hour ?? twentyFourHour).flatMap { Int($0) }
+            let minutes = (minute ?? twentyFourMinute).flatMap { Int($0) } ?? 0
             let frequency: ReminderSchedule.Frequency =
                 every != nil || phrase.hasPrefix("weekly")
                 ? .weekly : phrase.hasPrefix("daily") ? .daily : .once
-            let localHour = time.map { $0 % 12 + (meridiem?.lowercased() == "pm" ? 12 : 0) }
+            let localHour = time.map { hour in
+                meridiem.map { hour % 12 + ($0.lowercased() == "pm" ? 12 : 0) } ?? hour
+            }
             let day = weekday.flatMap {
                 ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
                     .firstIndex(of: $0.lowercased())
             }.map { $0 + 1 }
             let date: Date?
-            if time.map({ !(1...12).contains($0) }) == true || !(0...59).contains(minutes) {
+            let validHours = meridiem == nil ? 0...23 : 1...12
+            if time.map({ !validHours.contains($0) }) == true || !(0...59).contains(minutes) {
                 date = nil
             } else if phrase.hasPrefix("tomorrow") {
                 date = ReminderWhen.tomorrow.schedule(after: now, calendar: calendar).flatMap {
