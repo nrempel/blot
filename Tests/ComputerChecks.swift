@@ -147,6 +147,16 @@ private func demand(_ condition: Bool, _ message: String) {
             String(images.characters) == "Map (https://example.com/map) https://example.com/photo"
                 && images.runs.allSatisfy { $0.link == nil && $0.imageURL == nil },
             "hosted Markdown shows image destinations without loading them")
+        for alt in ["Map", ""] {
+            let linked = ComputerTask.formattedAnswer(
+                "**See**\n[![\(alt)](https://example.com/map)](https://example.com/page)")
+            let shown = String(linked.characters)
+            demand(
+                shown.hasPrefix("See\n") && shown.contains("https://example.com/map")
+                    && shown.contains("https://example.com/page")
+                    && linked.runs.allSatisfy { $0.link == nil && $0.imageURL == nil },
+                "linked images keep both addresses even without alt text")
+        }
     #endif
     // Creation payload: hosted desktop, computer use, read-only instructions, no key.
     let configuration = ComputerConfiguration()

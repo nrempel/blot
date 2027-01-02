@@ -558,6 +558,16 @@ struct ComputerFile: Codable, Equatable, Identifiable, Sendable {
 struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     #if canImport(Darwin)
         static func formattedAnswer(_ text: String) -> AttributedString {
+            // Foundation drops the inner destination of a linked image, or both
+            // destinations if its alt text is empty. Keep those lines lossless.
+            if text.contains("[![") {
+                var answer = AttributedString()
+                for (index, line) in text.components(separatedBy: "\n").enumerated() {
+                    if index > 0 { answer.append(AttributedString("\n")) }
+                    answer.append(line.contains("[![") ? AttributedString(line) : formattedAnswer(line))
+                }
+                return answer
+            }
             guard
                 let parsed = try? AttributedString(
                     markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
@@ -565,13 +575,17 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
             // Show destinations without making model-supplied links tappable.
             var answer = AttributedString()
             for (link, image, range) in parsed.runs[\.link, \.imageURL] {
-                if let image, parsed[range].characters.elementsEqual("\u{FFFC}") {
+                let label = String(parsed[range].characters)
+                if let image, label == "\u{FFFC}" {
                     answer.append(AttributedString(image.absoluteString))
-                    continue
+                } else {
+                    answer.append(AttributedString(parsed[range]))
+                    if let image, label != image.absoluteString {
+                        answer.append(AttributedString(" (\(image.absoluteString))"))
+                    }
                 }
-                answer.append(AttributedString(parsed[range]))
-                if let url = link ?? image, String(parsed[range].characters) != url.absoluteString {
-                    answer.append(AttributedString(" (\(url.absoluteString))"))
+                if let link, link != image, label != link.absoluteString {
+                    answer.append(AttributedString(" (\(link.absoluteString))"))
                 }
             }
             answer.link = nil
