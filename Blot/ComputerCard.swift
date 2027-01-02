@@ -246,9 +246,33 @@ private struct ComputerCard: View {
         .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
         if computers.canRepeat(task) {
             // On its own line so three controls never crowd one row.
-            Button("Do this every…", systemImage: "calendar.badge.clock") { computers.offer(task.id) }
-                .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
-                .accessibilityIdentifier("computer-repeat")
+            RepeatComputerAction(testServer: computers.testServer, inComposer: false) {
+                computers.offer(task.id)
+            }
+            .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
+            .accessibilityIdentifier("computer-repeat")
+        }
+    }
+}
+
+struct RepeatComputerAction: View {
+    let testServer: Bool
+    let inComposer: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if testServer {
+            Button(
+                inComposer ? "Repeat a computer task…" : "Do this every…",
+                systemImage: "calendar.badge.clock", action: action)
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(ComputerFailure.unsupportedScheduleLimit.message)
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button(
+                    inComposer ? "Run last computer task once…" : "Run once…",
+                    systemImage: "arrow.clockwise", action: action)
+            }
         }
     }
 }

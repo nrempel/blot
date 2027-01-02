@@ -263,10 +263,15 @@ assert "secrets." not in handoff and "upload-artifact" not in handoff
 assert "-configuration Release" in handoff
 assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK'" in handoff
 assert "SWIFT_OPTIMIZATION_LEVEL=-Onone" in handoff and "timeout-minutes: 14" in handoff
-assert handoff.index("build-for-testing") < handoff.index("simctl bootstatus") < handoff.index("test-without-building")
+build, test = handoff.split("test-without-building")
+assert build.index("python3 - <<'PY' &") < build.index("setup_pid=$!") < build.index("build-for-testing")
+assert build.index("|| build_status=$?") < build.index('wait "$setup_pid"') < build.index('exit "$build_status"')
+assert build.index('exit "$build_status"') < build.index('simctl bootstatus "$PHONE" -b')
 assert '["boot", phone]' not in handoff and "timeout-minutes: 8" in handoff
-assert handoff.count('-derivedDataPath "$RUNNER_TEMP/Handoff"') == 2
-assert handoff.count('-destination "platform=iOS Simulator,id=$PHONE"') == 2
+for phase in (build, test):
+    assert phase.count('-derivedDataPath "$RUNNER_TEMP/Handoff"') == 1
+assert "-destination 'generic/platform=iOS Simulator'" in build
+assert '-destination "platform=iOS Simulator,id=$PHONE"' in test
 assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/testSignedOutHandoff"]
 probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
 assert "testSignedOutHandoff" in probe and "capture(" not in probe
