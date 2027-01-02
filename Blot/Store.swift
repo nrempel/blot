@@ -1162,6 +1162,19 @@ final class Store: ObservableObject {
         }
     }
 
+    func clearWorkerHandoff(for taskID: UUID) {
+        for c in state.channels.indices {
+            for t in state.channels[c].turns.indices {
+                if let w = state.channels[c].turns[t].workers.firstIndex(where: { $0.handoffTask == taskID })
+                {
+                    state.channels[c].turns[t].workers[w].handoffTask = nil
+                    save()
+                    return
+                }
+            }
+        }
+    }
+
     /// Entry point for a BGContinuedProcessingTask expiration handler when iOS is about to
     /// stop an unfinished task. Hands off to OpenAI only when "Always keep going" is on,
     /// an API key is saved, and there is no ChatGPT plan pause. Otherwise pauses as today.

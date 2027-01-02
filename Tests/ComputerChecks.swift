@@ -1237,6 +1237,12 @@ private func checkComputerLiveFindings() async {
     let stoppedResult = await computers.handoffWorker(stopWorker.id, in: channelID)
     for _ in 0..<20 where !stoppedRemote { try? await Task.sleep(for: .milliseconds(10)) }
     demand(!stoppedResult && stoppedRemote, "stopping original worker during handoff cancels remote session")
+    if let stoppedTaskID = store.channel.computerTasks?.last?.id {
+        computers.remove(stoppedTaskID)
+        demand(
+            store.channel.turns.last?.workers.first?.canRetry == true,
+            "removing a stopped, deleted handoff with no answer restores local retry")
+    }
 
     // 10. Deleting the API key hides the feature and resets Always keep going.
     _ = await computers.disconnect(stopping: false)

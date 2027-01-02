@@ -554,6 +554,10 @@ struct ComputerSetup: Identifiable, Equatable {
         if store.state.channels[place.channel].computerTasks?.isEmpty == true {
             store.state.channels[place.channel].computerTasks = nil
         }
+        if task.answer.isEmpty && (task.remote == .deleted || (task.session == nil && task.creation != .sent))
+        {
+            store.clearWorkerHandoff(for: id)
+        }
         store.save()
         services.files.remove(task: id)
     }
