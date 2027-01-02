@@ -3057,6 +3057,14 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
 
+## Capped schedule creation · 2027-01-02 · Simulator only
+
+An authenticated request returned HTTP 400 `unknown_parameter` for `target.spend_control` (see [provider contract](providers.md)). A temporary Debug harness on the signed-in Simulator exercised the app’s schedule start path with an existing read-only example.com title result and a daily 9 AM draft. The app returned the specific per-run limit explanation, kept the draft and saved no job. The optional key was removed, ChatGPT stayed signed in and OpenAI listed zero sessions, automations and vaults.
+
+After confirming the refusal, Blot disabled new live schedules. On the signed-in Release Simulator, both the result card and Add explained the missing spending limit. Each opened **Use a computer** for the original request without a schedule picker. Cancel returned to the channel. No key was configured and neither flow ran a task.
+
+Portable tests check that even with a saved key there is no automatic run or schedule request. Only the scripted and local test servers exercise schedule creation, including the capped refusal without an uncapped fallback. Live creation, Run now, receipts and alerts remain blocked; no physical device was tested.
+
 ## 2027-01-02 · Change-only requests after a result
 
 The reminder fallback asks for explicit acceptance and links the saved date and Edit to the posted proposal. Portable tests cover cancellation, relaunch, ordinary reminders and the public GitHub check path. Strict Swift lint and project checks passed. The local Linux run passed RoutineChecks before the known WebPageChecks ISO-8859-1 assertion. Simulator verification pending. No device or notification delivery test.
