@@ -144,7 +144,7 @@ private struct ComputerCard: View {
             DisclosureGroup("How this was made") {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(task.sourceLabel).font(.footnote)
-                    if task.webResult || !task.approvedOrigins.isEmpty {
+                    if !task.approvedOrigins.isEmpty || (task.testServer != true && !task.steps.isEmpty) {
                         Text(
                             "Blot asked it only to read. Check before acting on web content. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
                         ).font(.footnote)

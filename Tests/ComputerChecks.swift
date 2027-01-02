@@ -135,6 +135,20 @@ private func demand(_ condition: Bool, _ message: String) {
 }
 
 @MainActor func checkComputer() async throws {
+    var supplied = ComputerTask(prompt: "Count these colors: red, green, blue.")
+    supplied.creation = .confirmed
+    supplied.state = .ready
+    supplied.messages = [.init(id: "count", text: "3", done: true, final: true)]
+    supplied.spent = 7
+    demand(supplied.answerLabel == "Answer", "a hosted computer can answer from supplied text")
+    let archived = try JSONDecoder().decode(ComputerTask.self, from: JSONEncoder().encode(supplied))
+    demand(
+        archived.kind == nil && archived.answer == "3" && archived.answerLabel == "Answer"
+            && archived.sourceLabel.contains("billed to your OpenAI account") && archived.spent == 7,
+        "saved computer tasks without an explicit kind retain the answer, payer and cost")
+    supplied.state = .paused
+    demand(supplied.answerLabel == "Partial result", "partial computer answers use neutral headings")
+
     var background = ComputerTask(prompt: "Suggest three snacks", kind: .keepGoing)
     demand(!background.sourceLabel.contains("billed"), "no charge implied before confirmation")
     background.creation = .confirmed
@@ -148,16 +162,18 @@ private func demand(_ condition: Bool, _ message: String) {
             "non-browser work is not attributed to the web")
     }
     background.decisions = [.init(origin: "https://example.com", approved: true, date: .now)]
-    demand(!background.webResult, "permission alone does not establish a browser visit")
+    demand(background.answerLabel == "Partial result", "permission alone does not establish a browser visit")
     background.spent = 7
     background.steps = [.init(id: "visit", title: "Read a page")]
     demand(
         background.sourceLabel.contains("billed to your OpenAI account")
-            && background.answerLabel == "Partial result · from the web",
-        "browser work identifies web content separately from billing")
+            && background.answerLabel == "Partial result"
+            && background.approvedOrigins == ["https://example.com"] && background.steps.count == 1,
+        "browser history and billing stay separate from answer attribution")
     background.testServer = true
     demand(
-        background.sourceLabel == "Test server on this Mac · not OpenAI" && !background.webResult,
+        background.sourceLabel == "Test server on this Mac · not OpenAI"
+            && background.answerLabel == "Partial result",
         "the local fixture isn't paid or real web activity")
     #if canImport(Darwin)
         let formatted = ComputerTask.formattedAnswer("**Try** `items[0]` [here](https://example.com/)")
