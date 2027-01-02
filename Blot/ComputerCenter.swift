@@ -320,6 +320,8 @@ struct ComputerSetup: Identifiable, Equatable {
             identity = found
             connected = true
             loaded = true
+            for active in following.values { active.cancel() }
+            following.removeAll()
             await findStrays()
             return nil
         } catch let failure as ComputerFailure {
