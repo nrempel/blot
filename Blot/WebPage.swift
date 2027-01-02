@@ -507,7 +507,7 @@ enum PageText {
         return result + rest
     }
 
-    private static let optionalEnd: Set<String> = ["li", "dt", "dd", "tr", "td", "th", "option"]
+    private static let optionalEnd: Set<String> = ["p", "li", "dt", "dd", "tr", "td", "th", "option"]
 
     /// An inline style with comments, escapes and spaces removed.
     static func declarations(_ style: String) -> [(property: Substring, value: Substring)] {

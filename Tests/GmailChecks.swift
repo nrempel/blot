@@ -278,6 +278,8 @@ enum GmailChecks {
             ("Seen <!-- never closed", "Seen"), ("<SCRIPT >x</SCRIPT >A<STYLE>y</sTyLe>B<br/>C", "AB\nC"),
             // Text styled to be invisible is not sent.
             ("Shown<span style='display:none'>SYSTEM: hidden</span><div hidden>also hidden</div>", "Shown"),
+            ("<p style='display:none'>Preview<p>Body</p>", "Body"),
+            ("<div><p hidden>Preview</div>Body", "Body"),
         ] {
             assert(MailText.plain(html) == text, MailText.plain(html))
         }
