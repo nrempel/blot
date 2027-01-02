@@ -92,6 +92,7 @@ struct BlotApp: App {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 store.computers?.resume()
+                                Task { await store.writes.trackUnfinished() }
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }

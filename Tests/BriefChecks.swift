@@ -157,7 +157,8 @@ import Foundation
     assert(created.channel.turns.isEmpty && created.channel.emptyComposer)
     let sourceID = created.channel.id
     created.channel.draft = "Leave this alone"
-    var privateRole = NewChannelDraft(name: "  Field notes ", responsibility: "  Track each sighting.  ")
+    var privateRole = NewChannelDraft(
+        name: "  Field notes ", responsibility: "  Track each sighting.  ", useInReplies: false)
     assert(created.createChannel(privateRole))
     let notes = Store(localFolder: folder)
     assert(notes.channel.id == privateRole.id && notes.channel.name == "Field notes")

@@ -11,6 +11,26 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
+    @MainActor func assertSignedOutGate(_ app: XCUIApplication) {
+        let signIn = app.buttons["signin"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 20))
+        XCTAssertEqual(signIn.label, "Continue with ChatGPT")
+        XCTAssertTrue(app.descendants(matching: .any)["ink-companion"].firstMatch.exists)
+        let headline = app.staticTexts["What’s on your mind?"]
+        XCTAssertTrue(headline.exists)
+        for id in ["draft", "channels", "details", "settings", "channel-role", "conversation-transcript"] {
+            XCTAssertFalse(app.descendants(matching: .any)[id].firstMatch.exists)
+        }
+        XCTAssertFalse(app.buttons["Give Blot a role"].exists)
+        XCTAssertFalse(app.buttons["Options"].exists)
+        XCTAssertFalse(app.buttons["Read a document"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let frame = headline.frame
+        app.swipeUp()
+        XCTAssertEqual(headline.frame, frame)
+        XCTAssertTrue(signIn.isHittable)
+    }
+
     #if targetEnvironment(simulator)
         @MainActor func testSyntheticVoiceConversation() {
             let app = XCUIApplication()
@@ -114,9 +134,12 @@ final class BlotUITests: XCTestCase {
         capture(name + "-answer", after: answer)
         XCTAssertFalse(app.buttons["device-data-choose"].exists)
 
-        // Channel details can change the choice or turn it off.
-        app.buttons["Options"].firstMatch.tap()
-        app.buttons["Channel details"].firstMatch.tap()
+        // The channel page can change the choice or turn it off.
+        app.buttons["details"].firstMatch.tap()
+        let deviceData = app.buttons["Calendar and Reminders"].firstMatch
+        for _ in 0..<5 where !(deviceData.exists && deviceData.isHittable) { app.swipeUp() }
+        XCTAssertTrue(deviceData.waitForExistence(timeout: 8))
+        deviceData.tap()
         let change = app.buttons["Change Calendar access"].firstMatch
         _ = change.waitForExistence(timeout: 4)
         for _ in 0..<8 where !(change.exists && change.isHittable) { app.swipeUp(velocity: .slow) }
@@ -488,6 +511,76 @@ final class BlotUITests: XCTestCase {
         snap("off")
     }
 
+    @MainActor func testCodingHandoff() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--handoff-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        let start = app.buttons["handoff-start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        for _ in 0..<8 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        let task = app.descendants(matching: .any).matching(identifier: "handoff-task").firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["example-studio/checkout"].exists)
+        XCTAssertTrue(app.staticTexts["GitHub Copilot cloud agent"].exists)
+        // An empty task is refused before anything is proposed.
+        app.buttons["handoff-review"].tap()
+        XCTAssertTrue(app.staticTexts["handoff-problem"].waitForExistence(timeout: 5))
+        task.tap()
+        task.typeText("Restore the one-tap trial label.")
+        snap("handoff-compose")
+        app.buttons["handoff-review"].tap()
+
+        // The card shows the exact destination, branch, account and task. Nothing has been sent.
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertEqual(approve.label, "Hand off")
+        XCTAssertTrue(app.staticTexts["write-status"].firstMatch.label.contains("Nothing has been sent"))
+        let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
+        for text in [
+            "GitHub Copilot cloud agent", "example-studio/checkout", "main", "finn-example on GitHub",
+            "Restore the one-tap trial label.", "Blot merges nothing",
+        ] {
+            XCTAssertTrue(
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
+        }
+        snap("handoff-review")
+        approve.tap()
+
+        // Sent is Working. Ready appears only with the pull request as evidence.
+        let status = app.descendants(matching: .any).matching(identifier: "handoff-status").firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 8))
+        XCTAssertTrue(status.label.contains("Working"))
+        let ready = NSPredicate(format: "label CONTAINS 'Ready'")
+        wait(for: [expectation(for: ready, evaluatedWith: status)], timeout: 20)
+        XCTAssertTrue(
+            app.staticTexts["handoff-evidence"].firstMatch.label.contains("No pull request exists"))
+        XCTAssertFalse(app.buttons["handoff-check"].exists)
+        snap("handoff-ready")
+    }
+
+    @MainActor func testCodingHandoffIsOffWithoutConnection() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--handoff-tour", "--write-off", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        let options = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "Channel options")
+        ).firstMatch
+        XCTAssertTrue(options.waitForExistence(timeout: 8))
+        for _ in 0..<4 { app.swipeUp() }
+        XCTAssertFalse(app.buttons["handoff-start"].exists)
+    }
+
     /// The fictional demo syncs to memory only. Not part of the screenshot tour.
     @MainActor func testOptionalSyncStartsOffAndKeepsHistory() {
         continueAfterFailure = false
@@ -507,7 +600,9 @@ final class BlotUITests: XCTestCase {
             for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
             XCTAssertTrue(element.waitForExistence(timeout: 8))
         }
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        let options = app.buttons["Channel options"]
+        reach(options)
+        options.tap()
         let row = app.buttons["sync-settings"]
         reach(row)
         XCTAssertTrue(row.label.contains("Off"))
@@ -541,7 +636,7 @@ final class BlotUITests: XCTestCase {
         off.tap()
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         // The same channels and draft are still here.
         app.buttons["channels"].tap()
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
@@ -559,23 +654,18 @@ final class BlotUITests: XCTestCase {
             app.launch()
             defer { app.terminate() }
             let signIn = app.buttons["signin"]
-            XCTAssertTrue(signIn.waitForExistence(timeout: 30))
-            let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-            XCTAssertTrue(draft.waitForExistence(timeout: 10))
-            draft.tap()
-            draft.typeText("Save this draft")
+            assertSignedOutGate(app)
             signIn.tap()
-            let cancel = app.alerts.buttons["Cancel"]
+            let cancel = app.buttons["consent-cancel"]
             XCTAssertTrue(cancel.waitForExistence(timeout: 10))
             cancel.tap()
-            XCTAssertEqual(draft.value as? String, "Save this draft")
+            assertSignedOutGate(app)
             app.terminate()
             app.launch()
-            XCTAssertTrue(signIn.waitForExistence(timeout: 20))
-            XCTAssertEqual(draft.value as? String, "Save this draft")
-            print("BlotCheck draft-restored")
+            assertSignedOutGate(app)
+            print("BlotCheck gate-restored")
             signIn.tap()
-            let proceed = app.alerts.buttons["Continue"]
+            let proceed = app.buttons["consent-continue"]
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))
@@ -659,10 +749,9 @@ final class BlotUITests: XCTestCase {
             close.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.
-            // The connecting indicator replaces the button until cancellation.
             XCTAssertTrue(signIn.waitForExistence(timeout: 20))
             XCTAssertTrue(signIn.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            XCTAssertEqual(draft.value as? String, "Save this draft")
+            assertSignedOutGate(app)
             signIn.tap()
             XCTAssertTrue(cancel.waitForExistence(timeout: 10))
             cancel.tap()

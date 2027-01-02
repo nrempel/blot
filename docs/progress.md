@@ -2377,6 +2377,13 @@ Added a generic decision record for actions outside Blot, an inline card and two
 - Verified locally in the iPhone 17 Simulator with Xcode’s unsigned build, signed out, fictional data: `xcodebuild build-for-testing`, and `testWriteApproval`, `testUnconfirmedWriteIsChecked`, `testWriteIsOffWithoutConnection` and `testWriteApprovalAtLargestTextSize`, which reaches all three actions at the largest accessibility size. Looked at the card pending, edited, completed, unconfirmed and gated off in light mode, pending in dark mode and at the largest accessibility size. No hosted tour.
 - Unverified: any real GitHub request or response, real authorization, revocation and organization policy, Keychain storage for a write grant, two devices acting on one decision, VoiceOver focus order on a device, Reduce Motion and Increase Contrast. Nothing yet proposes a decision from a model response. That needs its own tool definition and review.
 
+## Hand off to a coding agent (gated, stubbed only)
+
+Researched the documented ways to give a repository task to an agent the person already uses and recorded them in [coding-handoff.md](research/coding-handoff.md). GitHub’s agent tasks API for Copilot cloud agent is the only documented path that works from the phone with a user token. Codex cloud tasks have no documented start interface for another app. Added that API as a third write adapter with read-only status and pull request evidence, an entry on the channel page and a composer. It is off in every build: the default capability excludes the adapter and no write-capable connection exists. A Debug-only stand-in behind `--tour --handoff-tour` answers from memory and says nothing was sent.
+
+- Verified with `scripts/test.sh` and strict swift-format on Linux, stubbed HTTP only: exact request and single send, repeated and stale approval, access lost before sending and before a check, access for another repository, all eight task states, one read per unfinished hand-off when Blot comes to the foreground with settled, unsent, unconfirmed and archived ones left alone, failure and missing evidence never Ready, evidence only from the approved repository, unsafe branch names never requested, timeout then reconciliation without a second `POST`, refusals, gates and the credential staying out of the saved workspace.
+- Unverified: any real GitHub request, the preview API’s actual shapes, plan and organization policy, a real authorization or Keychain grant, revocation, background checks, VoiceOver on a device. The two new UI tests (`testCodingHandoff`, `testCodingHandoffIsOffWithoutConnection`) were written on Linux and have not been run, and the composer and card have not been looked at in the simulator.
+
 ## Accessibility pass on main screens
 
 Audited the conversation, channel brief, sidebar/channels, Needs you, settings/details, Work and results, and sign-in screens in the iPhone 17e Simulator (iOS 26.5) with `XCUIApplication.performAccessibilityAudit` and visual inspection under Increase Contrast and largest accessibility Dynamic Type (`AX5`). Kept PR #4’s four large-text layouts untouched.
@@ -2564,6 +2571,13 @@ Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChe
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
 
+## 2027-01-02 — D8 Settings and consent
+
+- Settings opens from the sidebar and keeps ChatGPT account, model, usage, connections, privacy and about together. Connections separates GitHub, the existing connector list and the optional OpenAI API key home. API-key entry and paid execution are not enabled by D8.
+- Plan authorization, GitHub and web search reuse one consent design. Cancelling sends nothing. The sign-in browser mechanism is unchanged. Account and limit notices are available for D6, and Keychain recovery offers **Try again**.
+- On Ubuntu, Swift parsing, strict swift-format lint, the D8 portable checks, and the standalone project, device-runbook, delegation, fake-response and job checks passed. The full `scripts/test.sh` run stopped after the D8 checks at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`.
+- The macOS compile, Simulator UI tests, default-size screen fit and physical-device sign-in are not verified by this run.
+
 ## Live Simulator daily-driver pass (187ddad)
 
 Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. These results are Simulator-only; none were verified on a physical device.
@@ -2596,6 +2610,19 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Scheduled jobs (#74):** **Pass** — **Do this every…** created a live daily automation (noting OpenAI refused a per-run spend limit on the automation target, falling back to per-run checks). Two **Run now** invocations completed and logged dated receipts (`No changes reported.`, about `$0.01` each, `$0.02` total). **Pause**, **Resume** and **Delete job…** → **Delete the schedule on OpenAI** all succeeded.
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
+
+## 2027-01-02 — D4 channel page
+
+- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
+- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
+- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
+
+## January 2, 2027 — D3: one Attention list and the sign-in gate
+
+- On Linux, the targeted portable Attention and intent checks passed, including grouping, ordering, stale notices, mute and archive rules, and keeping decisions pending when updates are read. The actual Debug `--tour --brief-tour` workspace returned one **Needs you** item.
+- `scripts/test.sh` parsed the Swift sources and compiled the portable suite, then stopped at the known Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. The remaining Python checks ran separately.
+- Strict `swift-format` lint on the changed Swift files and `python3 Tests/Project.py` passed. The project budgets now allow 50 alerts and 44 toggles.
+- macOS compilation is pending PR CI, and Simulator UI tests need a separate CI run. The revised UI tests cover the split sidebar, the Attention pill at the largest text size, search, and the non-scrolling sign-in gate through cancellation, refusal, relaunch, and browser handoff. No Simulator or physical-device results are claimed here.
 
 ## 2027-01-02 — D5 evidence cards
 
@@ -2632,3 +2659,15 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
+
+## Live Simulator regression pass — redesign batch 1 (261861a)
+
+Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
+
+- **Debug and Release launch: Pass.** Both builds installed over the existing app and launched without a crash. Keychain sign-in survived (`session-renewed`, `models-loaded`).
+- **Streaming, Stop, and relaunch reconciliation: Pass.** A live prompt showed `Working · ChatGPT is responding`. Relaunching mid-stream showed `Paused · Since you left`, then `Needs you · OpenAI started responding. No answer was saved. No automatic retry.` with **Review retry**. Stopping a second stream from the expanded **Working** card showed `Stopped · Stopped receiving on this iPhone. Usage may still count.` Follow-up and worker redirection during active work were not verified.
+- **D6 composer and computer setup: Pass for the paths exercised.** The **+** opened the grouped **Add** sheet (**Photo**, **File**, **Link or source**, **More**). **Send** stayed a send control during streaming. **Use a computer…** prompted `Write what the computer should look up first.` with an empty draft and opened setup with a filled draft, showing **Who pays and what it can do** and **Set up your own API key**. Drafts survived closing sheets and switching channels. Not verified: opening every Add item, draft restoration after relaunch, and the key-configured flow. No live computer task was run because `BLOT_TEST_OPENAI_API_KEY` was unset in the test shell.
+- **D5 status words: Pass.** All five appeared live: **Working**, **Needs you**, **Paused**, **Ready**, and **Stopped**. Source taps and VoiceOver labels were not verified.
+- **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
+- **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
+- **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.
