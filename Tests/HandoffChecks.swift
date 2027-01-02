@@ -26,7 +26,7 @@ import Foundation
     static let page = "https://github.com/example-studio/checkout/copilot/tasks/task-1"
     static let prompt = "Restore the one-tap trial label."
 
-    static func started(_ id: String = "task-1", repo: String = repo) -> String {
+    static func started(_ id: String = "task-1", repo: String = "example-studio/checkout") -> String {
         #"{"id":"\#(id)","html_url":"https://github.com/\#(repo)/copilot/tasks/\#(id)","state":"queued"}"#
     }
 
@@ -81,6 +81,7 @@ import Foundation
         try await revoked()
         try await unconfirmed()
         try await refused()
+        try await foreground()
         try gates()
         print("Coding hand-off approval, status, evidence, recheck and gate checks passed")
     }
@@ -264,6 +265,52 @@ import Foundation
             assert(item.phase == .notSent && item.receipt == nil && item.progress == nil, "\(status)")
             assert(item.note?.contains("Nothing was sent") == true && !desk.follows(item))
         }
+    }
+
+    static func foreground() async throws {
+        let (box, wire, gate, desk) = setup()
+        let working = try await sent(box, wire, desk)
+        let finished = try await sent(box, wire, desk)
+        wire.replies = [.status(200, task("failed"))]
+        await desk.track(finished)
+        let waiting = try propose(box, desk)
+        let unsure = try propose(box, desk)
+        wire.replies = [.fail(.timedOut)]
+        await desk.approve(unsure, revision: desk.proposal(unsure)!.revision)
+        assert(desk.proposal(unsure)!.phase == .unconfirmed)
+        let before = wire.requests.count
+        let asked = gate.asked
+
+        // Coming forward looks once at the hand-off that can still change, and at nothing else.
+        wire.replies = [.status(200, task("waiting_for_user"))]
+        await desk.trackUnfinished()
+        assert(wire.requests.count == before + 1 && wire.requests.last?.httpMethod == "GET")
+        assert(gate.asked == asked + 1 && wire.posts.count == 3)
+        assert(desk.proposal(working)!.progress?.status == .needsYou)
+        assert(desk.proposal(finished)!.progress?.status == .stopped)
+        assert(desk.proposal(waiting)!.phase == .pending && desk.proposal(unsure)!.phase == .unconfirmed)
+
+        // Each return looks again while it is unfinished, and stops once it is settled.
+        wire.replies = [.status(200, task("cancelled"))]
+        await desk.trackUnfinished()
+        await desk.trackUnfinished()
+        assert(wire.requests.count == before + 2 && desk.proposal(working)!.progress?.status == .stopped)
+
+        // Without access nothing is requested, and an archived channel is left alone.
+        let (other, line, door, second) = setup()
+        let id = try await sent(other, line, second)
+        other.state.channels[0].archived = true
+        await second.trackUnfinished()
+        assert(line.requests.count == 1 && second.proposal(id)!.progress == nil)
+        other.state.channels[0].archived = nil
+        door.lease = nil
+        await second.trackUnfinished()
+        assert(line.requests.count == 1 && second.proposal(id)!.progress?.status == .paused)
+
+        // No capability, no look.
+        let off = WriteChecks.desk(other, line, nil)
+        await off.trackUnfinished()
+        assert(line.requests.count == 1)
     }
 
     static func gates() throws {

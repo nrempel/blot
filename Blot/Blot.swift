@@ -55,6 +55,7 @@ struct BlotApp: App {
                             if value == .active {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
+                                Task { await store.writes.trackUnfinished() }
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }

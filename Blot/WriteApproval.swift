@@ -291,7 +291,7 @@ struct WriteProblem: LocalizedError, Equatable {
     static let settling: TimeInterval = 60
 
     let capability: WriteCapability?
-    private let read: () -> Workspace
+    let read: () -> Workspace
     let change: (UUID, (inout WriteProposal) -> Void) -> Void
     /// Returns false when the change is not on disk.
     let persist: () -> Bool

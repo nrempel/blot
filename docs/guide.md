@@ -385,7 +385,7 @@ When a later build can open a pull request or post a comment on GitHub, the deci
 | **Edit** | Changes the title or text. The destination and account are fixed. An edited card needs its own decision. |
 | **Decline** | Closes the decision. Nothing is sent. |
 
-A later build may also offer **Hand off to coding agent** in the details of a channel that follows a repository. It gives a task to GitHub Copilot cloud agent on your own Copilot plan. The card shows the agent, repository, branch, account and exact task before anything is sent. Afterwards it shows Working, Needs you, Paused, Ready or Stopped, and links the pull request once GitHub reports one. Blot checks only while the card is on screen. This is also off in every build today.
+A later build may also offer **Hand off to coding agent** in the details of a channel that follows a repository. It gives a task to GitHub Copilot cloud agent on your own Copilot plan. The card shows the agent, repository, branch, account and exact task before anything is sent. Afterwards it shows Working, Needs you, Paused, Ready or Stopped, and links the pull request once GitHub reports one. Blot checks while the card is on screen and once when you return to Blot. This is also off in every build today.
 
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 

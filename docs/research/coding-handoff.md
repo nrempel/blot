@@ -34,7 +34,7 @@ A third adapter on the existing [write approval](../providers.md#github-writes) 
 2. **Compose.** One sheet with the fixed destination, repository and account, an editable branch (default `main`) and the task text. **Review** saves a pending decision. Nothing is sent.
 3. **Approve.** The inline card shows To, Repository, Branch, Account, the exact Task and the effect, including who is billed. **Hand off** approves that revision once. Blot saves, asks for access again for that account and repository, saves again, then sends one request with `prompt`, `base_ref` and `create_pull_request: true`.
 4. **Result.** Only `201` with a task page inside the approved repository counts as sent. A timeout or server error is “not confirmed” and is never retried. The check lists the repository’s recent tasks and matches prompt and branch.
-5. **Follow.** While the card is on screen Blot reads the task every 45 seconds, or on **Check now**. Access is requested again for every read.
+5. **Follow.** While the card is on screen Blot reads the task every 45 seconds, or on **Check now**. Each time Blot comes to the foreground it also looks once at every unfinished hand-off, up to ten, in channels that are not archived. Access is requested again for every read.
 
 | GitHub state | Blot status |
 | --- | --- |
@@ -51,14 +51,14 @@ Everything the service returns is treated as data. Branch names from a task are 
 
 ## Limits of the prototype
 
-- Nothing runs while Blot is closed. Status changes are seen on the next look.
+- Nothing runs while Blot is closed. Status changes are seen when Blot next comes forward or the card is on screen.
 - Reconciliation after a timeout matches prompt and branch, not the creator. An identical task started by someone else in the same minutes would be accepted as the answer.
-- The branch is typed, not read from GitHub. A wrong name is refused by GitHub and shown as not sent.
+- The branch is typed, not read from GitHub. A wrong name is refused by GitHub and shown as not sent. Reading the default branch, with typed input as the fallback, is planned once a GitHub connection exists.
 - No model proposes a hand-off. Only the person starts one.
 - Follow-up replies to the agent, stopping a task and choosing a model or custom agent are not built.
 
 ## Verified and unverified
 
-Verified with `scripts/test.sh` against stubbed HTTP: the exact request, single send, stale and repeated approval, access lost before sending and before a check, access for another repository, every state mapping, failure never Ready, pull request evidence only from the approved repository, unconfirmed then found without a second `POST`, refusals, the capability gate and the credential staying out of the saved workspace.
+Verified with `scripts/test.sh` against stubbed HTTP: the exact request, single send, stale and repeated approval, access lost before sending and before a check, access for another repository, every state mapping, one look per unfinished hand-off on foreground and none for settled, unsent or unconfirmed ones, failure never Ready, pull request evidence only from the approved repository, unconfirmed then found without a second `POST`, refusals, the capability gate and the credential staying out of the saved workspace.
 
 Unverified: any real GitHub request or response, the preview API’s actual shapes and limits, plan and organization policy refusals, a real authorization and Keychain grant, revocation, and whether `create_pull_request` always yields a pull request artifact.

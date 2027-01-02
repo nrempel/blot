@@ -324,6 +324,17 @@ extension WriteDesk {
             && capability?.adapters[proposal.adapter] is WriteTracking
     }
 
+    /// The most hand-offs looked at when Blot comes forward.
+    static let foregroundLooks = 10
+
+    /// One look at each unfinished hand-off when Blot comes to the foreground. Reads only.
+    /// Settled, unsent and unconfirmed decisions are left alone, as are archived channels.
+    func trackUnfinished() async {
+        let open = read().channels.filter { $0.archived != true }.flatMap { $0.writes ?? [] }
+            .filter(follows).sorted { $0.updated > $1.updated }.prefix(Self.foregroundLooks)
+        for item in open { await track(item.id) }
+    }
+
     /// Ask the service how the work is going. Reads only, with access checked again first.
     func track(_ id: UUID) async {
         guard !busy.contains(id), let current = proposal(id), follows(current), let seal = current.sealed,
