@@ -62,6 +62,7 @@ enum Sheet: Identifiable {
     case brief(item: UUID? = nil)
     case briefEntry(Capture)
     case channels
+    case computer(ComputerSetup)
     case consent(SearchConsent?)
     case details
     case docsWatch(DocsWatch)
@@ -98,6 +99,7 @@ enum Sheet: Identifiable {
         case .brief: "brief"
         case .briefEntry(let capture): "briefEntry-" + capture.item.id.uuidString
         case .channels: "channels"
+        case .computer(let setup): "computer-" + setup.id.uuidString
         case .consent: "consent"
         case .details: "details"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
@@ -131,7 +133,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .microsoft, .voice: true
+        case .accounts, .computer, .microsoft, .voice: true
         default: false
         }
     }

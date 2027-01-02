@@ -11,10 +11,13 @@ extension BlotUITests {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
         draft.typeText("General question")
-        XCTAssertTrue(app.buttons["assignment"].waitForExistence(timeout: 5))
-        app.buttons["assignment"].tap()
+        let assignment = app.buttons["assignment"]
+        XCTAssertTrue(assignment.waitForExistence(timeout: 5))
+        XCTAssertTrue(assignment.label.contains("Working"))
+        let menu = app.buttons["assignment-menu"]
+        menu.tap()
         let reply = app.buttons["reply-Checkout review"]
-        if !reply.isHittable { app.swipeUp() }
+        XCTAssertTrue(reply.waitForExistence(timeout: 5))
         reply.tap()
         XCTAssertTrue(app.buttons["Clear reply"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["send"].isEnabled)
@@ -24,9 +27,11 @@ extension BlotUITests {
         XCTAssertEqual(draft.value as? String, "General question")
         XCTAssertTrue(app.staticTexts["Only look at iOS"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Clear reply"].exists)
+        if !assignment.isHittable { app.swipeDown() }
+        assignment.tap()
         let thread = app.descendants(matching: .any).matching(identifier: "thread-Checkout review").firstMatch
         XCTAssertTrue(thread.waitForExistence(timeout: 8))
-        if !thread.isHittable { app.swipeDown() }
+        if !thread.isHittable { app.swipeUp() }
         thread.tap()
         let replyDraft = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
         capture("01-thread", after: replyDraft)
@@ -40,6 +45,9 @@ extension BlotUITests {
         let studio = app.buttons["channel-Studio"]
         XCTAssertTrue(studio.waitForExistence(timeout: 5))
         studio.tap()
+        let missing = app.staticTexts["missing-coverage"]
+        XCTAssertTrue(missing.waitForExistence(timeout: 8))
+        XCTAssertTrue(missing.label.contains("Analytics access expired"))
         let keep = app.buttons["Use current findings"]
         XCTAssertTrue(keep.waitForExistence(timeout: 8))
         if !keep.isHittable { app.swipeUp() }
@@ -47,9 +55,10 @@ extension BlotUITests {
         keep.tap()
         XCTAssertFalse(keep.exists)
         XCTAssertFalse(app.buttons["Open PR"].exists)
+        if !menu.isHittable { app.swipeDown() }
+        menu.tap()
         let reminder = app.buttons["reminder"]
         XCTAssertTrue(reminder.waitForExistence(timeout: 5))
-        if !reminder.isHittable { app.swipeUp() }
         reminder.tap()
         XCTAssertTrue(app.staticTexts["preview-only"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Set reminder"].exists)
@@ -97,7 +106,10 @@ extension BlotUITests {
         match.tap()
         let reply = app.descendants(matching: .any).matching(identifier: "thread-draft").firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["We’re counting shorebirds on Saturday at 7 AM."].exists)
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["answer-menu"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["assignment"].exists)
         XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 8))
         app.buttons["channels"].tap()
         let general = app.buttons["channel-General"]

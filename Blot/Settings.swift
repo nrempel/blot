@@ -78,8 +78,9 @@ private struct ConnectionsSettingsView: View {
             }
             Section("OpenAI API key (optional)") {
                 Text(
-                    "Not available in this build. Separately authorized hosted computer, browser and scheduled jobs use a device-local Keychain key billed to your OpenAI API organization, never your ChatGPT plan. Ordinary chat never uses this key."
+                    "Separately authorized hosted computer, browser and scheduled jobs use a device-local Keychain key billed to your OpenAI API organization, never your ChatGPT plan. Ordinary chat never uses this key."
                 )
+                Text("Set up or remove your key under Use a computer in the composer’s add menu.")
             }
         }
         .navigationTitle("Connections")
@@ -219,7 +220,7 @@ struct AccountPicker: View {
             loading = false
         }
         .confirmationDialog(
-            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone.",
+            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone. Your OpenAI API key stays here too. Remove it under Use a computer.",
             isPresented: $signingOutCurrent, titleVisibility: .visible
         ) {
             Button("Sign out", role: .destructive) {
