@@ -19,6 +19,9 @@ for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
     assert banned not in suggester, "Channel suggestions must stay on device"
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+assert info["NSSupportsLiveActivities"] is True
+assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert [scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["blot"]
 assert Path("Blot/Info.plist").read_text().count("<key>NSMicrophoneUsageDescription</key>") == 1
 assert "on this iPhone" in info["NSMicrophoneUsageDescription"]
 # Dictation and voice conversations need only the microphone, and audio never leaves the iPhone.
@@ -35,7 +38,9 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
-share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
+share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
+assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+share = share_info["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
 assert share["NSExtensionAttributes"]["NSExtensionJavaScriptPreprocessingFile"] == "Article"
@@ -46,6 +51,10 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+widgets = plistlib.loads(Path("Widgets/Info.plist").read_bytes())
+assert widgets["NSExtension"] == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+assert widgets["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert plistlib.loads(Path("Widgets/BlotWidgets.entitlements").read_bytes()) == entitlements
 base = Path("Config/Base.xcconfig").read_text().splitlines()
 assert "BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)" in base
 assert "BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)" in base
@@ -131,6 +140,7 @@ assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request",
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
+assert "      - 'Widgets/**'\n" in native_events.split("  workflow_dispatch:", 1)[0]
 assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
 assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
 for workflow in ["simulator", "tour", "sign-in"]:
