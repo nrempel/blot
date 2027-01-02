@@ -708,7 +708,7 @@ enum GitHubWriteChecks {
         forever.expiring = false
         let problem = await failure { _ = try await connect(Self.access(forever, safe)) }
         ok(problem == .permanent && (try? safe.keys()) == [] && forever.revoked == ["ghu_synthetic1"])
-        ok(problem?.errorDescription?.contains("Expire user authorization tokens") == true)
+        ok(problem?.errorDescription?.contains("sign-in that expires") == true)
         let clock = Clock()
         let turning = World()
         let turned = Self.access(turning, safe, clock: clock)

@@ -118,7 +118,7 @@ struct ConnectionDirectory: View {
                     if store.gmailConfigured { gmail }
                     if store.microsoftConfigured { microsoft }
                 }
-                if showsGitHub { gitHub }
+                if github.configured || publishes { gitHub }
                 if fictional {
                     Text("Real server connections aren’t available in the fictional tour.")
                 } else {
@@ -131,6 +131,13 @@ struct ConnectionDirectory: View {
                 Text(footer)
             }
             Section {
+                if !github.configured && !publishes {
+                    if github.unreadable || !github.accounts.isEmpty {
+                        NavigationLink("Manage saved access") { GitHubPage() }
+                    } else if let repo = channel.repo {
+                        Button("Stop using \(repo)", role: .destructive) { store.detachSource() }
+                    }
+                }
                 NavigationLink("Advanced") { AdvancedConnections() }
                     .accessibilityIdentifier("connections-advanced")
             }
@@ -224,11 +231,6 @@ struct ConnectionDirectory: View {
     }
 
     private var publishes: Bool { GitHubWriteAccess.device != nil && !store.tour }
-
-    /// Hidden only when there is nothing to connect, change or turn off.
-    private var showsGitHub: Bool {
-        github.configured || publishes || github.unreadable || !github.accounts.isEmpty || channel.repo != nil
-    }
 
     private var gitHub: some View {
         let bound = github.account(for: channel.id)

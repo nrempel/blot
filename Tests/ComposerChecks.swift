@@ -25,6 +25,7 @@ import Foundation
         assert(Channel.webLink(" https://example.com/trip?day=2 \n") == "https://example.com/trip?day=2")
         for copied in [
             nil, "", "Dinner at 7", "example.com", "https://", "mailto:a@example.com", "https://a.example b",
+            "https://user@example.com",
         ] {
             assert(Channel.webLink(copied) == nil)
         }

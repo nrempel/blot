@@ -38,7 +38,7 @@ extension Channel {
         guard let text = copied?.trimmingCharacters(in: .whitespacesAndNewlines),
             !text.contains(where: \.isWhitespace), text.utf8.count <= 2048,
             let url = URLComponents(string: text), ["https", "http"].contains(url.scheme?.lowercased()),
-            url.host?.isEmpty == false
+            url.host?.isEmpty == false, url.user == nil, url.password == nil
         else { return nil }
         return text
     }

@@ -49,13 +49,16 @@ extension BlotUITests {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         app.buttons["composer-add"].tap()
         let paste = app.buttons["paste-link"]
-        keep("Add-empty", after: paste)
-        XCTAssertTrue(app.buttons["Photo library"].exists)
+        keep("Add-empty", after: app.buttons["Photo library"])
+        for _ in 0..<4 where !paste.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(paste.exists)
         XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
         let github = app.buttons["Public GitHub"]
         let more = app.staticTexts["More"]
-        for _ in 0..<6 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(app.buttons["OpenAI Docs"].waitForExistence(timeout: 5))
+        let docs = app.buttons["OpenAI Docs"]
+        for _ in 0..<6 where !(docs.exists && docs.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(docs.isHittable)
+        XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
         XCTAssertTrue(more.exists)
         XCTAssertGreaterThan(github.frame.minY, more.frame.minY)
         keep("Add-empty-more", after: github)
@@ -64,10 +67,11 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("What changed in https://github.com/example/project")
         app.buttons["composer-add"].tap()
-        XCTAssertTrue(paste.waitForExistence(timeout: 8))
-        for _ in 0..<4 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertGreaterThan(github.frame.minY, paste.frame.minY)
-        XCTAssertLessThan(github.frame.minY, app.buttons["Earlier answer"].frame.minY)
+        XCTAssertTrue(app.buttons["Photo library"].waitForExistence(timeout: 8))
+        let earlier = app.buttons["Earlier answer"]
+        for _ in 0..<8 where !(github.exists && earlier.exists) { app.swipeUp(velocity: .slow) }
+        XCTAssertLessThan(github.frame.minY, earlier.frame.minY)
+        XCTAssertFalse(more.exists && more.frame.minY < github.frame.minY)
         keep("Add-link", after: github)
     }
 

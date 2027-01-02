@@ -105,9 +105,9 @@ final class FakeResponsesUITests: XCTestCase {
         tap(app.buttons["channel-connections"], in: app)
         for (name, title) in [("google", "Google Calendar"), ("microsoft", "Microsoft 365")] {
             let row = app.buttons["connector-" + name]
-            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp(velocity: .slow) }
             XCTAssertTrue(row.label.contains("Connect"))
-            tap(row, in: app)
+            row.tap()
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
             XCTAssertTrue(app.staticTexts["Sign in with ChatGPT first"].waitForExistence(timeout: 8))
             app.navigationBars[title].buttons.firstMatch.tap()

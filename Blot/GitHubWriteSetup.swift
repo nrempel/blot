@@ -233,7 +233,7 @@ private struct GitHubWriteConnect: View {
                         Text("Repository")
                     } footer: {
                         Text(
-                            "You choose the GitHub account on github.com. This build’s GitHub App must be installed on the repository with Issues and Pull requests set to Read and write. Blot keeps the sign-in in this iPhone’s Keychain, sends it only to GitHub and never to OpenAI. It can’t merge, push code or change settings."
+                            "You choose the GitHub account on github.com. Blot’s GitHub App must be installed on the repository with Issues and Pull requests set to Read and write. Blot keeps the sign-in in this iPhone’s Keychain, sends it only to GitHub and never to OpenAI. It can’t merge, push code or change settings."
                         )
                     }
                     Section {

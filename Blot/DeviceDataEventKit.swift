@@ -185,6 +185,7 @@ struct DeviceDataSettings: View {
                         id: kind.rawValue, name: kind.name, detail: kind.fields,
                         status: count.map { "\($0) chosen" }, action: "Turn on"
                     ) { choosing = kind }
+                    .buttonStyle(.borderless)
                     if count != nil {
                         HStack(spacing: 16) {
                             Button("Change") { choosing = kind }

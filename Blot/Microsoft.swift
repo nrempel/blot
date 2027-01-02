@@ -19,7 +19,7 @@ enum MicrosoftFailure: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notConfigured: return "Microsoft 365 isn’t configured in this build."
+        case .notConfigured: return "Microsoft 365 sign-in isn’t available."
         case .denied: return "Sign-in was cancelled. Nothing was connected."
         case .callback: return "Couldn’t verify the sign-in reply. Nothing was connected. Start again."
         case .duplicate: return "That sign-in reply was already used. Start again."

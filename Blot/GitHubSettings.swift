@@ -234,7 +234,7 @@ struct GitHubAccountsSection: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .accessibilityIdentifier("github-storage-problem")
             }
-            if let connecting {
+            if let connecting, github.configured {
                 Button("Connect GitHub", systemImage: "lock.open") { connecting.wrappedValue = true }
                     .disabled(github.unreadable)
                     .accessibilityIdentifier("connect-github")

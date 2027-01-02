@@ -115,17 +115,19 @@ extension BlotUITests {
         app.launch()
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
-        channels.tap()
-        let settings = app.buttons["settings"]
-        XCTAssertTrue(settings.waitForExistence(timeout: 8))
-        settings.tap()
-        app.staticTexts["Connections"].tap()
-        let advanced = app.buttons["connections-advanced"].firstMatch
-        XCTAssertTrue(advanced.waitForExistence(timeout: 8))
-        for _ in 0..<4 where !advanced.isHittable { app.swipeUp() }
-        advanced.tap()
+        func openAdvanced() {
+            channels.tap()
+            let settings = app.buttons["settings"]
+            XCTAssertTrue(settings.waitForExistence(timeout: 8))
+            settings.tap()
+            app.staticTexts["Connections"].tap()
+            let advanced = app.buttons["connections-advanced"].firstMatch
+            for _ in 0..<4 where !(advanced.exists && advanced.isHittable) { app.swipeUp() }
+            advanced.tap()
+        }
+        openAdvanced()
         let addKey = app.buttons["Add API key"]
-        XCTAssertTrue(addKey.waitForExistence(timeout: 8))
+        keep("Advanced-no-key", after: addKey)
         XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
@@ -148,6 +150,27 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Use a computer"].exists)
         XCTAssertFalse(addKey.exists)
+        keep("Advanced-saved", after: saved)
+
+        // Check with a saved key: without it the button would always be hidden.
+        app.terminate()
+        app.launch()
+        let add = app.buttons["composer-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 12))
+        add.tap()
+        app.swipeUp()
+        let background = app.buttons["keep-going-composer"]
+        keep("Add-connected-empty", after: app.buttons["Public GitHub"])
+        XCTAssertFalse(background.exists)
+        app.buttons["Done"].tap()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        draft.tap()
+        draft.typeText("Check opening hours")
+        add.tap()
+        app.swipeUp()
+        keep("Add-connected-draft", after: background)
+        app.buttons["Done"].tap()
+        openAdvanced()
         let remove = app.buttons["Remove key"]
         remove.tap()
         let confirm = app.buttons["computer-delete-confirm"]
