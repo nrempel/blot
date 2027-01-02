@@ -23,7 +23,6 @@ struct Conversation: View {
     @State var skippedRole: RoleChange?
     @State var skippedFormat: FormatRequest?
     @State private var freshRepo: String?
-    @State var consent = false
     @State private var welcomingPlan = false
     @State var resume = false
     @State var importing = false
@@ -89,7 +88,7 @@ struct Conversation: View {
                         NavigationStack(path: $sidebarPath) {
                             Channels(
                                 path: $sidebarPath, attention: attention, now: now, openChannel: openChannel,
-                                openAttention: openAttention, showAccounts: { router.present(.accounts) })
+                                openAttention: openAttention)
                         }
                     } detail: {
                         conversationNavigation(attention)
@@ -265,18 +264,8 @@ struct Conversation: View {
                     }
                 }
             }
-            .alert(
-                "Search the web?",
-                isPresented: Binding(
-                    get: { searchConsent != nil }, set: { if !$0 { searchConsent = nil } }
-                ), presenting: searchConsent
-            ) { consent in
-                Button("Search") { store.search(consent) }
-                Button("Cancel", role: .cancel) {}
-            } message: { consent in
-                Text(
-                    "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model.label + "\n\n" + consent.draft.text)
+            .onChange(of: searchConsent?.id) { _, _ in
+                if let searchConsent { router.present(.consent(searchConsent)) }
             }
     }
 
@@ -315,6 +304,8 @@ struct Conversation: View {
     /// Act on what a sheet returned only after it has left the screen.
     private func finishSheet() {
         switch router.closed() {
+        case .consent:
+            searchConsent = nil
         case .home:
             if let target = attentionTarget {
                 attentionTarget = nil
@@ -345,6 +336,8 @@ struct Conversation: View {
             if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
         case .computerSchedule(let draft): ScheduleSheetHost(draft: draft)
         case .channels, .returnReview: EmptyView()
+        case .consent(let search):
+            consentContent(search)
         case .docsWatch(let watch): docsWatch(watch)
         case .document(let choice): DocumentImport(choice: choice)
         case .documentation: DocumentationPicker(channel: channel.id, owner: store.state.owner)
@@ -542,22 +535,20 @@ struct Conversation: View {
                 Button("Got it") { if !store.tour { planWelcome.acknowledge() } }
             } message: {
                 Text(
-                    "Eligible requests in Blot use your ChatGPT plan. Open Settings from Channels to review your limits."
-                )
-            }
-            .alert("Use your ChatGPT plan?", isPresented: $consent) {
-                Button("Continue") { signIn() }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(
-                    "Sending uses your eligible plan. OpenAI receives your message, recent answers and requests in this channel, its writing preference, brief entries enabled for replies and any selected evidence. Signing in won’t send your draft."
+                    "Eligible requests in Blot use your ChatGPT plan. Choose Manage usage in Settings to review your limits in ChatGPT."
                 )
             }
             .alert(
                 "Blot",
                 isPresented: Binding(get: { store.issue != nil }, set: { if !$0 { store.issue = nil } })
             ) {
-                Button("OK") { store.issue = nil }
+                if store.accountNotice?.kind == .keychainLocked {
+                    Button("Try again") {
+                        Task { await store.retryKeychain() }
+                    }
+                } else {
+                    Button("OK") { store.issue = nil }
+                }
             } message: {
                 Text(store.issue ?? "")
             }
@@ -600,7 +591,6 @@ struct Conversation: View {
         store.cancelDirection()
         store.dismissReview()
         store.dismissDraftReview()
-        consent = false
         router.clear(keepingChannels: false)
     }
 
@@ -611,7 +601,7 @@ struct Conversation: View {
             !dictation.active, dictation.page == nil,
             timing == nil, checkRefusal == nil, questionReview == nil, searchConsent == nil, !importing,
             !store.readingFile,
-            !login.busy, !consent, !welcomingPlan, !resume,
+            !login.busy, !welcomingPlan, !resume,
             store.direction == nil, store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
         return id

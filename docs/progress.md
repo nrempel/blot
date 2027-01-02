@@ -2615,6 +2615,13 @@ Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChe
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
 
+## 2027-01-02 — D8 Settings and consent
+
+- Settings opens from the sidebar and keeps ChatGPT account, model, usage, connections, privacy and about together. Connections separates GitHub, the existing connector list and the optional OpenAI API key home. API-key entry and paid execution are not enabled by D8.
+- Plan authorization, GitHub and web search reuse one consent design. Cancelling sends nothing. The sign-in browser mechanism is unchanged. Account and limit notices are available for D6, and Keychain recovery offers **Try again**.
+- On Ubuntu, Swift parsing, strict swift-format lint, the D8 portable checks, and the standalone project, device-runbook, delegation, fake-response and job checks passed. The full `scripts/test.sh` run stopped after the D8 checks at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`.
+- The macOS compile, Simulator UI tests, default-size screen fit and physical-device sign-in are not verified by this run.
+
 ## Live Simulator daily-driver pass (187ddad)
 
 Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. These results are Simulator-only; none were verified on a physical device.
@@ -2696,3 +2703,15 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
+
+## Live Simulator regression pass — redesign batch 1 (261861a)
+
+Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
+
+- **Debug and Release launch: Pass.** Both builds installed over the existing app and launched without a crash. Keychain sign-in survived (`session-renewed`, `models-loaded`).
+- **Streaming, Stop, and relaunch reconciliation: Pass.** A live prompt showed `Working · ChatGPT is responding`. Relaunching mid-stream showed `Paused · Since you left`, then `Needs you · OpenAI started responding. No answer was saved. No automatic retry.` with **Review retry**. Stopping a second stream from the expanded **Working** card showed `Stopped · Stopped receiving on this iPhone. Usage may still count.` Follow-up and worker redirection during active work were not verified.
+- **D6 composer and computer setup: Pass for the paths exercised.** The **+** opened the grouped **Add** sheet (**Photo**, **File**, **Link or source**, **More**). **Send** stayed a send control during streaming. **Use a computer…** prompted `Write what the computer should look up first.` with an empty draft and opened setup with a filled draft, showing **Who pays and what it can do** and **Set up your own API key**. Drafts survived closing sheets and switching channels. Not verified: opening every Add item, draft restoration after relaunch, and the key-configured flow. No live computer task was run because `BLOT_TEST_OPENAI_API_KEY` was unset in the test shell.
+- **D5 status words: Pass.** All five appeared live: **Working**, **Needs you**, **Paused**, **Ready**, and **Stopped**. Source taps and VoiceOver labels were not verified.
+- **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
+- **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
+- **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.

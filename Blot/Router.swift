@@ -66,6 +66,7 @@ enum Sheet: Identifiable {
     case channels
     case computer(ComputerSetup)
     case computerSchedule(ScheduleDraft)
+    case consent(SearchConsent?)
     case docsWatch(DocsWatch)
     case document(DocumentChoice)
     case documentation
@@ -100,6 +101,7 @@ enum Sheet: Identifiable {
         case .channels: "channels"
         case .computer(let setup): "computer-" + setup.id.uuidString
         case .computerSchedule(let draft): "computerSchedule-" + draft.id.uuidString
+        case .consent: "consent"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
         case .document(let choice): "document-" + choice.id.uuidString
         case .documentation: "documentation"
