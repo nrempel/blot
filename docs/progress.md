@@ -2376,3 +2376,10 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
+
+## 2027-01-02 — D5 evidence cards
+
+- Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.
+- The closed assignment shows the finding and what couldn't be checked. Expand to see cited evidence, the review window and worker threads. Only Stop remains inline on a worker row; secondary actions share one menu, and Copy no longer vibrates. Ordinary answers stay outside the card.
+- Linux verification: the portable evidence-card checks passed. The aggregate script compiled and then hit the known ISO-8859-1 assertion in `WebPageChecks.swift:663`. The project check, the remaining Python stages and recursive strict Swift formatting lint passed separately.
+- The assignment steps in `testScreenshotTour` and `testCombinedAnswers` were updated but not run on Linux. The macOS build, Simulator UI, VoiceOver and physical-device behavior remain unverified.
