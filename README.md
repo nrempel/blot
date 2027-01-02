@@ -5,14 +5,15 @@
 <h1 align="center">Blot</h1>
 
 <p align="center">
-  <strong>A personal AI assistant for iPhone, organized by channel.</strong><br>
-  Give each channel a role. Delegate a task. Keep talking.
+  <strong>Give it a task. Keep talking.</strong><br>
+  A free, open-source personal assistant for iPhone, organized by channel.<br>
+  Free and MIT-licensed. Build it yourself from GitHub in minutes.
 </p>
 
 <p align="center">
-  <a href="#run-locally">Try the demo</a> ·
+  <a href="#install-it-yourself">Install it yourself</a> ·
   <a href="docs/guide.md">User guide</a> ·
-  <a href="#development-status">Project status</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
   <a href="#contribute">Contribute</a> ·
   <a href="https://nrempel.github.io/blot/">Website</a> (after Pages is enabled)
 </p>
@@ -23,6 +24,63 @@
   <em>Native SwiftUI · iOS 26+ · Open source under the <a href="LICENSE">MIT License</a></em>
 </p>
 
+## What Blot does
+
+- **Channels with their own role and history.** Describe what a channel should look after in plain words; drafts, decisions and context stay scoped to that channel.
+- **Delegate to several workers at once.** Keep talking while work runs, redirect a specific worker from the composer or stop it without losing your draft.
+- **Answers with sources.** Link claims to exact commits, excerpts, PDF pages or camera photos (downscaled with location metadata removed; Simulator/device unverified) and distinguish partial results from empty ones.
+- **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
+- **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
+- **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
+- **Connectors via MCP.** Public GitHub commit and pull request reads work today; phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
+
+## Two accounts, no Blot server
+
+| Authorization | Who pays | What it powers |
+| --- | --- | --- |
+| **Sign in with ChatGPT** *(required)* | Your eligible ChatGPT plan | Ordinary chat, the on-phone agent loop, local tools, phone-side MCP and GitHub connectors, Siri and Shortcuts. |
+| **OpenAI API key** *(optional, in progress)* | Your own OpenAI API account *(Pro and Business include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits))* | The agent’s own hosted VM and browser, jobs that run with the phone off and scheduled jobs — **in progress**. |
+
+Chat never switches to the API key silently, and keys and tokens stay in the iPhone Keychain.
+
+## Install it yourself
+
+You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer** with [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) enabled, and an Apple Account. A paid Apple Developer Program membership is optional.
+
+1. In **Xcode → Settings → Accounts**, add your Apple Account. Find your 10-character Team ID in your [Apple developer membership details](https://developer.apple.com/account/) or in Xcode: the Team menu in **Signing & Capabilities** shows the Personal Team ID when you hover over the team. If you open the project to look it up, don’t save a team selection to the project.
+2. Clone and create your local settings file:
+
+   ```sh
+   git clone https://github.com/nrempel/blot.git
+   cd blot
+   cp Config/Local.xcconfig.example Config/Local.xcconfig
+   ```
+
+3. Edit `Config/Local.xcconfig`. Set `DEVELOPMENT_TEAM` to your Team ID and `BLOT_BUNDLE_ID` to a unique reverse-DNS identifier you control, such as `org.yourname.blot`. That identifier is also the prefix for the `.share` and `.uitests` bundle IDs. Blot derives `group.<bundle ID>` for the App Group and reserves `iCloud.<bundle ID>` for future sync.
+   - **Free Apple Account (Personal Team):** Uncomment `BLOT_FREE_TEAM = YES`. This drops App Group signing requirements from Blot and its Share extension. Chat and local drafts are available; opening the Share extension displays **Not available in this build**. Apple’s [Personal Team provisioning profiles](https://developer.apple.com/support/compare-memberships/) expire after 7 days; rebuild and reinstall from Xcode when they expire. Apple’s [iOS capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists App Groups for Apple Developer accounts, but not iCloud/CloudKit or push notifications. This build mode opts out of App Groups rather than relying on Personal Team provisioning for shared storage.
+   - **Paid Apple Developer Program:** To enable sharing, leave the switch commented out and [register the App Group](https://developer.apple.com/help/account/identifiers/register-an-app-group/) named `group.<bundle ID>`. [Associate it](https://developer.apple.com/help/account/identifiers/enable-app-capabilities#enable-app-groups) with both the app and the `.share` extension’s App IDs, and let Xcode refresh provisioning. Paid membership removes the Personal Team’s 7-day limit and offers additional capabilities; this checkout does not include widgets, iCloud sync or remote push.
+4. Run `scripts/doctor.sh` and fix anything it reports. Open `Blot.xcodeproj`, connect and unlock your iPhone, select it in the **Blot** scheme, and press **⌘R**. Accept the pairing, Developer Mode or developer certificate trust prompts if iOS asks. Leave demo launch arguments off for your own workspace.
+
+In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
+
+To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
+
+## Run locally
+
+Use a Mac with **Xcode 26 or newer**. Blot has no third-party package dependencies.
+
+```sh
+git clone https://github.com/nrempel/blot.git
+cd blot
+open Blot.xcodeproj
+```
+
+1. Select the **Blot** scheme and an iPhone simulator.
+2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
+3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
+
+**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
+
 ## Give a channel a job in your own words
 
 > Keep me ahead of renewals and flag avoidable costs. We need three months of expenses in reserve.
@@ -32,15 +90,6 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 <p align="center">
   <a href="docs/screenshots/brief.jpg"><img src="docs/screenshots/brief.jpg" width="520" alt="A channel brief with a lease decision, a private note and a reserve rule. Another channel opens on a review due in one hour."></a>
 </p>
-
-## Keep talking while work is underway
-
-- **Talk with Blot.** Tap the waveform in a channel to start a voice conversation on iOS 26. When on-device speech recognition is available, only text goes to your ChatGPT plan and both turns stay in the channel. Speak to interrupt a reply. Approvals still require an on-screen tap.
-- **Get a second opinion.** Add an independent review to run two requests side by side. The composer shows which worker will get your reply. Clear that target to return to your Blot draft without losing the reply.
-- **[Keep a specialist](docs/guide.md#keep-a-specialist).** When a follow-up gets the approach just right, save the instructions you want to use again. Give the next task a fresh thread.
-- **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Capture a photo with the camera (downscaled with location metadata removed), choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
-- **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
-- **[Jump in from iPhone Search or Shortcuts](docs/guide.md#open-blot-from-shortcuts-or-search).** Open a channel, prepare a draft to review and send yourself, or go straight to **Needs you**.
 
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>
@@ -71,13 +120,13 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Development status
 
-**Blot is in early development.** You can try the interface without an account. The ChatGPT integration uses OpenAI’s open-source preview. Sign-in on a physical iPhone and live inference still need end-to-end verification.
+**Blot is in early development.** You can try the interface without an account or self-install from GitHub today. Camera attachments, foreground two-way voice, phone-side MCP OAuth sign-in, the local fake-responses test server and the accessibility pass across main screens are merged in code (physical-device unverified). The ChatGPT integration uses OpenAI’s open-source preview; physical-device sign-in and live inference still need end-to-end verification. Hosted VMs, browser automation, scheduled jobs, vault connectors, Outlook, Calendar & Reminders agent tools, the web page tool and iCloud sync are **in progress** — see the [roadmap](ROADMAP.md) for what is in progress, next and later.
 
 | | How it works |
 | --- | --- |
-| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
+| **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
 | **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
-| **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Choose per-channel **Alerts** (**In Blot only**, **When it needs me**, or **When something changes**) under a channel’s settings; alert text stays fixed and private and opens the exact channel and item. Reminders open a request and wait for you. |
+| **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Choose per-channel **Alerts** (**In Blot only**, **When it needs me**, or **When something changes**) under a channel’s settings; alert text stays fixed and private and opens the exact channel and item. Reminders open a request and wait for you. |
 
 <details>
 <summary><strong>What can I try today?</strong></summary>
@@ -89,51 +138,11 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
-Blot doesn’t provision a hosted computer, run scheduled investigations while closed, control a signed-in browser or change anything in a connected service. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only. It stays off until a separate write-capable connection exists. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot doesn’t ship a hosted computer, scheduled investigations while closed, a signed-in browser or live writes to connected services yet. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only and stays off until a separate write-capable connection exists. See the [roadmap](ROADMAP.md) and [product direction](PRODUCT.md) for what is in progress and planned.
 
 </details>
 
-[Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
-
-## Run locally
-
-Use a Mac with **Xcode 26 or newer**. Blot has no third-party package dependencies.
-
-```sh
-git clone https://github.com/nrempel/blot.git
-cd blot
-open Blot.xcodeproj
-```
-
-1. Select the **Blot** scheme and an iPhone simulator.
-2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--tour` under **Arguments Passed On Launch**.
-3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Disable `--tour` to return to your own workspace.
-
-**Try real ChatGPT sign-in without a phone.** On a private Mac with an iOS 26+ iPhone simulator installed, run `python3 scripts/sign-in.py --verify-connection` from the repository. Sign in yourself in the dedicated simulator. The check ends when Blot loads models after a fresh plan grant. No message is needed. Use `--verify-session` instead for streaming and recovery checks. See the [interactive sign-in check](docs/device-checks.md#sign-in-without-a-phone) for consent, cleanup and limitations. To check each Milestone 1 step with your own account, in the Simulator and then on a physical iPhone, follow [Verify ChatGPT sign-in](docs/verify-sign-in.md).
-
-To run on a physical iPhone, follow [Install it yourself](#install-it-yourself).
-
-## Install it yourself
-
-You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer** with [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) enabled, and an Apple Account. A paid Apple Developer Program membership is optional.
-
-1. In **Xcode → Settings → Accounts**, add your Apple Account. Find your 10-character Team ID in your [Apple developer membership details](https://developer.apple.com/account/) or in Xcode: the Team menu in **Signing & Capabilities** shows the Personal Team ID when you hover over the team. If you open the project to look it up, don’t save a team selection to the project.
-2. Clone and create your local settings file:
-
-   ```sh
-   git clone https://github.com/nrempel/blot.git
-   cd blot
-   cp Config/Local.xcconfig.example Config/Local.xcconfig
-   ```
-
-3. Edit `Config/Local.xcconfig`. Set `DEVELOPMENT_TEAM` to your Team ID and `BLOT_BUNDLE_ID` to a unique reverse-DNS identifier you control, such as `org.yourname.blot`. That identifier is also the prefix for the `.share` and `.uitests` bundle IDs. Blot derives `group.<bundle ID>` for the App Group and reserves `iCloud.<bundle ID>` for future sync.
-   - **Free Apple Account (Personal Team):** Uncomment `BLOT_FREE_TEAM = YES`. This drops App Group signing requirements from Blot and its Share extension. Chat and local drafts are available; opening the Share extension displays **Not available in this build**. Apple’s [Personal Team provisioning profiles](https://developer.apple.com/support/compare-memberships/) expire after 7 days; rebuild and reinstall from Xcode when they expire. Apple’s [iOS capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists App Groups for Apple Developer accounts, but not iCloud/CloudKit or push notifications. This build mode opts out of App Groups rather than relying on Personal Team provisioning for shared storage.
-   - **Paid Apple Developer Program:** To enable sharing, leave the switch commented out and [register the App Group](https://developer.apple.com/help/account/identifiers/register-an-app-group/) named `group.<bundle ID>`. [Associate it](https://developer.apple.com/help/account/identifiers/enable-app-capabilities#enable-app-groups) with both the app and the `.share` extension’s App IDs, and let Xcode refresh provisioning. Paid membership removes the Personal Team’s 7-day limit and offers additional capabilities; this checkout does not include widgets, iCloud sync or remote push.
-4. Run `scripts/doctor.sh` and fix anything it reports. Open `Blot.xcodeproj`, connect and unlock your iPhone, select it in the **Blot** scheme, and press **⌘R**. Accept the pairing, Developer Mode or developer certificate trust prompts if iOS asks. Leave demo launch arguments off for your own workspace.
-
-In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
-
-To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
+[Roadmap](ROADMAP.md) · [Privacy policy (draft)](docs/privacy-policy.md) · [Privacy and recovery](docs/privacy.md) · [Security](docs/security.md) · [Provider support](docs/providers.md) · [Verification log](docs/progress.md) · [Device checks](docs/device-checks.md) · [Release checklist](docs/release.md) · [Verify sign-in](docs/verify-sign-in.md)
 
 ## Contribute
 
