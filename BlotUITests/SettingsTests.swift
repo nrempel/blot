@@ -124,6 +124,7 @@ extension BlotUITests {
             let advanced = app.buttons["connections-advanced"].firstMatch
             for _ in 0..<4 where !(advanced.exists && advanced.isHittable) { app.swipeUp() }
             advanced.tap()
+            XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
         }
         openAdvanced()
         let addKey = app.buttons["Add API key"]
@@ -131,6 +132,7 @@ extension BlotUITests {
         XCTAssertFalse(app.staticTexts["Saved on this iPhone"].exists)
         XCTAssertFalse(app.buttons["Remove key"].exists)
         addKey.tap()
+        keep("Advanced-add-key", after: app.buttons["computer-next-limit"])
         app.buttons["computer-next-limit"].tap()
         app.buttons["computer-next-paste"].tap()
 
