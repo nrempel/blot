@@ -90,13 +90,22 @@ enum RouterChecks {
         let router = Router()
         router.present(.details)
         router.appeared(Sheet.details.id)
-        router.present(.results)
-        router.dismiss { if case .results = $0 { true } else { false } }
+        let browser = Sheet.signIn(UUID())
+        let isBrowser: (Sheet) -> Bool = { if case .signIn = $0 { true } else { false } }
+        router.present(browser)
+        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id], "Never seen, so never dismissed")
         assert(router.sheet?.id == Sheet.details.id)
         router.dismiss()
         assert(router.closed()?.id == Sheet.details.id)
         router.advance()
         assert(router.sheet == nil && !router.busy)
+
+        router.present(browser)
+        assert(router.dismiss(where: isBrowser).map(\.id) == [browser.id] && !router.busy)
+        router.present(browser)
+        router.appeared(browser.id)
+        assert(router.dismiss(where: isBrowser).isEmpty, "SwiftUI reports this one")
+        assert(router.closed()?.id == browser.id)
     }
 
     @MainActor private static func closesBeforeAppearing() {

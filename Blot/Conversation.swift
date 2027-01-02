@@ -201,7 +201,9 @@ struct Conversation: View {
                 if let review = store.pendingReview { router.present(.replyReview(review)) }
             }
             .onChange(of: login.browser?.id, initial: true) { _, id in
-                router.dismiss { if case .signIn = $0 { true } else { false } }
+                // Login holds its result until the browser is gone, even one that never appeared.
+                let unseen = router.dismiss { if case .signIn = $0 { true } else { false } }
+                if !unseen.isEmpty { login.dismissed() }
                 if let id { router.present(.signIn(id)) }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .json, .pdf]) { result in

@@ -173,10 +173,16 @@ enum Sheet: Identifiable {
         if onScreen == nil { advance() }
     }
 
-    /// Withdraw matching sheets, whether they are up or still waiting.
-    func dismiss(where matches: (Sheet) -> Bool) {
+    /// Withdraw matching sheets, whether they are up or still waiting. Returns the ones that never
+    /// reached the screen, because SwiftUI reports no dismissal for those.
+    @discardableResult func dismiss(where matches: (Sheet) -> Bool) -> [Sheet] {
+        var unseen = waiting.filter(matches)
         waiting.removeAll(where: matches)
-        if let sheet, matches(sheet) { dismiss() }
+        if let sheet, matches(sheet) {
+            if onScreen == nil { unseen.append(sheet) }
+            dismiss()
+        }
+        return unseen
     }
 
     /// Call once the sheet has left the screen. Returns what closed, so its result can be used
