@@ -2822,3 +2822,35 @@ Launch screenshots bound when a control became visible, not when it became respo
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
+
+## Full Simulator end-to-end pass (a6310da)
+
+Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **2 of 8**, the same six failures as `88d7d11` |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 6: 1 passed, 5 failed (bug 1) |
+| Idle CPU: signed-out launch; fake-server workspace, empty and after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 96 to 100%** (bug 1) |
+| Routines and receipts (D7): create, Run now, Working then Ready receipt | real UI, fixture replies | Pass |
+| Remind me sheet (D7), light and dark at the largest text size | real UI, fixture workspace | Pass for the sheet; Save is disabled in a test workspace, so scheduling was not verified |
+| Change-only alerts and quiet hours (D7) | real settings and iOS prompt, fixture workspace | Partial: three choices and the 10 PM to 7 AM window shown; saving is refused in a test workspace with `This channel changed. Review alert settings again.` Delivery and deferral not verified |
+| Gmail (#89) | real UI, self-builder configuration | Pass to the gate: `Sign in with ChatGPT first` and the read-only disclosure. No Google sign-in |
+| GitHub read-only device flow | tour fixture | Pass: consent, then `TOUR-0000`, Copy code, Open GitHub, Waiting for approval. The `88d7d11` return to chat did not reproduce |
+| Home Screen widget: add, empty state, `--widget-preview`, tap-through | real widget, preview content | Pass |
+| Shortcuts: built-in **New Task** and **Run Routine** tiles | real Shortcuts, signed-out app | **Fail** (bug 3). A shortcut built from the **New Task in Blot** action opens Blot |
+| Calendar and Reminders: inline disclosure, then the iOS prompts | fixture request, real EventKit prompt | Pass; Don’t Allow chosen on both |
+| Streaming and Stop | fixture | Pass for what is shown; CPU after Stop is bug 1 |
+| Use a computer setup sheet | real UI, fixture workspace | Pass to setup; Start not retried |
+
+Bugs:
+
+1. **The app uses a full CPU core while idle, not only in the tour.** Case A: launch with `--tour` and touch nothing; 96 to 100% CPU. Case B: against the fake Responses server, send a slow request, tap **Stop**, leave the stopped conversation on screen; 99 to 100% CPU. A signed-out launch, an empty fake-server workspace and the same workspace after a normally completed answer all sit at 0%. Samples are dominated by `_UIHostingView.layoutSubviews`; in the tour the Blot frames seen are `Assignment.body` (`Blot/Assignment.swift` lines 30 and 48), `Channels.channelRows` (`Blot/Sidebar.swift` lines 133 and 160) and `Conversation` navigation (`Blot/Conversation.swift` lines 85 to 105). Something keeps the assignment or status view invalidating for work that is stopped or needs attention; the samples do not prove which. Not measured on a signed-in conversation or a device. Screenshots: `.build/pass5/manual/02-tour-idle.png`, `.build/pass5/manual/08-stopped.png`; data in `.build/pass5/cpu.txt`, `.build/pass5/tour.sample`, `.build/pass5/fake-stopped.sample`.
+2. **The sign-in button is not reachable as `signin`.** Plain launch; XCTest sees `Button, identifier: 'sign-in-gate', label: 'Continue with ChatGPT'`. `Blot/Conversation.swift` line 872 sets `signin` on the button and line 889 sets `sign-in-gate` on its container, which wins. This is why `testAuditSignInAndEmptyConversation` fails. The button itself works. Screenshot: `.build/pass5/manual/01-real-login.png`.
+3. **The Blot tiles in Shortcuts fail with “Unable to run App Shortcut.”** Open Shortcuts, **All Shortcuts → Blot**, tap **New Task** or **Run Routine**. The system log says `Couldn't find AppShortcutsProvider`. Repeated after reinstalling and relaunching Shortcuts. Likely `BlotShortcuts` in `Blot/Intents.swift` lines 227 to 255; a Simulator registration cache is not ruled out. Screenshots: `.build/pass5/manual/25-newtask-error.png` to `.build/pass5/manual/28-shortcuts-routine-picker.png`; log `.build/pass5/shortcuts.txt`.
+4. **What changed is still stale after restoring a living document.** `Blot/LivingDocumentView.swift` lines 117 and 151 to 160. Screenshot: `.build/pass5/manual/19-restored-stale.png`.
+5. **The Connections and context menu still opens with New channel from draft out of view.** `Blot/Composer.swift` lines 125 and 155. Screenshot: `.build/pass5/manual/menu-before-after.png`.
+
+Still unverified: everything listed under the earlier passes, plus reminder and alert delivery, quiet-hour deferral, any Gmail read, and a routine run started from Shortcuts.
