@@ -1047,7 +1047,7 @@ struct Conversation: View {
                 return nil
             })
         return ScrollView {
-            if channel.turns.isEmpty { opening }
+            if channel.turns.isEmpty, channel.writes?.isEmpty != false { opening }
             if !channel.turns.isEmpty || channel.writes?.isEmpty == false || !sources.isEmpty {
                 TranscriptTurns(
                     channelID: channel.id,

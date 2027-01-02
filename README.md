@@ -67,6 +67,13 @@ You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer**
 
 In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
 
+Optional: two GitHub features each need a GitHub App of your own with device flow, set in `Config/Local.xcconfig`. Both IDs are public, neither uses a client secret, and both paths are unverified against real GitHub.
+
+- `BLOT_GITHUB_CLIENT_ID` (and optional `BLOT_GITHUB_APP_SLUG`): read-only private GitHub. See [Private GitHub and MCP](docs/providers.md#private-github-and-mcp).
+- `BLOT_GITHUB_WRITE_CLIENT_ID` (and optional `BLOT_GITHUB_WRITE_APP_SLUG`): publishing reviewed comments and pull requests. This must be a second app, so a read sign-in can never write. Follow [Set up a fork](docs/providers.md#set-up-a-fork).
+
+Leave either unset and that feature stays off and hidden. `scripts/doctor.sh` reports which are on.
+
 ### Optional: Microsoft 365 / Outlook
 
 Blot can read your Outlook calendar and mail, read-only, straight from your iPhone. The repository ships no Microsoft app registration, so a fresh build shows **Not configured in this build** under **Connections · Microsoft 365**. To enable it, register your own public client. It is free, needs no client secret and takes a few minutes:
@@ -156,7 +163,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
-Blot doesn’t ship a hosted computer, scheduled investigations while closed, a signed-in browser or live writes to connected services yet. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only and stays off until a separate write-capable connection exists. See the [roadmap](ROADMAP.md) and [product direction](PRODUCT.md) for what is in progress and planned.
+Blot doesn’t ship a hosted computer, scheduled investigations while closed, a signed-in browser or live writes to connected services yet. The [review before publishing](docs/guide.md#review-before-anything-is-published) can post a GitHub comment or open a pull request you wrote and approved, but only in a build given [its own GitHub App client ID](docs/providers.md#set-up-a-fork). It is tested against stubbed responses only and has never run against real GitHub. See the [roadmap](ROADMAP.md) and [product direction](PRODUCT.md) for what is in progress and planned.
 
 </details>
 
