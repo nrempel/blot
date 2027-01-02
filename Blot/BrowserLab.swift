@@ -221,6 +221,7 @@ import SwiftUI
     struct LocalBrowserControl: View {
         @EnvironmentObject private var store: Store
         @Environment(\.scenePhase) private var phase
+        @Environment(\.dictating) private var dictating
         let privateConnection: Bool
         var destination: UUID? = nil
         @Binding var controls: SnapshotJob?
@@ -267,7 +268,7 @@ import SwiftUI
 
         var body: some View {
             VStack(spacing: 0) {
-                if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
+                if !dictating, visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
                     grant.flatMap(candidate) == nil || disconnected != nil
                         || (grant?.readOnly == true && store.channel.snapshotProgress?.step != .scheduled)
@@ -298,7 +299,7 @@ import SwiftUI
                         pairing = true
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }
-                if visible, let grant, let job = candidate(grant) {
+                if !dictating, visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
                         inspecting = false
@@ -321,7 +322,7 @@ import SwiftUI
                             }
                         }
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                } else if !privateConnection, let job = store.channel.snapshotJob,
+                } else if !dictating, !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
                     Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())

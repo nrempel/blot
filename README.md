@@ -31,6 +31,7 @@
 - **Answers with sources.** Link claims to exact commits, excerpts, PDF pages or camera photos (downscaled with location metadata removed; Simulator/device unverified) and distinguish partial results from empty ones.
 - **[Read a public page](docs/guide.md#read-a-public-web-page).** Paste an address and ChatGPT can ask Blot to read it. You allow this per channel the first time it’s needed. Your iPhone fetches the page without cookies or sign-in, and every page shows a receipt and a source link (Simulator/device unverified).
 - **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
+- **Dictate a draft.** [Opt in](docs/guide.md#dictate-a-draft), speak, then edit the words before you send them. Recognition runs on the iPhone (real microphone input unverified).
 - **Corrections that stick, routines that wait for you.** Keep a correction as a [writing format](docs/guide.md#send-and-steer) for one channel (it never grants permission to act), or turn a finished answer into a [reminder routine](docs/guide.md#return-to-a-decision) that still needs your tap. Saved checks tell “Checked, no changes” apart from “Couldn’t check”.
 - **Siri and Shortcuts.** Jump into a channel, start a new task in the last channel (also from the Action Button), prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
@@ -129,7 +130,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. [Auto](docs/guide.md#send-and-steer) picks a model and effort per request, or you can choose a model per channel. Blot pauses at usage limits; there’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Dictation is off until you turn it on, and your voice isn’t uploaded. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. [iCloud sync](docs/sync.md) of history is optional, off by default and never includes sign-in. |
 | **Your time** | AI work runs in the foreground today. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -138,7 +139,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | Access | What you can try |
 | --- | --- |
 | **No account** | Draft across channels, [reuse a private brief](docs/guide.md#reuse-a-brief), preview public commits and pull requests, watch an OpenAI Docs excerpt for changes when you return, or select pages from a PDF. |
-| **iPhone permissions** | Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
+| **iPhone permissions** | [Dictate into a draft](docs/guide.md#dictate-a-draft) with on-device recognition. Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 

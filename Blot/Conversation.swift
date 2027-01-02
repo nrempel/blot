@@ -8,6 +8,7 @@ struct Conversation: View {
     @StateObject var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
     @StateObject var router = Router()
+    @StateObject var dictation = Dictation.app()
     @State private var channelsNeeds = false
     @State private var channelsPresentation = UUID()
     @State private var returnChoice: (ReturnReview, ReturnReview.Selection)?
@@ -562,6 +563,7 @@ struct Conversation: View {
     // sign-in or dismiss an approval. Keep the ID until navigation is free.
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour, !router.busy,
+            !dictation.active, dictation.page == nil,
             timing == nil, checkRefusal == nil, questionReview == nil, searchConsent == nil, !importing,
             !store.readingFile,
             !login.busy, !consent, !welcomingPlan, !resume,

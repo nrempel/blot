@@ -72,7 +72,7 @@ The user sees the ink companion, "What's on your *mind?*", **Continue with ChatG
 - **Empty channel:** the role in the user's own words, in serif, with one honest line beneath it, such as "Nothing scheduled. I'll use this when you write here."
 - **Transcript:** full-width answers. Work worth tracking gets one card. An ordinary question gets an ordinary answer with no card.
 - **Attention pill:** if this channel has something waiting that is off screen, one glass pill under the toolbar reads "1 needs you" or "2 since you left". Tapping scrolls to the exact card. It never opens a sheet, and scrolling to the item retires a *since you left* entry but never a decision.
-- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion, plan label. The plan label, **Using ChatGPT plan · Manage usage**, shows only when signed in with plan use and both the conversation and the composer are empty. The reply target and the **Send to …** label from #17 stay.
+- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion, plan label. The plan label, **Using ChatGPT plan · Manage usage**, shows only when signed in with plan use and both the conversation and the composer are empty. The reply target and the **Send to …** label from #17 stay. While dictating, the dictation status replaces that line.
 - **+** opens one sheet: **Photo**, **File**, **Link or source**, **Earlier answer**. Actions on a draft move to a touch-and-hold on the text field and to the same sheet under **More**, so nothing is gesture-only.
 
 ### In the sidebar

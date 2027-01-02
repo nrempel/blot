@@ -861,6 +861,20 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Dictate into a draft on the iPhone
+
+Read-aloud already existed, so this adds only dictation. It is off until someone reads the explanation and turns it on. Blot then asks only for the microphone. Apple's on-device `DictationTranscriber` has no server fallback, and the microphone button stays hidden for an unsupported language. Words follow the existing draft. Typing, sending, changing destination, leaving the app or playing an answer stops dictation. The voice conversation button is hidden while dictating. Both features share microphone access, language file installation and audio conversion in `Blot/SpeechInput.swift`. While dictating, the status replaces every other line above the composer, including the reply target.
+
+Verified locally:
+
+- `scripts/test.sh`, strict Swift lint on the changed files and the unsigned Simulator build passed. Portable tests cover opt-in, denied access and recovery, late and revised words, draft edits, destination changes before and during listening, interruption and a dictated “send” staying unsent.
+- On an iPhone 17 Simulator (iOS 26.5), the microphone alert appeared only after opting in and was the only alert. Denying it kept the draft. The fictional `--dictation-tour` showed one line above the composer and restored the reply target afterward. It also passed at the largest text size in dark mode. The synthetic voice conversation test still passes with the shared code, but it never opens the microphone. Inspected the screenshots, including the microphone and waveform side by side at the largest text size.
+- In a separate Mac app that had never been granted speech recognition, Apple's transcriber returned the right words from a synthesized audio file. The app did not use Blot's microphone code.
+
+Apple's transcriber did not start in the Simulator: it offered no audio format, with speech recognition authorized or not. Blot showed its error and kept the draft.
+
+Still unverified: all real microphone input on an iPhone, including starting with only the microphone allowed, audio conversion, recognition quality, the language download inside Blot, calls and headset changes, voice conversations through the shared microphone code, switching between the two, read-aloud volume after dictating, and VoiceOver. Use the [dictation device checks](device-checks.md#dictation). No hosted tour.
+
 ## Talk in the current channel
 
 The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
@@ -2254,7 +2268,7 @@ Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-rou
 
 The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover.
 
-`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 33 sheets and covers, 51 alerts, 27 confirmation dialogs and 45 toggles.
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 34 sheets and covers, 52 alerts, 27 confirmation dialogs and 45 toggles.
 
 - Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
 - Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.

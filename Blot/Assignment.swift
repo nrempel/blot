@@ -1229,6 +1229,7 @@ private struct ReadingSheet: View {
                 dismiss()
                 return
             }
+            NotificationCenter.default.post(name: .blotWillSpeak, object: nil)
             player.toggle(answer.text)
         }
         .onDisappear { player.stop() }

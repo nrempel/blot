@@ -151,7 +151,7 @@ extension Conversation {
             || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
         let enabled =
             answerToStop != nil || stop
-            || (!login.busy && !store.loading && !store.readingFile
+            || (!login.busy && !store.loading && !store.readingFile && !dictation.active
                 && !store.identityMismatch
                 && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let key: (icon: String, label: String) = {
@@ -181,7 +181,7 @@ extension Conversation {
             if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
             return ("arrow.up", channel.composerSendLabel)
         }()
-        return VStack(spacing: 10) {
+        return ComposerStack(dictation: dictation) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
                     focused = false
@@ -243,11 +243,14 @@ extension Conversation {
                         }
                     ) { item in
                         LocalBrowserControl(
-                            privateConnection: true, destination: item.id, controls: $browserControls)
+                            privateConnection: true, destination: item.id, controls: $browserControls
+                        )
+                        .containerValue(\.staysWhileDictating, true)
                     }
                 } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
                     #if targetEnvironment(simulator)
                         LocalBrowserControl(privateConnection: false, controls: $browserControls)
+                            .containerValue(\.staysWhileDictating, true)
                     #endif
                 }
             #endif
@@ -495,12 +498,16 @@ extension Conversation {
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
-                if (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic {
+                DictationKey(dictation: dictation) { focused = false }
+                if !dictation.active,
+                    (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
+                {
                     Button {
                         focused = false
                         router.present(.voice(channel.id))
                     } label: {
                         Image(systemName: "waveform")
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("voice-mode")
