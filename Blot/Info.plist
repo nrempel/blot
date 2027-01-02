@@ -6,6 +6,8 @@
     <string></string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <key>BlotCloudContainer</key>
+    <string>$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>Talk with Blot or dictate into a draft. Your voice is recognized on this iPhone and Blot saves no audio.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>

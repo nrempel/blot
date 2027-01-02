@@ -129,7 +129,7 @@ func checkMembership() throws {
         for item in references(config, "buildConfigurations") {
             let settings = item["buildSettings"] as! Record
             assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID)")
-            assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_ENTITLEMENTS)")
+            assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_APP_ENTITLEMENTS)")
             let usage = settings["INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription"] as? String
             assert(usage?.isEmpty == false, "Missing Calendar usage description")
             let reminders = settings["INFOPLIST_KEY_NSRemindersFullAccessUsageDescription"] as? String

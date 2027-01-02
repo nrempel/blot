@@ -42,7 +42,7 @@ If you add a permission, update this table, the build settings for both configur
 
 ### Export compliance
 
-Blot uses HTTPS through URLSession, Keychain, file protection, SHA-256 for the sign-in challenge and RSA signature checks. Apple's operating system provides all of it, and Blot contains no cryptography of its own. The key answers the encryption question for each upload. The person submitting remains responsible for the answer. Review it again if you add a cryptography library or an encryption feature. See [Apple's overview](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance).
+Blot uses HTTPS through URLSession, Keychain, file protection, SHA-256 for the sign-in challenge and RSA signature checks. Apple's operating system provides all of it, and Blot contains no cryptography of its own. The key answers the encryption question for each upload. The person submitting remains responsible for the answer. Review it again if you add a cryptography library or an encryption feature. Optional iCloud sync is off in the default build (`BLOT_ICLOUD_SYNC=NO`). A build that turns it on stores content in CloudKit encrypted fields, which Apple also provides; review the export answer, the privacy answers below and [sync](sync.md) before shipping such a build. See [Apple's overview](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance).
 
 ## App privacy answers
 

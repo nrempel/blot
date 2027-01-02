@@ -722,3 +722,7 @@ Copy this table into your private notes, or fill it in on a branch. Use the same
 | 66 | 7 | [Compare two page copies](#compare-two-page-copies) | | | | | |
 | 67 | 7 | [Choose a screen while a second job runs](#choose-a-screen-while-a-second-job-runs) | | | | | |
 | 68 | 7 | [Return to a private browser question (Debug)](#return-to-a-private-browser-question-debug) | | | | | |
+
+## Optional iCloud sync
+
+Needs a build with an [iCloud container](sync.md#enable-sync-in-your-own-build) and two devices on one Apple Account. Follow [the sync walkthrough](sync.md#verify-on-devices). Confirm it is off after install, that turning it off keeps history, and that neither device gains the other’s ChatGPT sign-in.
