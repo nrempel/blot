@@ -1,6 +1,10 @@
 {
   "rules": [
     {
+      "match": "Stop before answer",
+      "steps": [{"chunks": ["No answer should arrive."], "delay_ms": 45000}]
+    },
+    {
       "match": "Start a slow response",
       "steps": [
         {

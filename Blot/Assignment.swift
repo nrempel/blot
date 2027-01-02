@@ -15,6 +15,7 @@ struct Assignment: View {
     @Environment(\.workStatusTick) private var tick
     @Environment(\.dynamicTypeSize) private var typeSize
     var turn: Turn
+    let composerStopWorker: UUID?
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
     let remind: () -> Void
@@ -294,7 +295,9 @@ struct Assignment: View {
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
                 HStack(spacing: 8) {
-                    if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop {
+                    if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop,
+                        worker.id != composerStopWorker
+                    {
                         let waiting = stoppingWorkers.contains(worker.generation)
                         Button {
                             stoppingWorkers.insert(worker.generation)
@@ -416,6 +419,11 @@ struct Assignment: View {
                 .buttonStyle(.bordered).controlSize(.large).disabled(!store.canRequest)
                 .accessibilityIdentifier("check-" + kind.rawValue)
             }
+        } else if turn.workers.count == 1, let worker = turn.workers.first, worker.stoppedOnRequest,
+            worker.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, worker.evidence.isEmpty,
+            canRetry(worker)
+        {
+            retryButton(worker).buttonStyle(.bordered).controlSize(.large)
         } else if turn.canWeighAnswers, !store.tour, !store.sourceTour, store.channel.acceptsShare {
             Button("Weigh both answers…", systemImage: "arrow.triangle.merge") {
                 if let current = store.answerPair(turn.id) {

@@ -37,7 +37,7 @@ struct WorkStatus: Equatable {
         if stopping {
             visibleFact = "Stopping…"
         } else if onRequest {
-            visibleFact = ""
+            visibleFact = hasEvidence ? "" : "By you"
         } else if word == .stopped && (failed || detail.isEmpty) {
             visibleFact = "Couldn't finish"
         } else {

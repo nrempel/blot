@@ -102,14 +102,14 @@ extension Conversation {
         return checkingAccess ? "Check access" : "Resume"
     }
 
-    var resumeMessage: String {
+    var resumeMessage: String? {
         #if DEBUG
             if store.testServerMode {
                 return "The next request goes to the test server. Nothing will be sent now."
             }
         #endif
         if ineligible {
-            if typeSize.isAccessibilitySize { return "No message is sent." }
+            if typeSize.isAccessibilitySize { return nil }
             return
                 "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
         }

@@ -204,9 +204,11 @@ struct ReadOnlyInvestigation {
         open: @escaping (URLRequest) async throws -> (Lines, URLResponse, () -> Void)
     ) -> Synthesis where Lines.Element == String {
         { inference, model, input, started, deliver in
-            try await inference.stream(
-                model: model, input: input, preference: "", open: open, started: started,
-                performTool: { _, _ in throw Problem.invalid }, deliver: deliver)
+            let provider: any ChatProvider = OpenAIChatFeed(inference: inference, open: open)
+            try await provider.stream(
+                ProviderChatRequest(model: model, input: input),
+                tools: ProviderChatTools(perform: { _, _ in throw Problem.invalid }),
+                started: started, deliver: deliver)
         }
     }
 

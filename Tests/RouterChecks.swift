@@ -34,12 +34,18 @@ enum RouterChecks {
         var ready: ReminderTap? { router.busy ? nil : navigation.ready }
 
         router.present(sheet)
+        if case .voice(let channel) = sheet {
+            assert(router.cover?.id == FullScreenCover.voice(channel).id)
+        } else {
+            assert(router.cover == nil)
+        }
         navigation.receive(tap)
         assert(ready == nil && router.sheet?.id == sheet.id)
         router.appeared(sheet.id)
         assert(ready == nil)
         router.dismiss()
         assert(router.sheet == nil && ready == nil, "Still closing")
+        assert(router.cover == nil)
         assert(router.closed()?.id == sheet.id)
         router.advance()
         assert(ready == tap && navigation.consume(tap) && ready == nil)
@@ -83,6 +89,7 @@ enum RouterChecks {
         let camera = Router()
         camera.camera = true
         assert(camera.busy)
+        assert(camera.cover?.id == FullScreenCover.camera.id)
         camera.camera = false
         assert(!camera.busy)
     }

@@ -13,6 +13,7 @@ struct Channels: View {
     let now: Date
     let openChannel: (UUID) -> Void
     let openAttention: (AttentionItem.Target) -> Void
+    let channelCreated: (UUID) -> Void
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -76,6 +77,7 @@ struct Channels: View {
                     open: openAttention)
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Channels")
         .searchable(
             text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find in Blot"
@@ -105,7 +107,7 @@ struct Channels: View {
             case .newChannel:
                 NewChannel {
                     path.removeAll()
-                    openChannel(store.channel.id)
+                    channelCreated(store.channel.id)
                 }
             }
         }
@@ -140,7 +142,7 @@ struct Channels: View {
                     if channel.id == store.state.channels.first?.id {
                         Ink().scaleEffect(1.45).frame(width: 36, height: 36)
                     } else {
-                        ChannelSeal(id: channel.id, name: channel.name)
+                        ChannelSeal(id: channel.id, name: channel.name, icon: channel.icon)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(channel.name).font(.headline)

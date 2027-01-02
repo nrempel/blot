@@ -3148,6 +3148,7 @@ extension WorkerChecks {
         assert(channel.composerStopAnswer?.id == main.id)
         channel.draft = "Keep this draft"
         assert(channel.composerStopAnswer == nil && channel.recentExchanges(includeWriting: true).isEmpty)
+        assert(channel.latestWritingAnswer?.id == main.id)
         assert(channel.composerSendLabel == "Send")
         assert(Channel(name: "Travel").composerStopAnswer == nil)
 
@@ -3158,6 +3159,7 @@ extension WorkerChecks {
         channel.draft = "  "
         assert(channel.composerStopAnswer?.id == main.id)
         channel.turns[0].workers[0].phase = .stopped
+        assert(channel.latestWritingAnswer == nil)
         assert(channel.composerStopAnswer == nil && channel.composerSendLabel == "Send")
         print("Composer Stop selects the writing answer only with an empty draft and preserves Send")
     }
