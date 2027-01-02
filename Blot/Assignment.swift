@@ -297,6 +297,14 @@ struct Assignment: View {
                 ForEach(turn.workers) { worker in
                     Divider()
                     workerRow(worker)
+                    if worker.canHandOffToOpenAI,
+                        !store.tour, !store.sourceTour,
+                        let computers = store.computers
+                    {
+                        KeepGoingHandoffButton(computers: computers) {
+                            computers.requestHandoff(worker: worker.id, in: store.channel.id)
+                        }
+                    }
                 }
                 if running && !store.tour && !store.sourceTour {
                     ResultAlertButton(turn: turn)

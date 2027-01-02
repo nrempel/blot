@@ -2713,6 +2713,18 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
 
+## 2027-01-02 — Keep going when I close Blot
+
+- Added opt-in per-task **Keep going when I close Blot** reusing `Blot/Computer.swift` and `Blot/ComputerCenter.swift` (OpenAI Agents API, user-owned Keychain API key). Progressive disclosure: hidden everywhere without a saved API key; with a key, placed in the Add sheet’s **More** section and on a running task card’s expanded actions, with a per-task consent sheet (task text only by default, optional transcript opt-in, OpenAI/project recipient, per-use API key billing, per-run spend cap, **Continue** / **Not now**).
+- Handoff stops the local stream first, waits for confirmed remote session creation, then shows **Working · on OpenAI · your API key** only while actively running on OpenAI; creation failure restores the local worker as **Paused** with no duplicate session.
+- Added the off-by-default **Always keep going** Settings switch under **OpenAI API key** (visible only with a saved key) and `Store.handleContinuedProcessingExpiration(runID:)` for the parallel `BGContinuedProcessingTask` expiration handler. Plan pauses/limits never trigger a handoff.
+- Added `computer.<UUID>` alert-to-channel routing via `ReminderTap` and `Workspace.reminderDestination(_:)`, preserving generic notification text with no prompt or answer content.
+- Verification (Simulator / macOS only, not physical iPhone):
+  - `scripts/test.sh` (including new `checkKeepGoing()` portable tests and `Tests/Project.py`) passed.
+  - `xcrun swift-format lint --strict` passed on all changed Swift files.
+  - Unsigned `xcodebuild build-for-testing` for `generic/platform=iOS Simulator` passed.
+  - Live Agents API probe using `Blot/Computer.swift` (`AgentsAPI` with `kind: .keepGoing`) and `BLOT_TEST_OPENAI_API_KEY` validated the key, created one read-only session to summarize `https://example.com`, polled from `in_progress` to `idle`, retrieved the summary answer, and deleted the remote session afterward. No API key or account/project identifiers were logged or saved. Physical-device verification remains open.
+
 ## Full Simulator end-to-end pass (540b254)
 
 Retested `main` at `540b254` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `540b254`.
@@ -2763,3 +2775,8 @@ Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 c
 - **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
 - **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
 - **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.
+
+## Release launch smoke check
+
+- The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
+- This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.

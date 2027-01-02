@@ -140,10 +140,16 @@ for workflow in ["simulator", "tour"]:
     assert not any(fnmatchcase("Screenshot.png", glob) for glob in patterns)
 print("Named screenshots covered by both artifact filters")
 
-# Pull requests run the unsigned macOS build without secrets when build-relevant paths change; pushes to main spend only Linux minutes.
+# Pull requests run the unsigned macOS build without secrets when build-relevant paths change.
+# The Release launch check runs on main pushes and manual dispatches, not pull requests.
 native = Path(".github/workflows/native.yml").read_text()
 native_events = native.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
-assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "workflow_dispatch"]
+assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request", "push", "workflow_dispatch"]
+assert "  push:\n    branches: [main]\n" in native_events
+compile_job, release_launch_job = native.split("\n  release-launch:\n", 1)
+assert "  compile:\n    if: github.event_name != 'push'\n" in compile_job
+assert "(github.event_name == 'push' && github.ref == 'refs/heads/main')" in release_launch_job
+assert "(github.event_name == 'workflow_dispatch' && inputs.checks_only != true)" in release_launch_job
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
@@ -174,7 +180,7 @@ surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
     "alerts": (r"\.alert\(", 42),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 36),
+    "toggles": (r"\bToggle\(", 37),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
