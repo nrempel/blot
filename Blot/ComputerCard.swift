@@ -446,6 +446,7 @@ struct ComputerSetupSheet: View {
     @State private var sources = [ComputerConnection]()
     @State private var reading = Set<UUID>()
     @State private var settingUp = false
+    @State private var setupProvider: ProviderID?
     @State private var edited: String?
     @FocusState private var writing: Bool
 
@@ -588,15 +589,8 @@ struct ComputerSetupSheet: View {
                             .accessibilityIdentifier("computer-account")
                     }
                 } else {
-                    Section {
-                        Text(
-                            "Blot asks a browser on OpenAI’s computer to read websites for you, never to buy, submit or post."
-                        )
-                        Text(ConsentProposal.twoAccounts + " Blot asks OpenAI to stop at about $" + cap + ".")
-                        ComputerPrimaryButton(title: "Set up (3 steps)") { settingUp = true }
-                            .accessibilityIdentifier("computer-setup")
-                    } header: {
-                        Text("Let Blot use a browser for this")
+                    InlineBrowserProvidersSection { provider in
+                        setupProvider = provider
                     }
                     Section { details }
                 }
@@ -608,10 +602,12 @@ struct ComputerSetupSheet: View {
             .task(id: computers.connected) { sources = await computers.sources() }
             .onChange(of: computers.connected) {
                 settingUp = false
+                setupProvider = nil
             }
-            .navigationDestination(isPresented: $settingUp) {
-                Form { ComputerKeyEntry(computers: computers) }
-                    .navigationTitle("Set up").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $setupProvider) { provider in
+                AddProviderKeyView(provider: provider) {
+                    setupProvider = nil
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Not now") { dismiss() } }

@@ -8,6 +8,7 @@ struct BlotApp: App {
     @StateObject private var hub = IntentCoordinator.shared.hub
     @StateObject private var github = GitHubConnections.app()
     @StateObject private var sync = SyncController()
+    @StateObject private var providers = ProviderAccountCenter.app()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
     @State private var surfaces = LiveSurfaceController()
@@ -117,7 +118,11 @@ struct BlotApp: App {
                 }
             }
             .modifier(IntentScene(store: store))
-            .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
+            .environmentObject(sync).environmentObject(providers)
+            .task(id: store.account.slot) {
+                sync.attach(store)
+                providers.bind(computers: store.computers)
+            }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
             await PublicRefresh.run(workspace, github: connections)

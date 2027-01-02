@@ -10,6 +10,7 @@ enum Route: Hashable {
     case docs(UUID)
     case channelPage(UUID, item: UUID?)
     case channelResults(UUID)
+    case addProviderKey(ProviderID)
 
     var worker: WorkerRoute? {
         if case .worker(let route) = self { route } else { nil }
