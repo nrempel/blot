@@ -472,13 +472,11 @@ actor Sessions {
                     if let failure = error as? AccessFailure { throw failure.problem }
                     if offline { throw error }
                     if let failure = error as? AuthorizationUnavailable, failure.throttled {
-                        throw Problem(
-                            "OpenAI is limiting session renewals. " + failure.retryMessage,
-                            recovery: .interrupted)
+                        throw Problem.renewalFailure(
+                            "OpenAI is limiting session renewals. " + failure.retryMessage)
                     }
-                    throw Problem(
-                        "OpenAI couldn’t renew this session right now. Try again later.",
-                        recovery: .interrupted)
+                    throw Problem.renewalFailure(
+                        "OpenAI couldn’t renew this session right now. Try again later.")
                 }
                 // A replacement issued after sign-out belongs only to the
                 // revocation path. Never reinstall it as an active session.

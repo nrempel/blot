@@ -118,18 +118,40 @@ final class BlotUITests: XCTestCase {
                     XCUIDevice.shared.press(.home)
                     app.activate()
                 }
-                XCTAssertTrue(app.buttons["Keep partial work"].waitForExistence(timeout: 12))
+                let assignment = app.buttons["assignment"].firstMatch
+                let status = app.staticTexts.matching(
+                    NSPredicate(format: "label CONTAINS %@", " · " + reason)
+                ).firstMatch
+                XCTAssertTrue(status.waitForExistence(timeout: 90), "Missing assignment status: " + reason)
+                if prompt == "Test network recovery" {
+                    XCTAssertTrue(status.label.hasPrefix("Paused · "))
+                }
                 app.terminate()
                 app.launch()
                 XCTAssertTrue(partial.waitForExistence(timeout: 8))
-                let assignment = app.buttons["assignment"].firstMatch
+                if prompt == "Test network recovery" {
+                    let menu = app.buttons["assignment-menu"]
+                    XCTAssertTrue(menu.waitForExistence(timeout: 12))
+                    menu.tap()
+                    let keep = app.buttons["Keep partial work"]
+                    XCTAssertTrue(keep.waitForExistence(timeout: 12))
+                    keep.tap()
+                    let stopped = app.staticTexts.matching(
+                        NSPredicate(format: "label BEGINSWITH %@", "Stopped · Kept partial work")
+                    ).firstMatch
+                    XCTAssertTrue(stopped.waitForExistence(timeout: 60))
+                    capture(prompt, after: stopped)
+                    XCTAssertTrue(partial.exists)
+                    app.terminate()
+                    continue
+                }
                 XCTAssertTrue(assignment.exists)
                 if assignment.value as? String != "Expanded" { assignment.tap() }
                 let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "thread-"))
                     .firstMatch
                 XCTAssertTrue(row.waitForExistence(timeout: 5))
                 row.tap()
-                let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", reason))
+                let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", reason))
                     .firstMatch
                 capture(prompt, after: note)
                 let continuation = app.buttons["review-continuation"]
