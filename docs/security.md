@@ -47,6 +47,13 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
 - GitHub, documentation, browser and web search reads are started by the person from fixed code paths. The model cannot start them.
 
+### Microsoft 365
+
+- The model can request three read-only Graph calls, and only in a channel the person bound to an account. Blot builds every URL itself from validated dates, an opaque message ID and a quoted search phrase. The model never supplies a path, host or header.
+- The bearer token is sent only to `graph.microsoft.com` and the refresh token only to Microsoft’s token endpoint. A next-page link on any other host or path ends the read. Tokens never enter evidence, receipts, the workspace archive, errors or model input; a receipt keeps the tool, coverage and source count.
+- Mail and calendar text is attacker-controlled. It passes through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. A message can still try to persuade the model, but the model holds no write tool and cannot reach another account or channel.
+- Sign-in replies are single use and checked for state, PKCE verifier, nonce, audience, issuer and account before anything is saved. Provider error descriptions are never shown or forwarded.
+
 ### Public web pages
 
 `open_page` lets the model ask Blot to read one public page. The iPhone makes the request. Every rule below is enforced in `Blot/WebPage.swift` and `Store.pageOpener`, outside the model.
@@ -67,7 +74,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
 - Authorization is rechecked at execution: account ownership, channel generation, sharing grant and evidence selection.
-- Nothing in the app writes to GitHub, Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
+- Nothing in the app writes to GitHub unless a fork [registers its own publishing app](providers.md#github-writes), and then only a reviewed comment or pull request. Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
 
 ### Channel isolation
 
@@ -81,6 +88,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
+- Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging
@@ -92,6 +100,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - Blot registers no URL scheme, universal link or document type. The entry points are the sign-in callback, the share extension, the Files picker and Shortcuts.
 - A shortcut can open a channel, place text in its composer or return counts from **Needs you**. It cannot send, and it waits until the phone is unlocked and history is readable. Channel names appear in a protected local Spotlight index.
+- ChatGPT sign-in uses a non-ephemeral iOS web authentication session. After the system prompt, the browser can reuse OpenAI sign-in cookies from Safari. Blot does not read those cookies, and browser sign-in does not authorize use of a ChatGPT plan by itself.
 - The sign-in callback listens on `127.0.0.1` only, accepts one exact `GET` with a matching `state`, and rejects duplicates, fragments and unexpected parameters.
 - The share extension accepts one HTTPS link without credentials or up to 32 KB of text, saves it for review and never fetches it.
 - Files are read with a size bound from the open handle. Snapshots must name an allowlisted source address.

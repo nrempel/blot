@@ -38,8 +38,10 @@ func checkMembership() throws {
     }
     let syncGroups = objects.filter { $0.value["isa"] as? String == "PBXFileSystemSynchronizedRootGroup" }
     assert(
-        Set(syncGroups.values.compactMap { $0["path"] as? String }) == ["Blot", "Share", "BlotUITests"],
-        "Expected buildable folders for Blot, Share and BlotUITests")
+        Set(syncGroups.values.compactMap { $0["path"] as? String }) == [
+            "Blot", "Share", "BlotUITests", "Widgets",
+        ],
+        "Expected buildable folders for Blot, Share, BlotUITests and Widgets")
     func resolvedMembership(_ targetID: String, _ target: Record) throws -> (
         sources: [String], resources: [String]
     ) {
@@ -86,6 +88,7 @@ func checkMembership() throws {
         let baseConfiguration = objects[config["baseConfigurationReference"] as! String]!
         assert(baseConfiguration["path"] as? String == "Config/Base.xcconfig")
         assert(settings["BLOT_BUNDLE_ID"] == nil)
+        assert(settings["BLOT_APP_GROUP"] == nil)
     }
     let targetEntries = (root["targets"] as! [String]).map { ($0, objects[$0]!) }
     let shareEntry = targetEntries.first { $0.1["name"] as? String == "BlotShare" }!
@@ -101,6 +104,30 @@ func checkMembership() throws {
         let settings = item["buildSettings"] as! Record
         assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID).share")
         assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_ENTITLEMENTS)")
+    }
+
+    let widgets = targetEntries.filter { $0.1["name"] as? String == "BlotWidgets" }
+    assert(widgets.count == 1, "Missing or duplicate BlotWidgets target")
+    let (widgetID, widgetTarget) = widgets[0]
+    assert(widgetTarget["productType"] as? String == "com.apple.product-type.app-extension")
+    assert(explicitMembership(widgetTarget, "PBXSourcesBuildPhase").isEmpty)
+    let widgetFiles = try resolvedMembership(widgetID, widgetTarget)
+    let widgetSources = try diskEntries(in: "Widgets").filter { $0.hasSuffix(".swift") }.map {
+        "Widgets/" + $0
+    }
+    assert(
+        widgetFiles.sources == ["Blot/LiveSurface.swift"] + widgetSources,
+        "Unexpected BlotWidgets sources: \(widgetFiles.sources)")
+    assert(widgetFiles.resources.isEmpty, "Unexpected BlotWidgets resources: \(widgetFiles.resources)")
+    let widgetConfig = objects[widgetTarget["buildConfigurationList"] as! String]!
+    for item in references(widgetConfig, "buildConfigurations") {
+        let settings = item["buildSettings"] as! Record
+        assert(settings["PRODUCT_BUNDLE_IDENTIFIER"] as? String == "$(BLOT_BUNDLE_ID).widgets")
+        assert(
+            settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] as? String == "$(inherited) BLOT_WIDGET_EXTENSION"
+        )
+        assert(settings["INFOPLIST_FILE"] as? String == "Widgets/Info.plist")
+        assert(settings["CODE_SIGN_ENTITLEMENTS"] as? String == "$(BLOT_WIDGET_ENTITLEMENTS)")
     }
 
     for name in ["Blot", "BlotUITests"] {
@@ -122,7 +149,8 @@ func checkMembership() throws {
             }
             continue
         }
-        assert(explicitMembership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex"])
+        assert(
+            explicitMembership(target, "PBXCopyFilesBuildPhase") == ["BlotShare.appex", "BlotWidgets.appex"])
         assert(
             resolved.resources == [
                 "Blot/Assets.xcassets", "Blot/Directory.json", "Blot/PrivacyInfo.xcprivacy",

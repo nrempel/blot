@@ -56,8 +56,23 @@ Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me
 - **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+- **Run a Blot Routine** starts instructions you saved in a channel. See [Run a routine from a Shortcuts automation](#run-a-routine-from-a-shortcuts-automation).
 
 You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
+### Run a routine from a Shortcuts automation
+
+A routine is a name and instructions saved in one channel. Open the channel title, choose **Routines**, then **New routine**. Saving a routine sends and schedules nothing.
+
+To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
+
+- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run routines in the background or while the phone is locked.
+- By default the instructions are placed in the composer for you to review and send. Shortcuts reports **Needs you**.
+- Turn on **Let Shortcuts send this** for a routine to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
+- If you are signed out or Blot cannot ask right now, nothing is sent and the instructions wait in the composer. A text draft that was there moves to **Saved drafts**. If the composer holds an attachment or a selected answer, nothing changes.
+- **Routines** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
+
+Shortcuts only tells Blot which routine to run. It cannot change the instructions. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
 
 ## Send and steer
 
@@ -109,6 +124,8 @@ To get one private notification while working in another channel, expand a runni
 - **When all finish** waits until the last worker finishes. Tapping the banner opens a blocked worker first, then a partial result, or the primary answer if both succeeded.
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
+
+**Channel alerts.** Tap a channel title and open **Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
 
 If OpenAI says your account or workspace is ineligible, new ChatGPT requests pause across its channels. Your drafts and history stay here. Tap **Check access → Choose account** to switch workspaces. If your eligibility changes, use **Check access** to reload models. Blot won’t repeat the rejected message. Any separate usage limit still applies.
 
@@ -404,9 +421,11 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review before anything is published
 
-**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+**This is off unless the person who built your copy [registered a GitHub App](providers.md#set-up-a-fork) for it.** Without one you won’t see any of this. Investigations only read. Asking Blot to look into something never lets it publish. It has been tested against stand-in responses only, never real GitHub.
 
-When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+In a channel’s details, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and closes every card that could still be sent. You need to be signed in to ChatGPT, and the GitHub sign-in belongs to that workspace only. For a private repository the code screen tells you that GitHub’s sign-in covers every repository the app is installed on for you, though Blot publishes only to the one you chose.
+
+The decision appears as a card in the conversation. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
 
 | Choice | What happens |
 | --- | --- |
@@ -416,7 +435,7 @@ When a later build can open a pull request or post a comment on GitHub, the deci
 
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 
-If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. A pull request counts only when exactly one has the same branches and the same title and was opened from your account after you approved. A comment counts only when exactly one has the same text. Blot uses GitHub’s clock for this, so a wrong time on your iPhone doesn’t matter. Otherwise the card says **Check GitHub before trying again** and links the pull requests or the issue. It never changes to “not sent” on its own. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
 ## Keep a document updated
 
@@ -453,6 +472,14 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Glance at work from iOS
+
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+
+Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.
+
+The widget picks its last answer from channel history Blot has already loaded. Open a quiet channel in Blot to load its saved history.
 
 ## Use Blot on a second device
 

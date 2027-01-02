@@ -11,7 +11,7 @@ from socketserver import ThreadingMixIn
 from threading import BoundedSemaphore, Lock, Thread
 from uuid import UUID
 
-from jobs import persist, PAGES, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
+from jobs import persist, WIKIPEDIA, article, read_source, reconcile, submit, supported, schedule, control
 
 
 def transport(private):

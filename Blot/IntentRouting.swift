@@ -27,6 +27,8 @@ enum IntentRoute: Equatable, Sendable {
     case openChannel(UUID)
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
+    case proactive(ReminderTap)
+    case runRoutine(channelID: UUID, routineID: UUID)
     case newTask
 
     /// A new task takes over the screen: an open voice conversation ends and the composer gets focus.
@@ -88,11 +90,17 @@ enum IntentRouting {
         return needs + (ready == 1 ? " and 1 is ready for review." : " and \(ready) are ready for review.")
     }
 
-    @MainActor static func apply(_ route: IntentRoute, to store: Store) -> Bool {
+    @MainActor static func apply(
+        _ route: IntentRoute, to store: Store, includingArchived: Bool = false
+    ) -> Bool {
         guard store.historyAvailable, !store.identityMismatch else { return false }
         switch route {
         case .openChannel(let id):
-            guard resolveChannel(id: id, name: nil, in: store.state) != nil else { return false }
+            guard
+                store.state.channels.contains(where: {
+                    $0.id == id && (includingArchived || $0.archived != true)
+                })
+            else { return false }
             store.open(id)
             return true
         case .askChannel(let id, let prompt):
@@ -121,8 +129,32 @@ enum IntentRouting {
             return store.openSettingIntentDraft(channel)
         case .whatNeedsMe:
             return true
+        case .proactive(let tap):
+            _ = applyProactive(tap, to: store)
+            return true
+        case .runRoutine(let channelID, let routineID):
+            return store.startRoutine(routineID, in: channelID, trigger: .shortcuts) != nil
         case .newTask:
             return newTaskChannel(in: store.state) != nil
         }
+    }
+
+    @MainActor static func applyProactive(_ tap: ReminderTap, to store: Store) -> ProactiveRoute {
+        let route = store.state.proactiveRoute(for: tap)
+        switch route {
+        case .workerThread(let workerRoute):
+            store.open(workerRoute.channel)
+            store.channel.anchor = workerRoute.turn
+        case .turn(let channelID, let turnID):
+            store.open(channelID)
+            store.channel.anchor = turnID
+        case .followUp(let channelID, _), .routine(let channelID):
+            store.open(channelID)
+        case .resolved(let message):
+            store.issue = message
+        case .unavailable:
+            store.issue = "That item isn’t available in this workspace. Check the selected ChatGPT account."
+        }
+        return route
     }
 }

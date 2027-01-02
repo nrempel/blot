@@ -5,7 +5,10 @@ import SwiftUI
 /// Generic-password items that never leave this device or enter a backup
 /// restored elsewhere. One item per account, holding that account only.
 final class KeychainVault: OAuthVault {
-    private let service = "com.nrempel.blot.connector"
+    private let service: String
+
+    /// Each provider keeps its own service, so one never lists another’s items.
+    init(service: String = "com.nrempel.blot.connector") { self.service = service }
 
     private func query(_ key: String?) -> [String: Any] {
         var query: [String: Any] = [
@@ -80,7 +83,13 @@ struct ConnectionList: View {
     @EnvironmentObject private var store: Store
     @State private var grants = [OAuthAccount]()
     @State private var problem: String?
-    @State private var setup: ServerListing?
+    /// A reviewed entry, or nil inside for a server named by address.
+    @State private var setup: Setup?
+
+    private struct Setup: Identifiable {
+        let listing: ServerListing?
+        var id: String { listing?.id ?? "" }
+    }
 
     private var bound: Channel? { store.state.channels.first { $0.id == channel } }
 
@@ -112,7 +121,7 @@ struct ConnectionList: View {
             Section {
                 ForEach(ServerDirectory.bundled.listings) { listing in
                     Button {
-                        setup = listing
+                        setup = Setup(listing: listing)
                     } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
@@ -135,14 +144,14 @@ struct ConnectionList: View {
                 )
             }
             Section {
-                NavigationLink("Advanced") { CustomServers(channel: channel, changed: reload) }
+                NavigationLink("Advanced") { CustomServers { setup = Setup(listing: nil) } }
                     .accessibilityIdentifier("connections-advanced")
             }
         }
         .navigationTitle("Connections").navigationBarTitleDisplayMode(.inline)
         .task { await reload() }
-        .sheet(item: $setup, onDismiss: refresh) { listing in
-            ConnectionSetup(reconnecting: nil, listing: listing) { account in
+        .sheet(item: $setup, onDismiss: refresh) { setup in
+            ConnectionSetup(reconnecting: nil, listing: setup.listing) { account in
                 store.bindConnection(account.id, at: account.endpoint, to: channel)
             }
         }
@@ -162,15 +171,14 @@ struct ConnectionList: View {
 
 /// A server the person names by address. Nobody reviewed it.
 struct CustomServers: View {
-    let channel: UUID
-    let changed: () async -> Void
-    @EnvironmentObject private var store: Store
-    @State private var adding = false
+    /// Opens the address form on the Connections screen, which binds the
+    /// finished sign-in to its channel.
+    let add: () -> Void
 
     var body: some View {
         List {
             Section {
-                Button("Add a server", systemImage: "plus") { adding = true }
+                Button("Add a server", systemImage: "plus", action: add)
                     .accessibilityIdentifier("add-server")
             } footer: {
                 Text(
@@ -179,14 +187,7 @@ struct CustomServers: View {
             }
         }
         .navigationTitle("Advanced").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $adding, onDismiss: refresh) {
-            ConnectionSetup(reconnecting: nil) { account in
-                store.bindConnection(account.id, at: account.endpoint, to: channel)
-            }
-        }
     }
-
-    private func refresh() { Task { await changed() } }
 }
 
 /// Address, then the consent card, then the system sign-in sheet.
@@ -457,18 +458,22 @@ struct ConnectionDetail: View {
                     )
                 }
                 Section {
-                    Toggle(
-                        "Use in this channel",
-                        isOn: Binding(
-                            get: { store.state.channels.first { $0.id == channel }?.reads(from: id) == true },
-                            set: { on in
-                                if on {
-                                    store.bindConnection(id, at: grant.endpoint, to: channel)
-                                } else {
-                                    store.unbindConnection(id, from: channel)
-                                }
-                            })
-                    ).accessibilityIdentifier("connection-bound")
+                    let used = store.state.channels.first { $0.id == channel }?.reads(from: id) == true
+                    Button {
+                        if used {
+                            store.unbindConnection(id, from: channel)
+                        } else {
+                            store.bindConnection(id, at: grant.endpoint, to: channel)
+                        }
+                    } label: {
+                        HStack {
+                            Text("Use in this channel").foregroundStyle(.primary)
+                            Spacer()
+                            if used { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        }.frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityAddTraits(used ? .isSelected : [])
+                    .accessibilityIdentifier("connection-bound")
                 } footer: {
                     Text(
                         "Only channels you turn this on for may read from this account. Blot doesn’t read from servers in conversations yet."

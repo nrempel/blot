@@ -148,3 +148,33 @@ extension Channel {
         if connections?.isEmpty == true { connections = nil }
     }
 }
+
+extension Store {
+    /// Lets one channel read from one signed-in account. Nothing is shared
+    /// with other channels, and no other account stands in for a missing one.
+    func bindConnection(_ account: UUID, at endpoint: URL, to channel: UUID) {
+        guard let index = state.channels.firstIndex(where: { $0.id == channel }) else { return }
+        state.channels[index].bind(account, at: endpoint)
+        save()
+    }
+
+    /// Removes the reference from one channel, or from all when the account is gone.
+    func unbindConnection(_ account: UUID, from channel: UUID?) {
+        for index in state.channels.indices where channel == nil || state.channels[index].id == channel {
+            state.channels[index].unbind(account)
+        }
+        save()
+    }
+
+    /// Drops references to accounts that no longer exist on this iPhone.
+    func keepConnections(_ accounts: Set<UUID>) {
+        var changed = false
+        for index in state.channels.indices {
+            for stale in state.channels[index].connections ?? [] where !accounts.contains(stale.id) {
+                state.channels[index].unbind(stale.id)
+                changed = true
+            }
+        }
+        if changed { save() }
+    }
+}
