@@ -561,8 +561,12 @@ final class Store: ObservableObject {
         @Published var statusOnlyConnections = Set<UUID>()
     #endif
 
-    init(localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false) {
+    init(
+        localFolder: URL? = nil, account: Account = Account(), recovering: Bool = false,
+        microsoft: MicrosoftAccounts = .device
+    ) {
         self.account = account
+        self.microsoft = microsoft
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
             let testID = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:))
@@ -625,6 +629,148 @@ final class Store: ObservableObject {
                 models = [Model(slug: "synthetic-model", displayName: "Synthetic model", visibility: "list")]
             }
         #endif
+        Task { await refreshMicrosoft() }
+    }
+
+    // Microsoft 365. Tokens stay in Keychain. The workspace keeps only
+    // which local account identifier a channel may read.
+    let microsoft: MicrosoftAccounts
+    @Published private(set) var microsoftAccounts = [MicrosoftAccount]()
+    @Published private(set) var microsoftBusy = false
+    private struct MicrosoftGate {
+        let account: UUID
+        let channel: UUID
+        /// Held by the request’s connector, so it ends with the request.
+        weak var gate: ConnectorGate?
+    }
+    private var microsoftGates = [MicrosoftGate]()
+    var microsoftConfigured: Bool { microsoft.client != nil }
+    var microsoftTestServer: Bool { microsoft.testServer != nil }
+
+    /// The connected account this channel is bound to, if any.
+    func microsoftAccount(for channel: Channel) -> MicrosoftAccount? {
+        microsoftAccounts.first { $0.id == channel.microsoft && $0.connected }
+    }
+
+    /// What to offer inline while the draft asks about Outlook mail or
+    /// calendar and this channel reads no account. Nil for ordinary chat.
+    var microsoftOffer: ConnectorEntry.Purpose? {
+        guard microsoftConfigured, !tour, state.owner != nil, channel.microsoftDeclined != true,
+            microsoftAccount(for: channel) == nil
+        else { return nil }
+        return MicrosoftOffer.purpose(for: channel.draft)
+    }
+
+    func declineMicrosoftOffer() { channel.microsoftDeclined = true }
+
+    func refreshMicrosoft() async {
+        let owner = state.owner
+        let saved = (try? await microsoft.accounts(owner: owner)) ?? []
+        guard state.owner == owner else { return }
+        microsoftAccounts = saved
+    }
+
+    /// Signs in through `open`, the system browser sheet, and binds a new
+    /// account to `channel`. Returns what to tell the person on failure.
+    func connectMicrosoft(
+        reconnecting: UUID? = nil, channel: UUID?, open: (URL, String) async throws -> String
+    ) async -> String? {
+        guard !microsoftBusy else { return nil }
+        microsoftBusy = true
+        defer { microsoftBusy = false }
+        // Sign-ins belong to one ChatGPT workspace. Without one there is nowhere to keep them.
+        guard let owner = state.owner else { return MicrosoftFailure.unavailable.localizedDescription }
+        do {
+            let attempt = try await microsoft.begin(reconnecting: reconnecting, owner: owner)
+            let callback: String
+            do { callback = try await open(attempt.url, attempt.client.scheme) } catch {
+                await microsoft.abandon(attempt)
+                throw MicrosoftFailure.denied
+            }
+            let account = try await microsoft.finish(attempt, callback: callback, owner: owner)
+            await refreshMicrosoft()
+            if reconnecting == nil, let channel, state.owner == owner {
+                bindMicrosoft(account.id, to: channel)
+            }
+            return nil
+        } catch {
+            await refreshMicrosoft()
+            return (error as? MicrosoftFailure)?.localizedDescription
+                ?? MicrosoftFailure.unavailable.localizedDescription
+        }
+    }
+
+    /// Chooses which account this channel reads. Nil turns reads off here.
+    func bindMicrosoft(_ account: UUID?, to channel: UUID) {
+        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
+            account == nil || microsoftAccounts.contains(where: { $0.id == account })
+        else { return }
+        closeMicrosoftGates { $0.channel == channel && $0.account != account }
+        state.channels[index].microsoft = account
+        if account != nil { state.channels[index].microsoftDeclined = nil }
+        save()
+    }
+
+    /// Stops reads in progress, unbinds every channel and erases the
+    /// sign-in from Keychain. Microsoft offers public clients no revocation
+    /// endpoint, so its consent page is where access is removed upstream.
+    func disconnectMicrosoft(_ account: UUID) async -> String? {
+        closeMicrosoftGates { $0.account == account }
+        for index in state.channels.indices where state.channels[index].microsoft == account {
+            state.channels[index].microsoft = nil
+        }
+        save()
+        var failure: String?
+        do { try await microsoft.disconnect(account) } catch {
+            failure = "Couldn’t remove the sign-in from Keychain. Try again."
+        }
+        await refreshMicrosoft()
+        return failure
+    }
+
+    private func closeMicrosoftGates(where match: ((account: UUID, channel: UUID)) -> Bool) {
+        for entry in microsoftGates where match((entry.account, entry.channel)) { entry.gate?.close() }
+        microsoftGates.removeAll { $0.gate?.isOpen != true }
+    }
+
+    /// The reads one request may use: only the account bound to its channel.
+    private func microsoftToolbox(
+        for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
+    ) async -> ConnectorToolbox? {
+        guard let account = state.channels.first(where: { $0.id == channel })?.microsoft,
+            (try? await microsoft.account(account, owner: state.owner))?.connected == true
+        else { return nil }
+        let gate = ConnectorGate()
+        microsoftGates.removeAll { $0.gate == nil }
+        microsoftGates.append(MicrosoftGate(account: account, channel: channel, gate: gate))
+        let connector = Connector(
+            entry: .microsoft,
+            server: MicrosoftGraph(
+                account: account, accounts: microsoft, send: microsoft.graph, allowed: { gate.isOpen }),
+            allowed: { gate.isOpen })
+        return await ConnectorToolbox.microsoft(
+            connector,
+            ready: { [weak self] in
+                guard let self else { throw CancellationError() }
+                guard !self.away else {
+                    throw Problem(
+                        "ChatGPT requested Microsoft 365 while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
+                        recovery: .toolNeedsForeground)
+                }
+                try check()
+            },
+            bound: { [weak self] in
+                gate.isOpen && self?.state.channels.first { $0.id == channel }?.microsoft == account
+            },
+            record: { [weak self] receipt, _ in
+                guard let self else { throw CancellationError() }
+                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+                guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
+                }
+            })
     }
 
     func resolvedSelectedIndex() -> Int {
@@ -1872,10 +2018,12 @@ final class Store: ObservableObject {
                         $0.phase = .finished
                     }
                 } else {
+                    let connectors = await self.microsoftToolbox(for: worker, in: next.id) { try check() }
+                    try Task.checkCancellation()
                     try await inference.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
-                        image: requestWorker.passage?.cameraImage,
+                        image: requestWorker.passage?.cameraImage, connectors: connectors,
                         started: {
                             // Save the start receipt before consuming more events. Text
                             // deltas still use the normal coalesced background writer.

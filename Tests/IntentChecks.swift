@@ -70,6 +70,10 @@ import Foundation
     assert(!IntentRouting.apply(.openChannel(UUID()), to: store))
     assert(!IntentRouting.apply(.askChannel(channelID: archived.id, prompt: "No"), to: store))
     assert(store.state.selected == pinned.id)
+    assert(
+        IntentRouting.apply(.openChannel(archived.id), to: store, includingArchived: true)
+            && store.state.selected == archived.id)
+    assert(!IntentRouting.apply(.openChannel(UUID()), to: store, includingArchived: true))
     assert(IntentRouting.apply(.askChannel(channelID: studio.id, prompt: "  Shortcut question\n"), to: store))
     assert(store.state.selected == studio.id && store.channel.draft == "Shortcut question")
     assert(store.channel.savedDrafts?.map(\.text) == ["Private draft"])
