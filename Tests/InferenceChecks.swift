@@ -38,7 +38,11 @@ struct InferenceChecks {
         assert(provider.route.providerID == "openai" && provider.route.accountType == .chatGPTPlan)
         assert(provider.route.payerLabel == "Your ChatGPT plan")
         assert(provider.route.capabilities.contains(.functionTools))
+        assert(provider.route.capabilities.contains(.mcp))
         assert(!provider.route.capabilities.contains(.hostedRun))
+        assert(!provider.route.capabilities.contains(.hostedMCP))
+        let subscription = try JSONEncoder().encode(ProviderAccountType.blotSubscription)
+        assert(String(decoding: subscription, as: UTF8.self) == #""blotSubscription""#)
         let models = try await service.catalog { request in
             assert(request.url?.absoluteString == "https://api.openai.com/v1/models")
             assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-1")

@@ -3,7 +3,7 @@ import Foundation
 enum ProviderAccountType: String, Codable, Sendable {
     case chatGPTPlan
     case apiKey
-    case blotSubscription = "Blot subscription"
+    case blotSubscription
 }
 
 struct ProviderCapabilities: OptionSet, Codable, Sendable {
@@ -14,9 +14,11 @@ struct ProviderCapabilities: OptionSet, Codable, Sendable {
     static let hostedRun = Self(rawValue: 1 << 2)
     static let browser = Self(rawValue: 1 << 3)
     static let webSearch = Self(rawValue: 1 << 4)
+    /// Blot's on-device MCP client, not provider-hosted MCP.
     static let mcp = Self(rawValue: 1 << 5)
     static let background = Self(rawValue: 1 << 6)
     static let schedules = Self(rawValue: 1 << 7)
+    static let hostedMCP = Self(rawValue: 1 << 8)
 }
 
 struct ProviderRoute: Codable, Equatable, Sendable {

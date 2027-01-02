@@ -142,6 +142,9 @@ private func demand(_ condition: Bool, _ message: String) {
             && route.capabilities.contains([.hostedRun, .browser, .background])
             && route.capabilities.intersection([.chat, .schedules]).isEmpty,
         "the hosted route advertises existing capabilities without enabling paid chat or new schedules")
+    demand(
+        route.capabilities.contains(.hostedMCP) && !route.capabilities.contains(.mcp),
+        "the hosted route uses provider-hosted MCP, not the on-device client")
     var supplied = ComputerTask(prompt: "Count these colors: red, green, blue.")
     supplied.creation = .confirmed
     supplied.state = .ready

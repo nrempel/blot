@@ -1033,7 +1033,8 @@ struct AgentsAPI: HostedAgentProvider {
     var route: ProviderRoute {
         .init(
             providerID: "openai", providerName: "OpenAI", accountType: .apiKey,
-            payerLabel: "Your OpenAI API account", capabilities: [.hostedRun, .browser, .mcp, .background])
+            payerLabel: "Your OpenAI API account",
+            capabilities: [.hostedRun, .browser, .hostedMCP, .background])
     }
 
     var configuration = ComputerConfiguration()
