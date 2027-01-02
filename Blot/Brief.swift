@@ -126,8 +126,10 @@ extension BriefItem {
         guard let recurrence, let due, calendarCopy != true, kind == .commitment,
             let next = recurrence.next(after: due, now: now)
         else { return nil }
+        // Two devices completing the same occurrence must arrive at one successor.
         return BriefItem(
-            kind: .commitment, text: text, source: source, shared: shared, due: next,
+            id: SyncFields.stableID(id, "next"), kind: .commitment, text: text, source: source,
+            shared: shared, due: next,
             answerCopy: answerCopy, recurrence: recurrence, alertOnRepeat: alertOnRepeat)
     }
 }
@@ -138,7 +140,9 @@ extension Channel {
     /// scheduled only after the durable checkpoint succeeds.
     mutating func recordBrief(_ value: BriefItem, now: Date, successor: inout BriefItem?) -> Bool {
         guard value.done, value.recurrence != nil else { return keep(value) }
-        guard let following = value.nextOccurrence(now: now) else { return false }
+        guard var following = value.nextOccurrence(now: now) else { return false }
+        // Reopened and completed again. The earlier successor keeps its own entry.
+        if brief.contains(where: { $0.id == following.id }) { following.id = UUID() }
         var completed = value
         completed.recurrence = nil
         completed.alertOnRepeat = nil

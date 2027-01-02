@@ -336,7 +336,7 @@ struct Conversation: View {
         case .recurring(let proposal):
             ReminderSheet(
                 id: proposal.id, prompt: proposal.sample.turn.prompt, channel: proposal.sample.name,
-                previewOnly: false, proposal: proposal)
+                previewOnly: store.tour, proposal: proposal)
         case .reminder(let request):
             ReminderSheet(
                 id: request.id, prompt: request.prompt, channel: channel.name, previewOnly: store.tour)

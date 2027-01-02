@@ -204,6 +204,7 @@ struct PreferenceReview: Identifiable, Equatable {
     // requires reviewing the actual text and the destination channel.
     var suggestsStyle: Bool {
         guard correction.count <= 400, !correction.contains("?"),
+            WritingPreference.action(in: correction) == nil,
             !correction.contains("://"), !correction.contains("@")
         else { return false }
         let lines = correction.lowercased().split { ".!;\n".contains($0) }
@@ -711,6 +712,13 @@ final class Store: ObservableObject {
             issue = "Changes couldn’t be saved. Check available storage."
             return false
         }
+    }
+
+    /// The fictional tour shows the routine proposal without scheduling anything.
+    var tourRoutine: RecurringRevisit? {
+        guard tour, let latest = channel.turns.last else { return nil }
+        let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
+        return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
     var dueAlertSession = UUID()
@@ -1375,6 +1383,27 @@ final class Store: ObservableObject {
             allowSecondTool: review != nil && choices.allowSecondTool)
     }
 
+    /// Update or clear the current channel's writing preference from channel details.
+    /// Applies the same action-request guard as `changePreference(_:text:undo:)`.
+    func setChannelPreference(_ text: String) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !away, !sourceTour, !identityMismatch,
+            value.isEmpty || channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Reopen the channel to update its writing preference.") }
+        if !value.isEmpty, WritingPreference.action(in: value) != nil {
+            throw Problem(WritingPreference.rejected)
+        }
+        guard value != channel.preference else { return }
+        var next = state
+        next.channels[index].setPreference(value)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
+    }
+
     /// Saving and editing a specialist never starts work. Only the explicit
     /// fields from the editor survive, never the source thread or its grants.
     func editSpecialist(
@@ -1937,6 +1966,32 @@ final class Store: ObservableObject {
                             ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
                     }
                 }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--routine-tour") {
+                let ask = "What changed in Studio this week?"
+                let worker = Worker(
+                    title: "Weekly changes",
+                    instructions: [ask, "Only show changes customers can see. Put the screenshots first."],
+                    phase: .finished,
+                    answer: "Screenshots: the new checkout sheet and the calmer empty state.\n\n"
+                        + "• Checkout confirms the plan before payment.\n• Empty channels suggest a first question."
+                )
+                var routine = Channel(name: "Studio")
+                routine.turns = [Turn(prompt: ask, workers: [worker])]
+                routine.draft = "Do this every Friday. Only bother me if something changed."
+                let now = Date.now
+                let week = DateInterval(start: now.addingTimeInterval(-14 * 86_400), duration: 7 * 86_400)
+                routine.commitChecks = [
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: DateInterval(start: week.end, end: now),
+                        result: .failed, date: now),
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: week, result: .unchanged, date: week.end),
+                ]
+                var plan = Workspace()
+                plan.channels.append(routine)
+                plan.open(routine.id)
                 return plan
             }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {

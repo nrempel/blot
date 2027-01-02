@@ -6,6 +6,7 @@ import SwiftUI
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
@@ -54,6 +55,7 @@ struct BlotApp: App {
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
+                                if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
                                 presented = true
                             }
@@ -69,6 +71,7 @@ struct BlotApp: App {
                 }
             }
             .modifier(IntentScene(store: store))
+            .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
             await PublicRefresh.run(workspace)

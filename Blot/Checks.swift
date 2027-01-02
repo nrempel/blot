@@ -215,8 +215,7 @@ struct RecurringRevisit: Identifiable, Equatable {
         else { return nil }
         var phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let qualifier = ". only bother me if something changed"
-        if phrase.hasSuffix(qualifier) { phrase.removeLast(qualifier.count) }
+        phrase = RoutineSummary.stripChangeQualifier(from: phrase)
         guard
             let prefix = ["do this ", "remind me to do this ", "run this "]
                 .first(where: { phrase.hasPrefix($0) }),

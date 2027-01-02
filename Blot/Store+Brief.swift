@@ -558,7 +558,7 @@ extension Store {
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
-        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+        guard !locked, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
             let correction = worker.latestCorrection,
@@ -578,6 +578,7 @@ extension Store {
             let current = preferenceReview(review.route),
             let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
         else { throw Problem("Check the correction and reopen the channel.") }
+        if !undo, WritingPreference.action(in: value) != nil { throw Problem(WritingPreference.rejected) }
         let expected = PreferenceReview(
             route: review.route, generation: review.generation, owner: review.owner,
             identity: review.identity, name: review.name, correction: review.correction,

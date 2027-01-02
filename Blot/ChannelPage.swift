@@ -4,6 +4,7 @@ struct Details: View {
     @Binding var destination: UUID?
     @Binding var enablePlan: Bool
     @Binding var historyRequest: Revisit?
+    @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
@@ -15,6 +16,8 @@ struct Details: View {
     @State private var newName = ""
     @State private var archive = false
     @State private var remove = false
+    @State private var preferenceDraft = ""
+    @State private var preferenceIssue: String?
     private var home: Bool { store.channel.id == store.state.channels.first?.id }
 
     @ViewBuilder private var channelSettings: some View {
@@ -57,21 +60,42 @@ struct Details: View {
     }
 
     @ViewBuilder private var preferenceSettings: some View {
-        TextField(
-            "Writing preference for this channel",
-            text: Binding(
-                get: { store.channel.preference }, set: { store.channel.setPreference($0) }),
-            axis: .vertical)
+        let trimmed = preferenceDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let blocked = !trimmed.isEmpty && WritingPreference.action(in: trimmed) != nil
+        TextField("Writing preference for this channel", text: $preferenceDraft, axis: .vertical)
+            .onChange(of: preferenceDraft) { _, _ in preferenceIssue = nil }
+        Text(WritingPreference.scope(store.channel.name) + " " + WritingPreference.limit)
+            .font(.footnote).foregroundStyle(.secondary)
+        if blocked {
+            Label(WritingPreference.rejected, systemImage: "hand.raised")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if let preferenceIssue {
+            Label(preferenceIssue, systemImage: "exclamationmark.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+        if trimmed != store.channel.preference {
+            Button(trimmed.isEmpty ? "Forget preference" : "Save preference") {
+                do {
+                    try store.setChannelPreference(trimmed)
+                    preferenceIssue = nil
+                } catch { preferenceIssue = error.localizedDescription }
+            }
+            .disabled(blocked)
+        }
         if let source = store.channel.preferenceSource {
             Button("View original correction", systemImage: "arrow.turn.up.left") {
                 destination = source
                 dismiss()
             }
         }
-        if !store.channel.preference.isEmpty {
+        if !store.channel.preference.isEmpty && trimmed == store.channel.preference {
             Button("Forget preference") {
-                store.channel.setPreference("")
-                store.save()
+                do {
+                    try store.setChannelPreference("")
+                    preferenceDraft = ""
+                    preferenceIssue = nil
+                } catch { preferenceIssue = error.localizedDescription }
             }
         }
     }
@@ -153,8 +177,28 @@ struct Details: View {
         }
     }
 
+    @ViewBuilder private var savedChecks: some View {
+        if let checks = store.channel.commitChecks, !checks.isEmpty {
+            NavigationLink("Saved checks") {
+                List {
+                    ForEach(checks) { entry in
+                        SavedCheckRow(entry: entry)
+                    }
+                    Text(
+                        "Public default branch commits only. Partial and failed checks leave the next review open."
+                    )
+                    .font(.footnote).foregroundStyle(.secondary)
+                }.navigationTitle("Saved checks").navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    }
+
     @ViewBuilder private var connections: some View {
-        if !store.tour {
+        if store.tour {
+            if store.channel.commitChecks?.isEmpty == false {
+                Section { savedChecks }
+            }
+        } else {
             Section {
                 Button(
                     store.channel.repo ?? "Review public commits",
@@ -176,19 +220,7 @@ struct Details: View {
                                     ? "Paused" : "On"))
                     }
                 }
-                if let checks = store.channel.commitChecks, !checks.isEmpty {
-                    NavigationLink("Saved checks") {
-                        List {
-                            ForEach(checks) { entry in
-                                SavedCheckRow(entry: entry)
-                            }
-                            Text(
-                                "Public default branch commits only. Partial and failed checks leave the next review open."
-                            )
-                            .font(.footnote).foregroundStyle(.secondary)
-                        }.navigationTitle("Saved checks").navigationBarTitleDisplayMode(.inline)
-                    }
-                }
+                savedChecks
                 if store.channel.repo != nil {
                     Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
                 }
@@ -263,11 +295,11 @@ struct Details: View {
         let name = store.channel.name
         let count = store.channel.runningCount
         return
-            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(browserWarning)"
+            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var clearTitle: String {
-        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(browserWarning)"
+        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var settingsForm: some View {
@@ -290,9 +322,15 @@ struct Details: View {
             history
             contextSettings
             connections
+            SyncSettingsRow()
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)
+        .onAppear { preferenceDraft = store.channel.preference }
+        .onChange(of: store.channel.preference) { _, value in
+            preferenceDraft = value
+            preferenceIssue = nil
+        }
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
         .alert("Rename channel", isPresented: $rename) {

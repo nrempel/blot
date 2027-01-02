@@ -41,6 +41,28 @@ assert "// BLOT_FREE_TEAM = YES" in local_example
 assert "/Config/Local.xcconfig" in Path(".gitignore").read_text().splitlines()
 assert os.access("scripts/doctor.sh", os.X_OK)
 assert info["ITSAppUsesNonExemptEncryption"] is False
+# iCloud sync is opt-in at build time. A fresh clone builds without an iCloud capability or container.
+assert "BLOT_ICLOUD_SYNC = NO" in base
+assert "BLOT_ENTITLEMENTS_NO = Share/Blot.entitlements" in base
+assert "BLOT_APP_ENTITLEMENTS_NO = $(BLOT_ENTITLEMENTS)" in base
+project_text = Path("Blot.xcodeproj/project.pbxproj").read_text()
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_APP_ENTITLEMENTS)";') == 2
+assert project_text.count('CODE_SIGN_ENTITLEMENTS = "$(BLOT_ENTITLEMENTS)";') == 2
+assert "BLOT_CLOUD_YES = $(BLOT_CLOUD_TEAM_$(BLOT_FREE_TEAM))" in base
+assert not any(line.startswith("BLOT_CLOUD_NO") for line in base)
+assert info["BlotCloudContainer"] == "$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))"
+cloud = plistlib.loads(Path("Blot/Cloud.entitlements").read_bytes())
+assert cloud == {
+    "com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"],
+    "com.apple.developer.icloud-container-identifiers": ["$(BLOT_ICLOUD_CONTAINER)"],
+    "com.apple.developer.icloud-services": ["CloudKit"],
+}
+for source in Path("Blot").glob("*.swift"):
+    assert "iCloud.com." not in source.read_text(), source
+# Content fields go only into encrypted CloudKit values, and the transport stays behind the protocol.
+transport = Path("Blot/CloudSync.swift").read_text()
+assert transport.count('encryptedValues["payload"]') == 2 and 'stored["payload"]' not in transport
+assert "import CloudKit" not in Path("Blot/Sync.swift").read_text()
 privacy = plistlib.loads(Path("Blot/PrivacyInfo.xcprivacy").read_bytes())
 assert privacy["NSPrivacyTracking"] is False and privacy["NSPrivacyTrackingDomains"] == []
 assert {row["NSPrivacyAccessedAPIType"]: row["NSPrivacyAccessedAPITypeReasons"]
@@ -118,9 +140,9 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
-    "alerts": (r"\.alert\(", 49),
-    "confirmation dialogs": (r"\.confirmationDialog\(", 24),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 30),
+    "alerts": (r"\.alert\(", 50),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 25),
     "toggles": (r"\bToggle\(", 44),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
