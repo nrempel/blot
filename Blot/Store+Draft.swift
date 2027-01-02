@@ -639,7 +639,7 @@ extension Store {
         let snapshot = channel.passage?.timeOnlyPlan == true ? channel.withoutAutomaticContext : channel
         draftReview = DraftReview(
             snapshot: snapshot, account: label, owner: state.owner,
-            model: model, excerpts: sources)
+            model: reviewModel(in: channel), excerpts: sources)
     }
 
     func dismissDraftReview() { draftReview = nil }
@@ -648,7 +648,7 @@ extension Store {
         guard let review = draftReview, review.id == id else { return }
         draftReview = nil
         guard canReviewDraft, review.matches(channel), label == review.account,
-            state.owner == review.owner, model == review.model
+            state.owner == review.owner, reviewModel(in: channel) == review.model
         else {
             issue = "The draft or account changed. Review it again. Nothing was sent."
             return
@@ -671,7 +671,8 @@ extension Store {
         guard searchEnabled, canReviewDraft, direction == nil, let draft = channel.movableDraft,
             let label, channel.preparedFollowUps == nil
         else { return nil }
-        return SearchConsent(draft: draft, account: label, owner: state.owner, model: model)
+        return SearchConsent(
+            draft: draft, account: label, owner: state.owner, model: reviewModel(in: channel))
     }
 
     func search(_ consent: SearchConsent) {
@@ -703,7 +704,8 @@ extension Store {
         guard canDirectDraft, let draft = channel.movableDraft, let label, preserveBeforeReview()
         else { return }
         let review = DraftReview(
-            snapshot: channel, account: label, owner: state.owner, model: model, excerpts: [])
+            snapshot: channel, account: label, owner: state.owner, model: reviewModel(in: channel),
+            excerpts: [])
         direction = DraftDirection(
             draft: draft, review: review, options: channel.runningTasks, questions: questions)
     }
@@ -730,7 +732,7 @@ extension Store {
         guard canReviewDraft, choice.draft == channel.movableDraft, choice.review.owner == state.owner,
             choice.review.matches(channel),
             choice.review.snapshot.preparedFollowUps == channel.preparedFollowUps,
-            choice.review.account == label, choice.review.model == model
+            choice.review.account == label, choice.review.model == reviewModel(in: channel)
         else {
             issue = "The draft or account changed. Check your message again. Nothing was sent."
             return nil

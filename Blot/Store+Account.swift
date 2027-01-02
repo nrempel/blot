@@ -67,7 +67,6 @@ extension Store {
             loading = false
             if label == nil {
                 models = []
-                model = ""
             } else if afterSignIn && state.requestPause == .access && !state.waitingToResume {
                 // A fresh grant is not evidence that the selected workspace
                 // accepts requests. Only a successful catalog read lifts this pause.
@@ -79,7 +78,6 @@ extension Store {
             }
         } catch {
             loading = false
-            model = ""
             models = []
             accountStatus = .signedOut
             issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
@@ -107,25 +105,27 @@ extension Store {
             return
         }
         state = next
-        if model.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
+        if models.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
     }
 
     var needsModelChoice: Bool {
-        !loading && !identityMismatch && !suspended && label != nil && model.isEmpty && !models.isEmpty
+        !loading && !identityMismatch && !suspended && label != nil && !models.isEmpty
+            && availableModel(in: channel) == nil
     }
 
-    func chooseModel(_ slug: String) {
+    func chooseModel(_ slug: String?) {
         guard !locked, !loading, !identityMismatch, !suspended, label != nil,
-            !slug.isEmpty, models.contains(where: { $0.slug == slug && $0.visibility == "list" })
+            !models.isEmpty,
+            slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
         else { return }
         var next = state
-        next.preferredModel = slug
+        guard let index = next.channels.firstIndex(where: { $0.id == channel.id }) else { return }
+        next.channels[index].selectedModel = slug
         guard checkpointState(next) else {
             scheduleSave()
             return
         }
         state = next
-        model = slug
     }
 
     func discover(
@@ -157,7 +157,6 @@ extension Store {
         cancelCatalog()
         // A previous list cannot establish availability for a new grant.
         models = []
-        model = ""
         let reviewedPause = state.requestPause
         loading = true
         catalogTask = Task {
@@ -193,11 +192,6 @@ extension Store {
                 }
                 if !suspended, label != nil, !identityMismatch {
                     models = list
-                    if let preferred = state.preferredModel {
-                        model = list.first(where: { $0.slug == preferred })?.slug ?? ""
-                    } else {
-                        model = first.slug
-                    }
                     #if targetEnvironment(simulator) || !os(iOS)
                         recordCatalogMilestone(.modelsLoaded)
                         // A restored session or a later retry cannot prove a fresh connection.
@@ -244,14 +238,12 @@ extension Store {
         case .catalog:
             // Keep the saved choice for a later valid catalog. The last list
             // no longer establishes eligibility for a new request.
-            model = ""
             models = []
         case .pause(let reason):
             if let date = failure.planRetryAfter, date > (state.planRetryAfter ?? .distantPast) {
                 state.planRetryAfter = date
             }
             if reason == .access || reason == .ineligible {
-                model = ""
                 models = []
             }
             if reason == .ineligible {
@@ -265,7 +257,6 @@ extension Store {
             save()
         case .login, .consent:
             waitForRenewal(until: nil)
-            model = ""
             models = []
             if failure.recovery == .consent, let identity = accountStatus.identity {
                 accountStatus = .planOff(identity)
@@ -300,7 +291,6 @@ extension Store {
         }
         cancelCatalog()
         models = []
-        model = ""
         #if DEBUG
             if testServerMode {
                 accountStatus = .signedOut

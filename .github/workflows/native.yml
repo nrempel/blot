@@ -63,6 +63,7 @@ jobs:
           assert info["UIBackgroundModes"] == ["fetch"]
           assert info["BGTaskSchedulerPermittedIdentifiers"] == [info["CFBundleIdentifier"] + ".public-history"]
           assert info["NSCalendarsFullAccessUsageDescription"]
+          assert info["NSRemindersFullAccessUsageDescription"]
           assert info["NSCameraUsageDescription"]
           assert info["NSMicrophoneUsageDescription"]
           PY

@@ -125,10 +125,6 @@ struct Conversation: View {
                                 }
                             } else if store.testServerMode && !store.models.isEmpty {
                                 PlanModelMenu()
-                            } else if !store.models.isEmpty {
-                                Picker("Model", selection: $store.model) {
-                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
-                                }
                             }
                         } label: {
                             Label("Options", systemImage: "ellipsis")
@@ -259,7 +255,7 @@ struct Conversation: View {
             } message: { consent in
                 Text(
                     "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+                        + consent.account + " · " + consent.model.label + "\n\n" + consent.draft.text)
             }
     }
 

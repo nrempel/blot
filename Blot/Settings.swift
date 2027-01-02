@@ -8,11 +8,20 @@ struct PlanModelMenu: View {
             if store.needsModelChoice {
                 Text("Your saved model isn’t listed for this account.")
             }
+            Button {
+                store.chooseModel(nil)
+            } label: {
+                if store.channel.selectedModel == nil {
+                    Label("Auto", systemImage: "checkmark")
+                } else {
+                    Text("Auto")
+                }
+            }
             ForEach(store.models) { choice in
                 Button {
                     store.chooseModel(choice.slug)
                 } label: {
-                    if choice.slug == store.model {
+                    if choice.slug == store.channel.selectedModel {
                         Label(choice.displayName, systemImage: "checkmark")
                     } else {
                         Text(choice.displayName)
@@ -24,7 +33,8 @@ struct PlanModelMenu: View {
                 Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
                     .frame(minHeight: 44)
             } else {
-                let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
+                let name =
+                    store.models.first { $0.slug == store.channel.selectedModel }?.displayName ?? "Auto"
                 Label("Model · " + name, systemImage: "cpu")
             }
         }
