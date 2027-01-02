@@ -695,13 +695,12 @@ struct Conversation: View {
 
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
-        if tap.proactiveKind != nil {
+        if tap.proactiveKind != nil || tap.computer {
             _ = intents.perform(.proactive(tap))
             return
         }
         showConversation()
         let id = tap.id
-        if tap.computer { return openComputerTask(tap) }
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {
                 if case .resolved(_, let detail) = store.resolveDeepLink("check.\(id)") {

@@ -13,9 +13,19 @@ struct ComputerNotice: Equatable, Sendable {
     static func target(_ identifier: String) -> UUID? {
         identifier.hasPrefix("computer.") ? UUID(uuidString: String(identifier.dropFirst(9))) : nil
     }
-    /// No prompt, answer, site or account detail leaves the app.
-    var message: String {
-        state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."
+    /// The shared fixed alert text, held back during quiet hours. No prompt,
+    /// answer, site or account detail leaves the app.
+    func notification(quietHours: QuietHours, at date: Date, calendar: Calendar = .current)
+        -> ProactiveNotification?
+    {
+        ProactiveNotification.plan(
+            kind: state == .ready ? .resultReady : .needsYou, channelAlerts: .whenSomethingChanges,
+            quietHours: quietHours, at: date, assignmentID: task, calendar: calendar
+        ).map {
+            ProactiveNotification(
+                identifier: identifier, title: $0.title, body: $0.body,
+                interruptionLevel: $0.interruptionLevel)
+        }
     }
 }
 

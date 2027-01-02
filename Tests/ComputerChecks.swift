@@ -394,7 +394,15 @@ private func demand(_ condition: Bool, _ message: String) {
     // The alert is sent from its own task, after the state is saved.
     await wait { notices.all.last == ComputerNotice(task: id, state: .needsYou) }
     demand(notices.all.last == ComputerNotice(task: id, state: .needsYou), "needs-you notice")
-    demand(!notices.all.last!.message.contains("example.com"), "notice carries no site")
+    // The alert uses the shared fixed text and is held back during quiet hours.
+    let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: .now)!
+    let night = Calendar.current.date(bySettingHour: 23, minute: 0, second: 0, of: .now)!
+    let alert = notices.all.last!.notification(quietHours: QuietHours(enabled: true), at: noon)
+    demand(alert?.identifier == "computer." + id.uuidString, "alert names only the task")
+    demand(alert?.body == "A channel needs you." && alert?.interruptionLevel == .active, "shared alert text")
+    demand(
+        notices.all.last!.notification(quietHours: QuietHours(enabled: true), at: night) == nil,
+        "no alert in quiet hours")
 
     // Origin approval round trip.
     await second.respond(id, action: found.actions[0], reply: .origin(approve: true))
@@ -445,13 +453,11 @@ private func demand(_ condition: Bool, _ message: String) {
     // Tapping the alert finds the task's own channel, and no other.
     let tap = ReminderTap(identifier: notices.all.last!.identifier)
     demand(tap?.computer == true && tap?.id == id, "alert names the task")
-    let opened = relaunched.state.channels.filter { $0.holds(computerTask: tap!) }
+    let home = relaunched.state.channels.first { $0.computerTasks?.contains { $0.id == id } == true }!.id
     demand(
-        opened.count == 1 && opened[0].computerTasks?.contains { $0.id == id } == true,
-        "alert opens the task's channel")
+        relaunched.state.proactiveRoute(for: tap!) == .open(.channel(home)), "alert opens the task's channel")
     let other = ReminderTap(identifier: ComputerNotice(task: UUID(), state: .ready).identifier)!
-    demand(
-        !relaunched.state.channels.contains { $0.holds(computerTask: other) }, "unknown task opens nothing")
+    demand(relaunched.state.proactiveRoute(for: other) == .unavailable, "unknown task opens nothing")
     demand(ReminderTap(identifier: "computer.not-a-task") == nil, "malformed alert ignored")
     await second.download(id, file: "art_1")
     demand(second.task(id)?.files.first?.saved != nil && files.names.count == 2, "file and screenshot saved")

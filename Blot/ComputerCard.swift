@@ -574,18 +574,3 @@ extension View {
         }
     }
 }
-
-extension Conversation {
-    /// A computer-task alert opens the channel that holds the task.
-    func openComputerTask(_ tap: ReminderTap) {
-        guard !store.identityMismatch,
-            let origin = store.state.channels.first(where: { $0.holds(computerTask: tap) })?.id
-        else {
-            store.issue = "That computer task isn’t available in this workspace."
-            return
-        }
-        focused = false
-        router.path.removeAll()
-        store.open(origin)
-    }
-}
