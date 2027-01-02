@@ -191,7 +191,15 @@ private final class StreamWatch: @unchecked Sendable {
     #endif
 }
 
-struct Inference {
+struct Inference: ModelProvider {
+    typealias DeviceDataRead = ProviderDeviceDataRead
+
+    var route: ProviderRoute {
+        .init(
+            providerID: "openai", providerName: "OpenAI", accountType: .chatGPTPlan,
+            payerLabel: "Your ChatGPT plan", capabilities: [.chat, .functionTools, .webSearch, .mcp])
+    }
+
     let account: any PlanGrant
     var allowSecondTool = false
     var allowTools = true
@@ -338,9 +346,6 @@ struct Inference {
         return models
     }
 
-    /// Reads Calendar or Reminders for one validated request, or throws before reading.
-    typealias DeviceDataRead = @MainActor (DeviceDataQuery, Date) async throws -> DeviceDataReading
-
     #if os(iOS)
         func stream(
             model: String, input: [[String: String]], preference: String,
@@ -348,7 +353,7 @@ struct Inference {
             started: @escaping @MainActor () -> Void,
             performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
             openPage: (@MainActor (String, Date) async throws -> PageOutcome)?,
-            readData: DeviceDataRead? = nil,
+            readData: ProviderDeviceDataRead? = nil,
             deliver: @escaping @MainActor (String) -> Void
         ) async throws {
             #if DEBUG && targetEnvironment(simulator)
@@ -384,7 +389,7 @@ struct Inference {
         // Nil unless the person allowed public web pages in this channel
         // or has not been asked yet. The closure enforces the permission.
         openPage: (@MainActor (String, Date) async throws -> PageOutcome)? = nil,
-        readData: DeviceDataRead? = nil,
+        readData: ProviderDeviceDataRead? = nil,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws where Lines.Element == String {
         // Calendar and Reminders are offered only when the caller can gate them per channel.
@@ -1062,6 +1067,38 @@ struct WebAnswer: Codable, Equatable {
             result.reduce(0, { $0 + $1.text.utf8.count + ($1.link?.absoluteString.utf8.count ?? 0) }) <= 65536
         else { throw missing }
         parts = result
+    }
+}
+
+extension Inference: WebSearchProvider {
+    func models() async throws -> [Model] { try await catalog() }
+
+    @MainActor func stream(
+        _ request: ProviderChatRequest, tools: ProviderChatTools,
+        started: @escaping @MainActor () -> Void, deliver: @escaping @MainActor (String) -> Void
+    ) async throws {
+        try await stream(
+            model: request.model, input: request.input, preference: request.preference,
+            image: request.image, connectors: tools.connectors, started: started, performTool: tools.perform,
+            openPage: tools.openPage, readData: tools.readData, deliver: deliver)
+    }
+}
+
+struct OpenAIChatFeed<Lines: AsyncSequence>: ChatProvider where Lines.Element == String {
+    let inference: Inference
+    let open: (URLRequest) async throws -> (Lines, URLResponse, () -> Void)
+
+    var route: ProviderRoute { inference.route }
+    func models() async throws -> [Model] { try await inference.catalog() }
+
+    func stream(
+        _ request: ProviderChatRequest, tools: ProviderChatTools,
+        started: @escaping @MainActor () -> Void, deliver: @escaping @MainActor (String) -> Void
+    ) async throws {
+        try await inference.stream(
+            model: request.model, input: request.input, preference: request.preference,
+            image: request.image, open: open, connectors: tools.connectors, started: started,
+            performTool: tools.perform, openPage: tools.openPage, readData: tools.readData, deliver: deliver)
     }
 }
 

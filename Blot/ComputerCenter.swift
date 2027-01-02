@@ -119,7 +119,7 @@ struct ComputerSetup: Identifiable, Equatable {
         connected = true
     }
 
-    func runner() -> ComputerRunner? {
+    func runner() -> ComputerRunner<AgentsAPI>? {
         load()
         guard let key else { return nil }
         let api = AgentsAPI(configuration: services.configuration, key: key, transport: services.transport)
@@ -280,7 +280,7 @@ struct ComputerSetup: Identifiable, Equatable {
         }
         checking = true
         defer { checking = false }
-        let api = AgentsAPI(
+        let api: any HostedAgentProvider = AgentsAPI(
             configuration: services.configuration, key: candidate, transport: services.transport)
         do {
             let found = try await api.validate()

@@ -1029,7 +1029,13 @@ struct KeyIdentity: Codable, Equatable, Sendable {
     var checked = Date()
 }
 
-struct AgentsAPI: Sendable {
+struct AgentsAPI: HostedAgentProvider {
+    var route: ProviderRoute {
+        .init(
+            providerID: "openai", providerName: "OpenAI", accountType: .apiKey,
+            payerLabel: "Your OpenAI API account", capabilities: [.hostedRun, .browser, .mcp, .background])
+    }
+
     var configuration = ComputerConfiguration()
     let key: String
     let transport: any AgentsTransport
@@ -1217,6 +1223,12 @@ struct AgentsAPI: Sendable {
                 idempotency: idempotency))
     }
 
+    func respond(_ reply: ComputerReply, to action: ComputerAction, in session: String) async throws -> Bool {
+        guard let event = reply.event(for: action) else { return false }
+        try await post(event, to: session, idempotency: "reply-" + action.id + "-" + reply.label)
+        return true
+    }
+
     func cancel(_ session: String) async throws {
         try await post(["type": "agent.session.input.cancel"], to: session, idempotency: "cancel-" + session)
     }
@@ -1249,6 +1261,10 @@ struct AgentsAPI: Sendable {
         if let failure = Self.failure(AgentsResponse(status: opened.status)) { throw failure }
         return opened.lines
     }
+
+    func agentEvents(_ session: String) async throws -> any AsyncSequence<AgentEvent, Error> & Sendable {
+        try await events(session).map { AgentEvent.read($0) }
+    }
 }
 
 /// Screenshots and downloaded files for one task. Never part of the archive.
@@ -1261,15 +1277,16 @@ protocol ComputerFiles: Sendable {
 /// Nil means the task is gone and the work should stop.
 typealias ComputerUpdate = @Sendable (UUID, @Sendable (inout ComputerTask) -> Void) async -> ComputerTask?
 
-struct ComputerRunner: Sendable {
-    static let fileLimit = 25 * 1024 * 1024
+struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
+    static var fileLimit: Int { 25 * 1024 * 1024 }
     /// Seconds between reads of a session whose stream is open, growing to 30 while nothing changes.
-    static let poll = 5
+    static var poll: Int { 5 }
     /// Reads of the turn after a cancel before the stop counts as unconfirmed.
-    static let stopChecks = 10
-    static let unconfirmedStop =
+    static var stopChecks: Int { 10 }
+    static var unconfirmedStop: String {
         "Stop not confirmed. OpenAI accepted the request but still reports work in progress. It may still run and cost money. Stop again to retry."
-    let api: AgentsAPI
+    }
+    let api: Provider
     let files: any ComputerFiles
     let update: ComputerUpdate
     var pause: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
@@ -1319,8 +1336,9 @@ struct ComputerRunner: Sendable {
         }
     }
 
-    static let unknownCreation =
+    static var unknownCreation: String {
         "Blot can’t tell whether OpenAI started this task. It was not sent again."
+    }
 
     private func keep(_ items: [ComputerItem], task id: UUID) async {
         for item in items {
@@ -1444,18 +1462,17 @@ struct ComputerRunner: Sendable {
         var quiet = 0
         while !Task.isCancelled {
             guard let task = await update(id, { _ in }), task.needsReconcile else { return }
-            var lines: AsyncThrowingStream<String, Error>?
-            if let session = task.session { lines = try? await api.events(session) }
+            var events: (any AsyncSequence<AgentEvent, Error> & Sendable)?
+            if let session = task.session { events = try? await api.agentEvents(session) }
             guard let now = await reconcile(id), now.needsReconcile, !Task.isCancelled else { return }
-            if let lines {
+            if let events {
                 // An open stream can carry only heartbeats while the task moves on,
                 // so the session is also read on a timer until either side ends.
                 let heard = await withTaskGroup(of: Bool.self) { group in
                     group.addTask {
                         var heard = false
                         do {
-                            for try await line in lines {
-                                let event = AgentEvent.read(line)
+                            for try await event in events {
                                 if case .item(let item, _) = event {
                                     _ = await update(id) { $0.apply(event) }
                                     await keep([item], task: id)
@@ -1502,13 +1519,15 @@ struct ComputerRunner: Sendable {
     @discardableResult func respond(_ id: UUID, action: ComputerAction, reply: ComputerReply) async -> String?
     {
         guard let task = await update(id, { _ in }), let session = task.session,
-            task.actions.contains(where: { $0.id == action.id }), let event = reply.event(for: action)
+            task.actions.contains(where: { $0.id == action.id })
         else { return "That request is no longer waiting." }
-        if case .tool(approve: true) = reply, !task.permits(action) {
+        if case .tool(approve: true) = reply, action.kind == .tool, !task.permits(action) {
             return "That isn’t a read-only tool you allowed for this task, so it can only be denied."
         }
         do {
-            try await api.post(event, to: session, idempotency: "reply-" + action.id + "-" + reply.label)
+            guard try await api.respond(reply, to: action, in: session) else {
+                return "That request is no longer waiting."
+            }
             _ = await update(id) { task in
                 task.actions.removeAll { $0.id == action.id }
                 task.answered = Array(((task.answered ?? []) + [action.id]).suffix(100))

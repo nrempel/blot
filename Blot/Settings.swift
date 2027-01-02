@@ -3,19 +3,31 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var sync: SyncController
+    @EnvironmentObject private var providers: ProviderAccountCenter
+    @State private var addingProvider: ProviderID?
+
+    private var accountsSummary: String {
+        var names: [String] = []
+        if let label = store.label { names.append(label) }
+        for provider in ProviderID.apiKeyProviders where providers.isConnected(provider) {
+            names.append(provider.displayName)
+        }
+        return names.isEmpty ? store.accountStatus.summary : names.joined(separator: " · ")
+    }
 
     var body: some View {
         List {
             NavigationLink {
-                AccountPicker(embedded: true)
+                ProviderAccountsView()
             } label: {
                 LabeledContent {
-                    Text(store.label ?? store.accountStatus.summary).privacySensitive()
+                    Text(accountsSummary).privacySensitive()
                 } label: {
-                    Label("ChatGPT account", systemImage: "person.crop.circle")
+                    Label("Accounts", systemImage: "person.crop.circle")
                 }
             }
-            PlanModelMenu()
+            .accessibilityIdentifier("accounts-settings")
+            PlanModelMenu(onAddProvider: { addingProvider = $0 })
             if store.label != nil && !store.testServerMode {
                 Link(destination: PlanPause.usage) {
                     Label("Using ChatGPT plan · Manage usage", systemImage: "chart.bar")
@@ -43,10 +55,12 @@ struct SettingsView: View {
             NavigationLink {
                 List {
                     Text(
-                        "ChatGPT and GitHub credentials stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
+                        "Account credentials and API keys stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
                     )
                     Text(ConsentProposal.everythingSent(includesWebSearch: store.searchEnabled))
-                    Text("OpenAI is Blot’s only model provider.")
+                    Text(
+                        "Each model provider connects directly from this iPhone using your own account or API key."
+                    )
                 }.navigationTitle("Privacy")
             } label: {
                 Label("Privacy", systemImage: "lock")
@@ -65,133 +79,60 @@ struct SettingsView: View {
         }
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $addingProvider) { provider in
+            AddProviderKeyView(provider: provider) { addingProvider = nil }
+        }
     }
 }
 
-/// Behind one row in Connections: a server by address and the optional key.
+/// Behind one row in Connections: custom servers by address. Model-provider keys live in Settings -> Accounts.
 struct AdvancedConnections: View {
     @EnvironmentObject private var store: Store
-    @State private var addingKey = false
-
-    private var computers: ComputerCenter? {
-        guard let computers = store.computers,
-            !store.usesFictionalIntentWorkspace || computers.testServer
-        else { return nil }
-        return computers
-    }
 
     var body: some View {
         List {
-            if !store.tour && !store.sourceTour { CustomServers() }
-            if let computers {
-                APIKeySettings(computers: computers, adding: $addingKey)
+            if !store.tour && !store.sourceTour {
+                CustomServers()
             } else {
-                Section("OpenAI API key (optional)") { Text("API key management isn’t available here.") }
+                Text("Model-provider keys are managed in Settings → Accounts.")
+                    .font(.inkMeta)
+                    .foregroundStyle(InkColor.secondary)
             }
         }
         .navigationTitle("Advanced")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $addingKey) {
-            if let computers {
-                Form {
-                    Section {
-                        Text(
-                            "This optional key lets Blot browse the web or finish a task after you close the app. Ordinary chat doesn’t need it."
-                        )
-                        Text("The key stays in this iPhone’s Keychain.").font(.footnote)
-                    }
-                    ComputerKeyEntry(computers: computers) { addingKey = false }
-                }
-                .navigationTitle("Add API key")
-                .navigationBarTitleDisplayMode(.inline)
-            }
-        }
-    }
-}
-
-private struct APIKeySettings: View {
-    @EnvironmentObject private var store: Store
-    @ObservedObject var computers: ComputerCenter
-    @Binding var adding: Bool
-
-    var body: some View {
-        Section {
-            if computers.connected {
-                Text("Saved on this iPhone")
-                LabeledContent("Use a computer", value: "In the composer’s add menu")
-                VStack(alignment: .leading, spacing: 4) {
-                    Toggle(
-                        "Always keep going",
-                        isOn: Binding(
-                            get: { store.state.keepGoingAutomatically },
-                            set: { store.setAlwaysKeepGoing($0) }
-                        )
-                    )
-                    .accessibilityIdentifier("always-keep-going")
-                    Text(
-                        "When you leave Blot during a long task, let OpenAI finish it using your key. You pay through your OpenAI account, with a limit per task."
-                    )
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                }
-                ComputerKeyRemoval(computers: computers, title: "Remove key")
-            } else {
-                Button("Add API key") { adding = true }
-            }
-        } header: {
-            Text("OpenAI API key (optional)")
-        } footer: {
-            Text(ConsentProposal.twoAccounts + " Background tasks also use this key.")
-            if !computers.connected {
-                Link(
-                    "ChatGPT Pro or Business? Your plan may include monthly credits for this.",
-                    destination: URL(
-                        string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
-            }
-        }
-        .task { computers.load() }
     }
 }
 
 struct PlanModelMenu: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var providers: ProviderAccountCenter
+    var onAddProvider: ((ProviderID) -> Void)? = nil
 
     var body: some View {
-        Menu {
-            if store.needsModelChoice {
-                Text("Your saved model isn’t listed for this account.")
-            }
-            Button {
-                store.chooseModel(nil)
-            } label: {
-                if store.channel.selectedModel == nil {
-                    Label("Auto", systemImage: "checkmark")
-                } else {
-                    Text("Auto")
-                }
-            }
-            ForEach(store.models) { choice in
-                Button {
-                    store.chooseModel(choice.slug)
-                } label: {
-                    if choice.slug == store.channel.selectedModel {
-                        Label(choice.displayName, systemImage: "checkmark")
-                    } else {
-                        Text(choice.displayName)
-                    }
-                }
-            }
-        } label: {
-            if store.needsModelChoice {
+        ModelPickerMenu(onAddProvider: onAddProvider) { snapshot in
+            if snapshot.needsChoice || store.needsModelChoice {
                 Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
                     .frame(minHeight: 44)
             } else {
-                let name =
-                    store.models.first { $0.slug == store.channel.selectedModel }?.displayName ?? "Auto"
-                Label("Model · " + name, systemImage: "cpu")
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Model · " + snapshot.currentLabel)
+                        if let payer = snapshot.currentPayer {
+                            Text(payer)
+                                .font(.inkMeta)
+                                .foregroundStyle(InkColor.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "cpu")
+                }
             }
         }
-        .disabled(store.loading || store.suspended || store.models.isEmpty)
+        .disabled(
+            store.loading && providers.connected.isEmpty
+                && (store.suspended || store.models.isEmpty)
+        )
         .accessibilityIdentifier("plan-model")
     }
 }

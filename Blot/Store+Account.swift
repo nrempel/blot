@@ -154,7 +154,7 @@ extension Store {
 
     func retryKeychain(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard accountStatus == .signedOut, !loading else { return }
@@ -224,7 +224,7 @@ extension Store {
     func loadAccount(
         afterSignIn signedInHere: Bool = false,
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
@@ -276,7 +276,7 @@ extension Store {
     /// User initiated only. Loading models cannot verify remaining plan usage.
     func resumePlan(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
@@ -302,14 +302,20 @@ extension Store {
             && availableModel(in: channel) == nil
     }
 
-    func chooseModel(_ slug: String?) {
-        guard !locked, !loading, !identityMismatch, !suspended, label != nil,
-            !models.isEmpty,
-            slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
-        else { return }
+    func chooseModel(_ slug: String?, provider: ProviderID = .chatgpt) {
+        guard !locked else { return }
+        if provider == .chatgpt {
+            guard !loading, !identityMismatch, !suspended, label != nil,
+                !models.isEmpty,
+                slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
+            else { return }
+        } else {
+            guard let slug, !slug.isEmpty else { return }
+        }
         var next = state
         guard let index = next.channels.firstIndex(where: { $0.id == channel.id }) else { return }
         next.channels[index].selectedModel = slug
+        next.channels[index].selectedProvider = provider == .chatgpt ? nil : provider.rawValue
         guard checkpointState(next) else {
             scheduleSave()
             return
@@ -319,7 +325,7 @@ extension Store {
 
     func discover(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard !loading, !away, !locked, !suspended, renewalDeadline == nil, !identityMismatch, label != nil
@@ -353,7 +359,7 @@ extension Store {
                 let list: [Model]
                 #if DEBUG
                     if let testServer {
-                        list = try await Inference(testServer: testServer).catalog()
+                        list = try await (Inference(testServer: testServer) as any ChatProvider).models()
                     } else {
                         guard !testServerMode else { throw Problem.invalid }
                         list = try await loadModels(account)

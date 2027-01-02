@@ -31,8 +31,14 @@ struct InferenceChecks {
 
     @MainActor static func run() async throws {
         checkAutoModel()
+        try checkProviderTools()
         try await checkEffortRejection()
         let service = Inference(account: GrantFixture(), effort: .low)
+        let provider: any ChatProvider = service
+        assert(provider.route.providerID == "openai" && provider.route.accountType == .chatGPTPlan)
+        assert(provider.route.payerLabel == "Your ChatGPT plan")
+        assert(provider.route.capabilities.contains(.functionTools))
+        assert(!provider.route.capabilities.contains(.hostedRun))
         let models = try await service.catalog { request in
             assert(request.url?.absoluteString == "https://api.openai.com/v1/models")
             assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-1")
@@ -307,6 +313,23 @@ struct InferenceChecks {
         print(
             "Model discovery, authenticated request shape, streamed clock exchange and interrupted delivery passed with offline fixtures"
         )
+    }
+
+    private static func checkProviderTools() throws {
+        let clock = ProviderFunctionCall(id: "clock", name: "utc_now", arguments: "{}")
+        let call = try DeviceCall(function: clock, round: 0)
+        assert(call.isClock && call.id == clock.id)
+        let noCall = try DeviceCall(output: [], round: 0)
+        assert(noCall == nil)
+        for bad in [
+            ProviderFunctionCall(id: "", name: "utc_now", arguments: "{}"),
+            ProviderFunctionCall(id: "clock", name: "utc_now", arguments: "[]"),
+        ] {
+            do {
+                _ = try DeviceCall(function: bad, round: 0)
+                assertionFailure("Malformed calls must be refused")
+            } catch is Problem {}
+        }
     }
 }
 
