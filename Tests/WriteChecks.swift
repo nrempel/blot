@@ -124,6 +124,9 @@ import Foundation
         try await editThenApprove()
         await revoked()
         await timeout()
+        #if DEBUG
+            try await tourTimeout()
+        #endif
         await fastClock()
         await duplicateTaps()
         try await relaunch()
@@ -248,6 +251,30 @@ import Foundation
             assert(item.phase == .notSent && wire.requests.isEmpty)
         }
     }
+
+    #if DEBUG
+        static func tourTimeout() async throws {
+            let box = Box()
+            box.state = .writeExample
+            let desk = WriteDesk(
+                capability: .tour(true, arguments: ["--write-tour", "--write-timeout"]),
+                read: { box.state }, change: { box.state.changeWrite($0, $1) }, persist: { true })
+            let items = box.state.channels.flatMap { $0.writes ?? [] }
+            assert(items.count == 2)
+            for item in items {
+                var content = item.content
+                content[item.adapter == "github.pull-request" ? "title" : "body"] = "Edited \"trial\" text"
+                try desk.edit(item.id, content: content)
+                let revision = desk.proposal(item.id)!.revision
+                await desk.approve(item.id, revision: revision)
+                assert(desk.proposal(item.id)?.phase == .unconfirmed)
+                await desk.reconcile(item.id)
+                let checked = desk.proposal(item.id)!
+                assert(checked.phase == .completed && checked.revision == revision)
+                assert(checked.receipt != nil)
+            }
+        }
+    #endif
 
     static func timeout() async {
         let box = Box()
