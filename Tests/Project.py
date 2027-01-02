@@ -12,12 +12,10 @@ from xml.etree import ElementTree
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
 ElementTree.parse("Design/Blot.svg")
 info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
-suggester = Path("Blot/OnDeviceSuggester.swift").read_text()
-assert "SystemLanguageModel.default" in suggester and suggester.count("canImport(FoundationModels)") == 2
-models = [path.name for path in Path(".").glob("*/*.swift") if "FoundationModels" in path.read_text()]
-assert models == ["OnDeviceSuggester.swift"], "Keep Apple model use in one reviewed file"
-for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
-    assert banned not in suggester, "Channel suggestions must stay on device"
+suggester = Path("Blot/ChannelPresets.swift").read_text()
+assert re.findall(r"^import (\w+)", suggester, re.MULTILINE) == ["Foundation"]
+for banned in ("FoundationModels", "URLSession", "URLRequest", "Network"):
+    assert banned not in suggester, "Channel defaults must use local rules, not a model or network"
 assert info["BGTaskSchedulerPermittedIdentifiers"] == [
     "$(PRODUCT_BUNDLE_IDENTIFIER).public-history", "$(PRODUCT_BUNDLE_IDENTIFIER).task.*"
 ]
@@ -180,7 +178,7 @@ surface = {
     "sheets": (r"\.(?:sheet|fullScreenCover)\(", 29),
     "alerts": (r"\.alert\(", 42),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
-    "toggles": (r"\bToggle\(", 36),
+    "toggles": (r"\bToggle\(", 35),
 }
 app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
 for surface_name, (pattern, budget) in surface.items():
@@ -190,7 +188,7 @@ for surface_name, (pattern, budget) in surface.items():
 conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
-assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Present full-screen covers through Router"
 # Budget leading-dot modifier continuations in each launch-time Conversation chain.
 conversation_source = app[Path("Blot/Conversation.swift")]
 for member, budgets in (

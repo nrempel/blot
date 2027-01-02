@@ -33,7 +33,7 @@ The Share extension uses no required-reason API, so it has no manifest of its ow
 | Photos | None needed | The system picker shares only the chosen photo. Blot never saves to the library. |
 | Local network | None needed | Sign-in listens on `127.0.0.1` only, which needs no permission. The private browser experiment that reaches a computer is Debug-only. |
 | Adding a calendar event | None needed | Apple's event editor handles it. |
-| Microphone | All | Asked after turning on dictation or tapping **Start voice**, whichever comes first. Explains that recognition happens on this iPhone and no audio is saved. |
+| Microphone | All | Asked after turning on dictation or tapping the composer waveform, whichever comes first. Explains that recognition happens on this iPhone and no audio is saved. |
 | Speech recognition | None needed | Dictation and voice conversations use Apple's on-device transcribers, which work without it. Don't add `SFSpeechRecognizer` without revisiting this. |
 | Location, contacts | Not used | Read aloud plays audio and never records. |
 

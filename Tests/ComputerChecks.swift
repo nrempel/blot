@@ -135,6 +135,16 @@ private func demand(_ condition: Bool, _ message: String) {
 }
 
 @MainActor func checkComputer() async throws {
+    let route = (AgentsAPI(key: testKey, transport: ScriptedAgents()) as any HostedAgentProvider).route
+    demand(
+        route.providerID == "openai" && route.accountType == .apiKey
+            && route.payerLabel == "Your OpenAI API account"
+            && route.capabilities.contains([.hostedRun, .browser, .background])
+            && route.capabilities.intersection([.chat, .schedules]).isEmpty,
+        "the hosted route advertises existing capabilities without enabling paid chat or new schedules")
+    demand(
+        route.capabilities.contains(.hostedMCP) && !route.capabilities.contains(.mcp),
+        "the hosted route uses provider-hosted MCP, not the on-device client")
     var supplied = ComputerTask(prompt: "Count these colors: red, green, blue.")
     supplied.creation = .confirmed
     supplied.state = .ready
@@ -962,7 +972,7 @@ private func checkComputerLiveFindings() async {
         task.creation = .confirmed
         return task
     }
-    func runner(_ agents: ScriptedAgents, _ box: TaskBox) -> ComputerRunner {
+    func runner(_ agents: ScriptedAgents, _ box: TaskBox) -> ComputerRunner<AgentsAPI> {
         ComputerRunner(
             api: AgentsAPI(key: testKey, transport: agents), files: MemoryFiles(),
             update: { _, change in box.update(change) },
@@ -1045,7 +1055,7 @@ private func checkComputerLiveFindings() async {
     let unconfirmed = TaskBox(seed())
     let left = await runner(stuck, unconfirmed).stop(unconfirmed.current.id)
     let asked = stuck.sent.filter { $0.path.hasSuffix("/turns") }.count
-    demand(asked == ComputerRunner.stopChecks, "the wait for a cancel is bounded")
+    demand(asked == ComputerRunner<AgentsAPI>.stopChecks, "the wait for a cancel is bounded")
     demand(!unconfirmed.states.contains(.stopped), "an unconfirmed stop never shows Stopped")
     demand(left?.state == .paused && left?.settled == false, "an unconfirmed stop stays open")
     demand(left?.note.contains("Stop not confirmed") == true, "the card says the stop is unconfirmed")

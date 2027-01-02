@@ -106,6 +106,13 @@ struct Workspace: Codable {
             }
     }
 
+    func nextAvailableChannelName(_ name: String) -> String {
+        guard !name.isEmpty, !availableName(name) else { return name }
+        var number = 2
+        while !availableName("\(name) \(number)") { number += 1 }
+        return "\(name) \(number)"
+    }
+
     mutating func remove(_ id: UUID) {
         guard let home = channels.first, id != home.id else { return }
         if selected == id { open(home.id) }
@@ -149,6 +156,7 @@ struct Workspace: Codable {
 struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
+    var icon: String?
     var selectedModel: String?
     var pinned = false
     var savedItems: [BriefItem]? {

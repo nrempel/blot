@@ -41,6 +41,8 @@ Use Xcode 26+ and Python 3.10+. Choose an available iPhone UDID from `xcrun simc
 
 For screenshots of real app flows driven by a local stand-in rather than the tour's preloaded fixtures, see [Test Blot without an account](testing.md).
 
+For full-screen voice, run `BlotUITests/testVoiceVisualStates` on a Debug Simulator. It captures listening, thinking, speaking and paused in both appearances, plus AX5 and Reduce Motion. The synthetic fixture never opens the microphone or connects to a provider. For a manual preview, launch with `--tour --voice-tour --voice-state speaking` (or use `listening`, `thinking`, `paused` or `review`) and tap the composer waveform.
+
 To preview the shortcut destinations with fictional data, launch Blot with `--tour --intent-draft-tour` for the Travel composer, or `--tour --review-updates --intent-needs-tour` for the filtered Channels sheet. These launch arguments exercise the route and presentation without invoking Siri or indexing demo channels.
 
 ## Maintainer setup

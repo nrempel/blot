@@ -53,7 +53,20 @@ struct PhotoChoice: Identifiable {
 }
 
 /// Everything the conversation presents over itself.
+enum FullScreenCover: Identifiable {
+    case camera
+    case voice(UUID)
+
+    var id: String {
+        switch self {
+        case .camera: "camera"
+        case .voice(let channel): "voice-" + channel.uuidString
+        }
+    }
+}
+
 enum Sheet: Identifiable {
+    case camera
     struct Capture {
         let channel: UUID
         let draft: String?
@@ -98,6 +111,7 @@ enum Sheet: Identifiable {
 
     var id: String {
         switch self {
+        case .camera: "camera"
         case .accounts: "accounts"
         case .answerCapture(let capture): "answerCapture-" + capture.id.uuidString
         case .attachment: "attachment"
@@ -135,28 +149,48 @@ enum Sheet: Identifiable {
         }
     }
 
+    var fullScreenCover: FullScreenCover? {
+        switch self {
+        case .camera: .camera
+        case .voice(let channel): .voice(channel)
+        default: nil
+        }
+    }
+
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .computer, .gmail, .google, .microsoft, .voice: true
+        case .accounts, .camera, .computer, .gmail, .google, .microsoft, .voice: true
         default: false
         }
     }
 }
 
-/// Owns where the conversation goes. One sheet is up at a time and the next one waits for it to close,
+/// Owns where the conversation goes. One modal is up at a time and the next one waits for it to close,
 /// so nothing that arrives later can replace what someone is working on.
 @MainActor final class Router: ObservableObject {
     @Published var path = [Route]()
-    @Published var camera = false
     @Published private(set) var sheet: Sheet?
     /// Stays set through the closing animation, after `sheet` is already empty.
     @Published private var onScreen: Sheet?
     @Published private var waiting = [Sheet]()
     private var dismissed: Sheet?
 
+    var cover: FullScreenCover? { sheet?.fullScreenCover }
+
+    var camera: Bool {
+        get { if case .camera = cover { true } else { false } }
+        set {
+            if newValue {
+                present(.camera)
+            } else {
+                dismiss { if case .camera = $0 { true } else { false } }
+            }
+        }
+    }
+
     /// A notification waits while any of this is unfinished.
-    var busy: Bool { sheet != nil || onScreen != nil || !waiting.isEmpty || camera }
+    var busy: Bool { sheet != nil || onScreen != nil || !waiting.isEmpty }
 
     func present(_ next: Sheet) {
         if sheet?.id == next.id {
@@ -172,6 +206,10 @@ enum Sheet: Identifiable {
 
     func appeared(_ id: Sheet.ID) {
         if let sheet, sheet.id == id { onScreen = sheet }
+    }
+
+    func coverAppeared(_ id: FullScreenCover.ID) {
+        if let sheet, sheet.fullScreenCover?.id == id { appeared(sheet.id) }
     }
 
     func dismiss() {

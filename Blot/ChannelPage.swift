@@ -19,6 +19,7 @@ struct ChannelPage: View {
     @State private var fact = ""
     @State private var addingPreference = false
     @State private var page: Page?
+    @State private var pickingIcon = false
     @State private var confirmation: ChannelAction?
     @State private var rename = false
     @State private var newName = ""
@@ -133,7 +134,7 @@ struct ChannelPage: View {
             }
         }
         .deferReminderNavigation(
-            while: purpose != nil || !fact.isEmpty || rename || confirmation != nil
+            while: purpose != nil || !fact.isEmpty || pickingIcon || rename || confirmation != nil
                 || settingAlerts || changingReminder
         )
         .alert("Rename channel", isPresented: $rename) {
@@ -165,8 +166,12 @@ struct ChannelPage: View {
     private func header(_ item: BriefItem?) -> some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: home ? "bubble.left.and.text.bubble.right" : "folder")
-                    .font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
+                if home {
+                    Image(systemName: "bubble.left.and.text.bubble.right")
+                        .font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
+                } else {
+                    channelIcon
+                }
                 Text(channel.name).font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 if purpose != nil {
                     TextField(
@@ -200,6 +205,37 @@ struct ChannelPage: View {
                     .accessibilityIdentifier("describe-channel").accessibilityHint("Edit channel purpose")
                 }
             }.padding(.vertical, 8).listRowBackground(Color.clear)
+        }
+    }
+
+    private var channelIcon: some View {
+        let symbol =
+            ChannelPresets.validatedIcon(channel.icon) ?? ChannelPresets.derive(from: channel.name).icon
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                pickingIcon.toggle()
+            } label: {
+                HStack(spacing: 6) {
+                    ChannelSymbol(symbol: symbol, size: 44)
+                    Image(systemName: pickingIcon ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Change icon")
+            .accessibilityValue(ChannelIconPicker.name(for: symbol))
+            .accessibilityIdentifier("edit-channel-icon")
+            if pickingIcon {
+                ChannelIconPicker(selected: symbol) { icon in
+                    if store.setChannelIcon(icon, in: channel.id) {
+                        pickingIcon = false
+                        issue = nil
+                    } else {
+                        issue = "Couldn’t change the icon. Try again."
+                    }
+                }
+            }
         }
     }
 

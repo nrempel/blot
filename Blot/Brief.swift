@@ -354,6 +354,7 @@ struct NewChannelDraft {
     var name = ""
     var responsibility = ""
     var useInReplies = true
+    var icon: String?
 
     var title: String {
         let explicit = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -361,8 +362,12 @@ struct NewChannelDraft {
     }
 
     var suggestedTitle: String {
-        let words = role.split(whereSeparator: \.isWhitespace).prefix(4).joined(separator: " ")
-        return String(words.prefix(40)).trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
+        let suggestion = ChannelPresets.derive(from: role).name
+        return suggestion.isEmpty && !role.isEmpty ? "New channel" : suggestion
+    }
+
+    var resolvedIcon: String {
+        ChannelPresets.validatedIcon(icon) ?? ChannelPresets.derive(from: role.isEmpty ? title : role).icon
     }
 
     var role: String { responsibility.trimmingCharacters(in: .whitespacesAndNewlines) }
