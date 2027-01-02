@@ -36,7 +36,8 @@ struct InferenceChecks {
         let service = Inference(account: GrantFixture(), effort: .low)
         let provider: any ChatProvider = service
         assert(provider.route.providerID == "openai" && provider.route.accountType == .chatGPTPlan)
-        assert(provider.route.payerLabel == "Your ChatGPT plan")
+        assert(provider.route.payerLabel == "your ChatGPT plan")
+        assert(provider.route == HostedProvider.chatgptPlan.route)
         assert(provider.route.capabilities.contains(.functionTools))
         assert(provider.route.capabilities.contains(.mcp))
         assert(!provider.route.capabilities.contains(.hostedRun))

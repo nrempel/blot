@@ -10,31 +10,33 @@ enum HostedProvider: String, Codable, Equatable, Hashable, CaseIterable, Sendabl
     }
 
     var route: ProviderRoute {
-        let chat: ProviderCapabilities = [.chat, .functionTools, .webSearch]
+        let chat: ProviderCapabilities = [.chat, .functionTools, .mcp]
         switch self {
         case .chatgptPlan:
             return .init(
                 providerID: "openai", providerName: "ChatGPT", accountType: .chatGPTPlan,
-                payerLabel: "your ChatGPT plan", capabilities: chat.union(.mcp))
+                payerLabel: "your ChatGPT plan", capabilities: chat.union(.webSearch))
         case .openai:
             return .init(
                 providerID: rawValue, providerName: "OpenAI", accountType: .apiKey,
                 payerLabel: "your OpenAI account",
-                capabilities: chat.union([.hostedRun, .browser, .hostedMCP, .background, .schedules]))
+                capabilities: chat.union([
+                    .webSearch, .hostedRun, .browser, .hostedMCP, .background, .schedules,
+                ]))
         case .claude:
             return .init(
                 providerID: rawValue, providerName: "Claude", accountType: .apiKey,
-                payerLabel: "your Anthropic account",
-                capabilities: chat.union([.hostedRun, .hostedMCP, .background, .schedules, .perRunSpendCap]))
+                payerLabel: "your Claude account",
+                capabilities: chat.union([.webSearch, .hostedRun, .hostedMCP, .background]))
         case .grok:
             return .init(
                 providerID: rawValue, providerName: "Grok", accountType: .apiKey,
-                payerLabel: "your xAI account", capabilities: chat.union(.hostedMCP))
+                payerLabel: "your xAI API credits", capabilities: chat.union([.hostedRun, .background]))
         }
     }
 
     var displayName: String { route.providerName }
-    var accountName: String { route.payerLabel }
+    var hostedPayerLabel: String { self == .grok ? "your Grok plan" : route.payerLabel }
     var capabilities: ProviderCapabilities { route.capabilities }
 
     var computerLabel: String {
@@ -47,19 +49,15 @@ enum HostedProvider: String, Codable, Equatable, Hashable, CaseIterable, Sendabl
     }
 
     var fixtureLabel: String { "Test server on this Mac · not \(displayName)" }
-    var runningLabel: String { "Working · on \(displayName) · your API key" }
+    var runningLabel: String { "Working · on \(displayName) · \(hostedPayerLabel)" }
     var cloudRunningNote: String { "Runs in \(displayName)’s cloud while Blot is closed." }
-    var unreportedCost: String { "\(displayName) didn’t report the cost. Check \(accountName)." }
-    var scheduleBilledLine: String { "Each run is billed to \(accountName)" }
+    var unreportedCost: String { "\(displayName) didn’t report the cost. Check \(hostedPayerLabel)." }
+    var scheduleBilledLine: String { "Each run is billed to \(hostedPayerLabel)" }
     var scheduleCostNotReported: String { "Cost not reported by \(displayName)" }
 
-    func perRunCapNote(dollars: String) -> String {
-        if self == .claude {
-            return "Anthropic pauses new work at $\(dollars) per run; requests already started can finish."
-        }
-        return "\(displayName) is asked to stop each run at about $\(dollars)."
+    static func simulatedCapNote(dollars: String) -> String {
+        "The test server is asked to stop each run at about $\(dollars)."
     }
-
 }
 
 extension ProviderRoute {

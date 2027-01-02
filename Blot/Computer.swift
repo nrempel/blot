@@ -45,7 +45,7 @@ struct ComputerConfiguration: Equatable, Sendable {
         return .init(
             providerID: declared.providerID, providerName: declared.providerName,
             accountType: declared.accountType,
-            payerLabel: hostedProvider == .openai ? "Your OpenAI API account" : declared.payerLabel,
+            payerLabel: hostedProvider.hostedPayerLabel,
             capabilities: declared.capabilities.intersection([.hostedRun, .browser, .hostedMCP, .background]))
     }
 
@@ -712,7 +712,7 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
             ? "Keep going · " + hostedProvider.displayName
             : (environment.isHosted ? hostedProvider.computerLabel : environment.label)
         let payer = creation == .confirmed ? "billed to " : ""
-        return source + " · " + payer + hostedProvider.accountName
+        return source + " · " + payer + hostedProvider.hostedPayerLabel
     }
 
     // Browser activity belongs in the receipt. It cannot establish what informed the answer.

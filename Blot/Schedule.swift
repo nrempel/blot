@@ -478,30 +478,7 @@ struct AutomationInvocation: Equatable, Sendable {
 }
 
 extension ComputerConfiguration {
-    var allowsScheduleCreation: Bool {
-        testServer && (hostedProvider == .openai || hostedProvider.capabilities.schedulesWithSpendCap)
-    }
-
-    func claudeDeployment(
-        _ job: ComputerSchedule, agent: String, environment: String
-    ) -> [String: Any]? {
-        guard hostedProvider == .claude, job.hostedProvider == .claude, spendLimit > 0,
-            !agent.isEmpty, !environment.isEmpty
-        else { return nil }
-        return [
-            "name": Self.scheduleName,
-            "agent": agent,
-            "environment_id": environment,
-            "initial_events": [
-                [
-                    "type": "user.message",
-                    "content": [["type": "text", "text": Untrusted.visible(job.prompt)]],
-                ]
-            ],
-            "schedule": ["type": "cron", "expression": job.time.expression, "timezone": job.time.timezone],
-            "budget": ["type": "limit", "max_list_cost": ["amount": String(spendLimit), "currency": "USD"]],
-        ]
-    }
+    var allowsScheduleCreation: Bool { testServer && hostedProvider == .openai }
 
     static let scheduled =
         instructions + """

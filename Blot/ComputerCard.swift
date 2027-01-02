@@ -481,7 +481,8 @@ private struct ComputerRequest: View {
                 Text("\(task.hostedProvider.displayName) is waiting for something Blot can’t answer")
                     .font(.subheadline.weight(.semibold))
                 Text(action.name ?? "").font(.footnote.monospaced())
-                Text("Stop the task, or handle it in \(task.hostedProvider.accountName).").font(.footnote)
+                Text("Stop the task, or handle it in \(task.hostedProvider.hostedPayerLabel).").font(
+                    .footnote)
             }
         }
         .buttonStyle(.bordered).disabled(busy)
@@ -561,7 +562,7 @@ struct ComputerSetupSheet: View {
                 Section {
                     if !computers.testServer {
                         LabeledContent("Recipient", value: setup.hostedProvider.displayName)
-                        Text("This task is billed to \(setup.hostedProvider.accountName).")
+                        Text("This task is billed to \(setup.hostedProvider.hostedPayerLabel).")
                     }
                     if let project = computers.identity?.project {
                         LabeledContent("Project", value: project)

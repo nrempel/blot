@@ -131,8 +131,8 @@ struct JobCard: View {
     private var spend: String {
         let limit = String(format: "%.2f", Double(computers.runLimit) / 100)
         var text = "Up to \(ComputerSchedule.dailyRuns) runs a day."
-        if computers.manages(job) {
-            text += " " + job.hostedProvider.perRunCapNote(dollars: limit)
+        if job.testServer == true, job.hostedProvider == .openai, computers.manages(job) {
+            text += " " + HostedProvider.simulatedCapNote(dollars: limit)
         }
         if job.spent > 0 {
             text +=
@@ -173,7 +173,7 @@ struct JobCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
                         unreachable
-                            ? "This schedule may keep running and costing money until you delete it in \(job.hostedProvider.accountName)."
+                            ? "This schedule may keep running and costing money until you delete it in \(job.hostedProvider.hostedPayerLabel)."
                             : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
                     ).font(.footnote)
                     if computers.manages(job) {
@@ -375,9 +375,11 @@ struct ScheduleSheet: View {
         }
         Section {
             if !computers.testServer { Text(draft.hostedProvider.scheduleBilledLine) }
-            Text(
-                draft.hostedProvider.perRunCapNote(
-                    dollars: String(format: "%.2f", Double(computers.runLimit) / 100)))
+            if computers.testServer, draft.hostedProvider == .openai {
+                Text(
+                    HostedProvider.simulatedCapNote(
+                        dollars: String(format: "%.2f", Double(computers.runLimit) / 100)))
+            }
             Text(
                 "Every run leaves a receipt. Blot checks when you open it and sometimes in the background, so alerts may be late."
             )

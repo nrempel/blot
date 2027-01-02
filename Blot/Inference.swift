@@ -194,11 +194,7 @@ private final class StreamWatch: @unchecked Sendable {
 struct Inference: ModelProvider {
     typealias DeviceDataRead = ProviderDeviceDataRead
 
-    var route: ProviderRoute {
-        .init(
-            providerID: "openai", providerName: "OpenAI", accountType: .chatGPTPlan,
-            payerLabel: "Your ChatGPT plan", capabilities: [.chat, .functionTools, .webSearch, .mcp])
-    }
+    var route: ProviderRoute { HostedProvider.chatgptPlan.route }
 
     let account: any PlanGrant
     var allowSecondTool = false
