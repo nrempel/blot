@@ -3,6 +3,7 @@ import SwiftUI
 /// Resolve the live worker on every render. The navigation stack retains IDs only.
 struct WorkerThread: View {
     @State private var pausedFollowing = false
+    @State private var stoppingGeneration: UUID?
     @EnvironmentObject private var store: Store
     @Environment(\.dynamicTypeSize) private var typeSize: DynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -81,7 +82,9 @@ struct WorkerThread: View {
                                     .font(.subheadline)
                                 }
                             }
-                            ToolHistory(worker: worker, instruction: index)
+                            if index < worker.instructions.count - 1 {
+                                ToolHistory(worker: worker, instruction: index)
+                            }
                             if let previous = worker.answer(beforeRevisionAt: index) {
                                 let stamp = worker.stamp(beforeRevisionAt: index)
                                 let title =
@@ -89,9 +92,7 @@ struct WorkerThread: View {
                                     ? "Partial answer"
                                     : (stamp?.phase == .running
                                         ? "Interrupted by your correction" : "Earlier answer")
-                                answer(
-                                    previous, title: title, worker: worker, stamp: stamp, historical: true,
-                                    reviewed: worker.archivedCitationEvidence(stamp))
+                                earlierAnswer(previous, title: title, worker: worker, stamp: stamp)
                                 if let limit = stamp?.reviewedBytes, limit >= 0, limit < previous.utf8.count {
                                     DisclosureGroup("Text that arrived after review") {
                                         VStack(alignment: .leading, spacing: 8) {
@@ -107,12 +108,7 @@ struct WorkerThread: View {
                                 }
                             }
                         }
-                        if !worker.answer.isEmpty {
-                            answer(worker.answer, title: worker.title, worker: worker)
-                        }
-                        if !worker.evidence.isEmpty || !worker.coverage.isEmpty {
-                            ReviewedSources(worker: worker, tour: store.tour)
-                        }
+                        result(worker)
                         if worker.webGeneration != nil {
                             Text(
                                 "Replies stay in this thread. Blot won’t search again or add channel context."
@@ -161,6 +157,9 @@ struct WorkerThread: View {
                     home: SpecialistHome(store.channel, owner: store.state.owner), source: route,
                     worker: snapshot)
             }
+            .onChange(of: worker.phase) { _, phase in
+                if phase != .running { stoppingGeneration = nil }
+            }
             .deferReminderNavigation(while: keeping != nil)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -173,8 +172,13 @@ struct WorkerThread: View {
                 }
                 if worker.phase == .running {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
-                            .accessibilityLabel("Stop " + worker.title)
+                        let waitingForStop = stoppingGeneration == worker.generation
+                        Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
+                            stoppingGeneration = worker.generation
+                            store.stop(worker)
+                        }
+                        .disabled(waitingForStop)
+                        .accessibilityLabel((waitingForStop ? "Stopping " : "Stop ") + worker.title)
                     }
                 } else if !store.tour && !worker.savedAnswers.isEmpty {
                     if worker.phase == .finished {
@@ -195,10 +199,37 @@ struct WorkerThread: View {
         }
     }
 
-    private func answer(
-        _ text: String, title: String, worker: Worker, stamp: RevisionStamp? = nil,
-        historical: Bool = false, reviewed: [Evidence]? = nil
-    )
+    private func result(_ worker: Worker) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let status = WorkStatus(
+                    worker: worker, now: max(context.date, .now),
+                    isStopping: stoppingGeneration == worker.generation, canRecover: store.canRequest)
+                WorkStatusLine(status: status)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(
+                        status.voiceOverLabel(
+                            assignment: worker.instructions.first ?? worker.title,
+                            action: status.isStopping ? "Waiting for stop confirmation" : "Worker thread")
+                    )
+                    .accessibilityAddTraits(.isHeader)
+            }
+            if !worker.answer.isEmpty {
+                EvidenceFinding(worker: worker, linked: !store.tour)
+            }
+            MissingCoverage(summary: WorkStatus.missingCoverageSummary(for: worker))
+            if !worker.evidence.isEmpty || !worker.coverage.isEmpty || worker.sourceWindow != nil {
+                DisclosureGroup(worker.sourceSummary ?? "Reviewed sources") {
+                    EvidenceSources(worker: worker, tour: store.tour)
+                }.font(.subheadline)
+            }
+            DisclosureGroup("How this was made") {
+                WorkProvenance(worker: worker, includePast: false)
+            }.font(.subheadline)
+        }
+    }
+
+    private func earlierAnswer(_ text: String, title: String, worker: Worker, stamp: RevisionStamp?)
         -> some View
     {
         VStack(alignment: .leading, spacing: 9) {
@@ -206,12 +237,12 @@ struct WorkerThread: View {
                 Ink(finished: worker.phase == .finished)
                 Text(title).font(.subheadline.weight(.semibold))
             }.accessibilityAddTraits(.isHeader)
-            let phase = stamp?.phase ?? worker.phase
+            let phase = stamp?.phase
             if let receipt = ModelReceipt.text(
-                model: historical ? stamp?.requestModel : worker.requestModel,
-                effort: historical ? stamp?.requestEffort : worker.requestEffort,
-                effortUnsupported: historical ? stamp?.effortUnsupported : worker.effortUnsupported,
-                fallback: historical ? stamp?.autoModelFallback : worker.autoModelFallback,
+                model: stamp?.requestModel,
+                effort: stamp?.requestEffort,
+                effortUnsupported: stamp?.effortUnsupported,
+                fallback: stamp?.autoModelFallback,
                 answered: phase == .finished || phase == .partial)
             {
                 Text(receipt).font(.caption).foregroundStyle(.secondary)
@@ -219,7 +250,7 @@ struct WorkerThread: View {
             if stamp?.phase == .running, let started = stamp?.responseStarted {
                 Text("Response started " + started.formatted()).font(.caption).foregroundStyle(.secondary)
             }
-            ResultText(worker: worker, text: text, reviewed: reviewed)
+            ResultText(worker: worker, text: text, reviewed: worker.archivedCitationEvidence(stamp))
         }
     }
 
@@ -270,29 +301,6 @@ struct WorkerThread: View {
 
     private func status(_ worker: Worker) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                if worker.phase == .running { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                if let updated = worker.updated, worker.phase != .running {
-                    let time = updated.formatted(
-                        date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
-                        time: .shortened)
-                    Text(worker.phase.rawValue + " · " + time).bold()
-                } else {
-                    Text(worker.phase.rawValue).bold()
-                }
-            }
-            if !store.tour || worker.phase != .finished { Text(worker.note) }
-            if worker.answer.isEmpty,
-                let receipt = ModelReceipt.text(
-                    model: worker.requestModel, effort: worker.requestEffort,
-                    effortUnsupported: worker.effortUnsupported,
-                    fallback: worker.autoModelFallback, answered: false)
-            {
-                Text(receipt).font(.caption)
-            }
-            if let started = worker.responseStarted, worker.phase != .finished && worker.phase != .running {
-                Text("Response started " + started.formatted()).font(.caption)
-            }
             #if DEBUG || targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("--verify-continuation"),
                     !store.tour, !store.sourceTour, worker.phase == .running
@@ -452,46 +460,112 @@ struct WorkerThread: View {
     }
 }
 
-/// Keep the complete selection and original ordering visible, even for
-/// a revised answer that refers to just one pull request.
-private struct ReviewedSources: View {
-    let worker: Worker
-    let tour: Bool
+struct WorkStatusLine: View {
+    let status: WorkStatus
 
     var body: some View {
-        let showReferences =
-            !tour && !worker.evidence.isEmpty
-            && (worker.phase == .finished || (worker.phase == .partial && worker.investigation != nil))
-        let cited: Set<URL> = showReferences ? worker.citations(in: worker.answer).destinations : []
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 12) {
-                if !worker.coverage.isEmpty { Text(worker.coverage).foregroundStyle(.secondary) }
-                ForEach(worker.evidence) { item in
-                    if tour {
-                        Label(item.title, systemImage: "doc.text")
-                    } else {
-                        CommitLinks(item: item, cited: cited)
-                    }
-                }
-            }.padding(.top, 6)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Label(worker.sourceSummary ?? worker.repo ?? "Review evidence", systemImage: "doc.text")
-                    .fontWeight(.medium)
-                if showReferences {
-                    Text(summary(cited.count)).foregroundStyle(.secondary)
-                }
-            }.fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44).accessibilityElement(children: .combine)
-        }.font(.subheadline)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: status.word.symbolName).accessibilityHidden(true)
+            Text(status.statusLine).multilineTextAlignment(.leading)
+        }.font(.inkStatus)
+    }
+}
+
+struct EvidenceFinding: View {
+    let worker: Worker
+    let linked: Bool
+    var compact = false
+
+    var body: some View {
+        let claims = EvidenceClaim.inAnswer(worker.answer, worker: worker, allowLinks: linked)
+        let text = claims.reduce(into: AttributedString()) { $0 += $1.attributed }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text).lineSpacing(3).lineLimit(compact ? 3 : nil).textSelection(.enabled)
+            if linked, worker.repo != nil, worker.phase != .running {
+                CitationWarning(review: worker.citations(in: worker.answer))
+            }
+        }
+    }
+}
+
+struct MissingCoverage: View {
+    let summary: String?
+
+    var body: some View {
+        if let summary {
+            Text(summary).font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("missing-coverage")
+        }
+    }
+}
+
+struct EvidenceSources: View {
+    let worker: Worker
+    let tour: Bool
+    var showExample: (() -> Void)? = nil
+
+    private func windowLabel(_ window: DateInterval) -> String? {
+        let zone = TimeZone.current
+        let formatter = DateIntervalFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        formatter.timeZone = zone
+        guard let label = formatter.string(from: window) else { return nil }
+        return label + " · " + zone.identifier
     }
 
-    private func summary(_ count: Int) -> String {
-        switch count {
-        case 0: return "No matching references in the latest answer."
-        case 1: return "1 source cited in the latest answer"
-        default: return String(count) + " sources cited in the latest answer"
-        }
+    var body: some View {
+        let cited = tour ? [] : worker.citations(in: worker.answer).destinations
+        let dates = worker.sourceWindow.flatMap(windowLabel)
+        VStack(alignment: .leading, spacing: 8) {
+            if let dates {
+                Text(dates).foregroundStyle(.secondary)
+            }
+            if !worker.coverage.isEmpty && (worker.investigation != nil || dates == nil) {
+                Text(worker.coverage).foregroundStyle(.secondary)
+            }
+            ForEach(worker.evidence) { item in
+                if tour {
+                    if let showExample {
+                        Button(item.title, systemImage: "doc.text", action: showExample)
+                    } else {
+                        Label(item.title, systemImage: "doc.text")
+                    }
+                } else {
+                    CommitLinks(item: item, cited: cited)
+                }
+            }
+        }.font(.subheadline)
+    }
+}
+
+struct WorkProvenance: View {
+    let worker: Worker
+    let includePast: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let receipt = ModelReceipt.text(
+                model: worker.requestModel, effort: worker.requestEffort,
+                effortUnsupported: worker.effortUnsupported, fallback: worker.autoModelFallback,
+                answered: worker.phase == .finished || worker.phase == .partial)
+            {
+                Text(receipt)
+            }
+            if let started = worker.responseStarted {
+                Text("Response started " + started.formatted())
+            }
+            ToolHistory(worker: worker, instruction: worker.instructions.count - 1)
+            if includePast {
+                ForEach(worker.attempts ?? []) { attempt in
+                    Text(attempt.note)
+                    if !attempt.answer.isEmpty { Text(attempt.answer).textSelection(.enabled) }
+                }
+                ForEach(Array(worker.previous.enumerated()), id: \.offset) { _, answer in
+                    if !answer.isEmpty { Text(answer).textSelection(.enabled) }
+                }
+            }
+        }.font(.subheadline).foregroundStyle(.secondary)
     }
 }
 
@@ -1347,7 +1421,7 @@ struct FollowStream: ViewModifier {
                 showJump = !following && !follow && !after.nearBottom
             }
             .overlay(alignment: .bottomTrailing) {
-                if (paused || showJump) && assignment != nil {
+                if showJump && assignment != nil {
                     Button {
                         paused = false
                         showJump = false
