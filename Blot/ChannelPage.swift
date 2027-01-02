@@ -141,9 +141,9 @@ struct ChannelPage: View {
             Button {
                 newEntry = BriefItem(kind: .remit, text: "", shared: true)
             } label: {
-                Text("Tell Blot a little more about what you’d like it to look after.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                Label("Describe this channel", systemImage: "pencil")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("describe-channel")
         }
@@ -281,9 +281,12 @@ struct ChannelPage: View {
                     {
                         store.allowWebPages(channel.webPages != true)
                     }.accessibilityIdentifier("web-pages-toggle")
-                    Text(
-                        "Read-only. No cookies, sign-in or forms. Page text goes to OpenAI as evidence."
-                    ).font(.footnote).foregroundStyle(.secondary)
+                    Text("Read-only · Page text can go to OpenAI")
+                        .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text("Blot reads public pages without cookies, sign-in or forms.")
+                        Text("OpenAI receives page text as evidence only when a request uses it.")
+                    }
                 }
                 if !channel.files.isEmpty {
                     NavigationLink {
@@ -322,13 +325,19 @@ struct ChannelPage: View {
                 isOn: Binding(
                     get: { channel.usesRecentMessages }, set: { store.setContext($0) })
             )
-            if channel.usesRecentMessages && !channel.turns.isEmpty {
-                NavigationLink("Review recent context") { ContextReview() }
+            if channel.usesRecentMessages {
+                NavigationLink {
+                    ContextReview()
+                } label: {
+                    LabeledContent("Review recent context", value: channel.contextSelection)
+                }
+                .accessibilityIdentifier("recent-context-review")
             }
-        } footer: {
-            Text(
-                "Up to six earlier requests and their answers can go to OpenAI, including what Blot has written so far."
-            )
+            DisclosureGroup("Details") {
+                Text(
+                    "OpenAI can receive up to six earlier requests and their answers from this channel, including work in progress."
+                )
+            }
         }
         Section {
             Toggle(
@@ -336,8 +345,8 @@ struct ChannelPage: View {
                 isOn: Binding(
                     get: { channel.sharingGrant != nil }, set: store.setSharing)
             )
-        } footer: {
-            Text("Nothing is sent until you select an answer and send a message.")
+            Text("Only answers you select and send are shared.")
+                .font(.footnote).foregroundStyle(ReviewDetailStyle())
         }
     }
 
@@ -447,8 +456,12 @@ private struct WritingPreferenceRow: View {
                 TextField(
                     "Writing preference for this channel",
                     text: Binding(get: { draft ?? "" }, set: { draft = $0 }), axis: .vertical)
-                Text(WritingPreference.scope(store.channel.name) + " " + WritingPreference.limit)
-                    .font(.footnote).foregroundStyle(.secondary)
+                Text("Only in " + store.channel.name)
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                DisclosureGroup("Details") {
+                    Text(WritingPreference.scope(store.channel.name))
+                    Text(WritingPreference.limit)
+                }
                 HStack {
                     Button("Cancel") {
                         adding = false
@@ -498,26 +511,37 @@ private struct WritingPreferenceRow: View {
     }
 }
 
-private struct ContextReview: View {
-    @EnvironmentObject private var store: Store
-    private var window: [Turn] {
-        store.channel.contextWindow().filter {
-            !store.channel.contextWorkers(in: $0, includeWriting: true).isEmpty
+extension Channel {
+    fileprivate var reviewableContext: [Turn] {
+        contextWindow().filter {
+            !contextWorkers(in: $0, includeWriting: true).isEmpty
         }
     }
 
+    fileprivate var contextSelection: String {
+        let window = reviewableContext
+        let selected = window.count { $0.omitFromContext != true }
+        return String(localized: "\(selected) of \(window.count) selected")
+    }
+}
+
+private struct ContextReview: View {
+    @EnvironmentObject private var store: Store
+
     var body: some View {
         List {
+            let window = store.channel.reviewableContext
             Section {
-                Text(
-                    "For a new question now, Blot can include the exchanges selected below. This list changes as tasks finish. Replies use the window before their original request."
-                )
-                Text(
-                    "Excluding an exchange keeps its transcript and explicit sharing options. Later answers may quote it."
-                )
-            }.font(.subheadline).foregroundStyle(.secondary)
-            if window.isEmpty {
-                Text("No available exchanges in the last six requests.").foregroundStyle(.secondary)
+                Text(window.isEmpty ? "No recent exchanges available." : store.channel.contextSelection)
+                    .accessibilityIdentifier("recent-context-selection")
+                DisclosureGroup("Details") {
+                    Text(
+                        "For new questions in this channel. The list changes as tasks finish; replies use the context before their original request."
+                    )
+                    Text(
+                        "Excluding an exchange keeps its transcript and sharing options. Later answers may quote it."
+                    )
+                }
             }
             ForEach(window.reversed()) { turn in
                 Section {
@@ -576,20 +600,18 @@ struct SavedDraftReview: View {
                         )
                         .foregroundStyle(.secondary)
                     }
-                } footer: {
-                    Text("Opening moves this draft to the composer. Nothing sends automatically.")
                 }
                 let saving = store.draftToSave(in: channel)
                 if saving != nil || store.canRevisit {
                     Button(
-                        saving == nil ? "Open draft" : "Set current draft aside and open",
+                        saving == nil ? "Move to composer" : "Save current draft and open this one",
                         systemImage: "pencil"
                     ) {
                         if apply(.open(item, saving: saving)) { close() }
                     }
                 } else {
-                    Text("Finish your reply or remove attachments and review options before opening a draft.")
-                        .foregroundStyle(.secondary)
+                    Text("Finish what’s in the composer first; this draft is safe.")
+                        .foregroundStyle(ReviewDetailStyle())
                 }
                 Button("Delete draft", systemImage: "trash", role: .destructive) { deleting = true }
             } else {
@@ -628,8 +650,8 @@ struct SavedComparisonPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Only used to compare copies of this address in this channel.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                Label("Local comparison copy", systemImage: "doc.on.doc")
+                    .font(.subheadline).foregroundStyle(ReviewDetailStyle())
                 Button("Forget saved copy", role: .destructive) { deleting = true }
                     .confirmationDialog(
                         "Remove this comparison copy from your iPhone?",

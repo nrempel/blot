@@ -60,21 +60,25 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["describe-channel"].exists)
         XCTAssertTrue(
-            app.staticTexts["Sent to OpenAI with your messages in this channel."]
+            app.staticTexts["Used in replies · This channel"]
                 .waitForExistence(timeout: 8))
+        let scope = app.staticTexts["A role grants no access, starts no work and schedules nothing."]
+        XCTAssertFalse(scope.exists)
+        app.buttons["Details"].firstMatch.tap()
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
         app.buttons["Role options"].tap()
         let useInReplies = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", "Use in replies")
         ).firstMatch
         XCTAssertTrue(useInReplies.waitForExistence(timeout: 8))
         useInReplies.tap()
-        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Private · This channel"].waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
-        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Private · This channel"].waitForExistence(timeout: 8))
     }
 
     @MainActor func testSwitchUnsentDraftsAfterRelaunch() {
@@ -108,7 +112,7 @@ extension BlotUITests {
             let row = app.descendants(matching: .any).matching(identifier: "saved-draft-result").firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8))
             row.tap()
-            let open = app.buttons["Set current draft aside and open"]
+            let open = app.buttons["Save current draft and open this one"]
             XCTAssertTrue(open.waitForExistence(timeout: 8))
             open.tap()
             XCTAssertTrue(open.waitForNonExistence(timeout: 8))
@@ -133,6 +137,7 @@ extension BlotUITests {
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         app.buttons["channels"].tap()
         let design = app.buttons["channel-Design"]
+        for _ in 0..<4 where !design.isHittable { app.swipeUp(velocity: .slow) }
         capture("13-channels", after: design)
         if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
         design.tap()
@@ -160,8 +165,8 @@ extension BlotUITests {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["channels"].tap()
         let finance = app.buttons["channel-Finance"]
-        XCTAssertTrue(finance.waitForExistence(timeout: 8))
         for _ in 0..<4 where !finance.isHittable { app.swipeUp() }
+        XCTAssertTrue(finance.waitForExistence(timeout: 8))
         finance.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
@@ -175,5 +180,35 @@ extension BlotUITests {
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         answer.tap()
         capture("10-version", after: app.descendants(matching: .any)["result-answer"].firstMatch)
+    }
+
+    @MainActor func testEmptyChannelMemoryShowsNoRecentExchanges() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+        let options = app.buttons["Channel options"]
+        for _ in 0..<5 where !options.isHittable { app.swipeUp(velocity: .slow) }
+        options.tap()
+        let memory = app.buttons["Memory"]
+        for _ in 0..<4 where !memory.isHittable { app.swipeUp(velocity: .slow) }
+        memory.tap()
+        let sharing = app.switches["Share answers with other channels"]
+        XCTAssertTrue(sharing.waitForExistence(timeout: 8))
+        XCTAssertEqual(sharing.value as? String, "0")
+        let boundary = app.staticTexts["Only answers you select and send are shared."]
+        for _ in 0..<4 where !boundary.isHittable { app.swipeUp(velocity: .slow) }
+        keep("PR3-memory", after: boundary)
+        let context = app.buttons["recent-context-review"]
+        for _ in 0..<4 where !context.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(context.exists)
+        context.tap()
+        let count = app.staticTexts["recent-context-selection"]
+        XCTAssertTrue(count.waitForExistence(timeout: 8))
+        XCTAssertEqual(count.label, "No recent exchanges available.")
     }
 }

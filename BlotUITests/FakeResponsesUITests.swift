@@ -328,11 +328,13 @@ final class FakeResponsesUITests: XCTestCase {
         app.buttons["details"].firstMatch.tap()
         tap(app.buttons["Channel options"], in: app)
         tap(app.buttons["Memory"], in: app)
-        let context = app.buttons["Review recent context"]
+        let context = app.buttons["recent-context-review"]
         XCTAssertTrue(context.waitForExistence(timeout: 5))
         capture("channel-memory", in: app)
         context.tap()
         XCTAssertTrue(app.navigationBars["Recent context"].waitForExistence(timeout: 5))
+        let selection = app.staticTexts["recent-context-selection"]
+        XCTAssertEqual(selection.label, "1 of 1 selected")
         let exchange = app.switches["Describe the tide table"].firstMatch
         tap(app.buttons["Review exchange"], in: app)
         let partial = labelled("First answer started.", in: app.staticTexts)
@@ -344,6 +346,7 @@ final class FakeResponsesUITests: XCTestCase {
         let control = exchange.switches.firstMatch
         tap(control.exists ? control : exchange, in: app)
         XCTAssertEqual(exchange.value as? String, "0")
+        XCTAssertEqual(selection.label, "0 of 1 selected")
         try await fixture("second-message", action: "__release/finish")
     }
 

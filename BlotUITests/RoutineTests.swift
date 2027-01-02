@@ -22,7 +22,10 @@ extension BlotUITests {
         app.buttons["Save"].tap()
         app.buttons["Edit My week"].tap()
         XCTAssertTrue(app.navigationBars["Saved request"].waitForExistence(timeout: 8))
+        XCTAssertEqual(name.value as? String, "My week")
+        XCTAssertEqual(request.value as? String, "What is on this week?")
         app.buttons["Cancel"].tap()
+        keep("PR3-routines", after: app.buttons["Edit My week"])
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My week'")).firstMatch.tap()
         // With no account, the request waits in the composer rather than being sent.
         let notice = app.alerts.firstMatch
@@ -68,9 +71,11 @@ extension BlotUITests {
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         XCTAssertTrue(link.label.contains("When it needs me") || link.value as? String == "When it needs me")
+        for _ in 0..<4 where !app.buttons["Manage"].isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(app.buttons["channel-connections"].label.contains("Connections"))
         for name in ["Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
         XCTAssertFalse(app.buttons["sync-settings"].exists)
+        for _ in 0..<4 where !link.isHittable { app.swipeDown(velocity: .slow) }
         link.tap()
         XCTAssertTrue(whenNeedsMe.waitForExistence(timeout: 8))
         XCTAssertTrue(whenNeedsMe.isSelected)
