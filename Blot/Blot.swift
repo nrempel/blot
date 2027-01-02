@@ -95,6 +95,7 @@ struct BlotApp: App {
                                 if !store.sourceTour && !store.usesFictionalIntentWorkspace {
                                     Task { await ReminderDelegate.enforceQuietHours() }
                                 }
+                                Task { await store.writes.trackUnfinished() }
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }

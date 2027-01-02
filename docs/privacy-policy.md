@@ -20,6 +20,8 @@ This is off unless you choose **Use a computer** and add an API key from your ow
 
 When you start a computer task, Blot sends your request directly to OpenAI’s Agents API under your API account. OpenAI runs a web browser on its computer and bills your API account. Blot also sends your decisions about which websites the browser may open, answers you type and, if you choose to sign in to a site, the sign-in details you enter. Blot does not keep those sign-in details. Results, screenshots and files you download are saved on your iPhone. OpenAI keeps the session on your API account until it is deleted or expires. Stopping a task in Blot asks OpenAI to delete it. Deleting the key from Blot does not stop tasks already running. Websites the hosted browser visits receive requests from OpenAI’s computer, not from your iPhone.
 
+If you turn on **Use in background jobs** for a server you connected, Blot asks you to sign in to that server again and sends that sign-in to a credential vault in your own OpenAI API project. OpenAI stores and refreshes it and uses it to read from that server during computer tasks you choose. Turning it off deletes the vault. Blot’s developers never receive it.
+
 ## Public OpenAI Docs and GitHub reads
 
 - **OpenAI Docs.** Tapping **Search** sends your search terms to OpenAI’s public documentation service. Opening a result inside the picker or enabling a check for changes sends the public page address when Blot reads it. These reads include app and protocol information, not your ChatGPT account, Blot’s random device ID, or your drafts and history. They do not use an AI model. Searches of your own channels stay on your phone.
