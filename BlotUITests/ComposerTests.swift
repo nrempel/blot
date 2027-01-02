@@ -5,19 +5,33 @@ extension BlotUITests {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [
+            "--synthetic-stream-recovery", "--verify-web-search",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
         app.launch()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
         draft.typeText("Review the launch")
-        XCTAssertFalse(app.buttons["send"].exists)
+        XCTAssertTrue(app.buttons["send"].isEnabled)
         let hide = app.buttons["dismiss-draft-keyboard"]
         XCTAssertTrue(hide.waitForExistence(timeout: 5))
         hide.tap()
         XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         XCTAssertFalse(app.alerts.firstMatch.exists)
+        let add = app.buttons["composer-add"]
+        add.tap()
+        let search = app.buttons["Search the web…"]
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+        if !search.isHittable { app.swipeUp() }
+        search.tap()
+        XCTAssertTrue(app.alerts["Search the web?"].waitForExistence(timeout: 5))
+        let cancel = app.alerts.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertEqual(draft.value as? String, "Review the launch")
         app.buttons["channels"].tap()
         let general = app.buttons["channel-General"]
         XCTAssertTrue(general.waitForExistence(timeout: 5))
@@ -27,10 +41,11 @@ extension BlotUITests {
         app.launch()
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "Review the launch")
-        app.buttons["Connections and context"].tap()
+        add.tap()
+        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 8))
         let move = app.buttons["New channel from draft"]
-        XCTAssertTrue(move.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Attach from Files"].exists)
+        for _ in 0..<3 where !move.isHittable { app.swipeUp() }
+        XCTAssertTrue(move.isHittable)
         move.tap()
         let name = app.textFields["new-channel-name"]
         capture("11-create", after: name)
@@ -44,6 +59,7 @@ extension BlotUITests {
         XCTAssertTrue(name.waitForNonExistence(timeout: 8))
         XCTAssertTrue(app.buttons["details"].label.contains("Launch"))
         XCTAssertEqual(draft.value as? String, "Review the launch")
+        XCTAssertTrue(app.buttons["send"].exists)
         app.buttons["channels"].tap()
         XCTAssertTrue(general.waitForExistence(timeout: 8))
         general.tap()
@@ -67,6 +83,29 @@ extension BlotUITests {
         app.terminate()
         app.launch()
         assertSignedOutGate(app)
+    }
+
+    @MainActor func testLocalStopWithoutAnActiveTaskPreservesDraft() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Stop")
+        let stop = app.buttons["send"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertEqual(stop.label, "Stop task")
+        stop.tap()
+        XCTAssertTrue(
+            app.alerts.staticTexts["Nothing is running in this channel."].waitForExistence(timeout: 5))
+        app.alerts.buttons["OK"].tap()
+        XCTAssertEqual(draft.value as? String, "Stop")
+        XCTAssertFalse(app.buttons["assignment"].exists)
     }
 
     @MainActor private func checkComposerStop(
@@ -220,11 +259,14 @@ extension BlotUITests {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [
+            "--source-tour", "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale",
+            "en_US",
+        ]
         app.launch()
 
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-        capture("03-general", after: app.buttons["signin"])
+        capture("03-general", after: draft)
         app.buttons["ink-companion"].tap()
         XCTAssertFalse(app.buttons["assignment"].exists)
         draft.tap()
@@ -234,6 +276,12 @@ extension BlotUITests {
         suggestion.tap()
         let preview = app.buttons["preview-commits"]
         capture("05-permission", after: preview)
+        XCTAssertEqual(preview.label, "Show changes in studio/ios")
+        XCTAssertTrue(app.datePickers["changes-from"].exists)
+        XCTAssertTrue(app.datePickers["changes-through"].exists)
+        XCTAssertTrue(app.staticTexts["Reads public commits from GitHub. No account used."].exists)
+        app.buttons["Change repository"].tap()
+        XCTAssertEqual(app.textFields["public-repo"].value as? String, "studio/ios")
         preview.tap()
         let item = app.buttons["include-b735aac0"]
         XCTAssertTrue(item.waitForExistence(timeout: 8))
@@ -259,14 +307,20 @@ extension BlotUITests {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["--source-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [
+            "--source-tour", "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale",
+            "en_US",
+        ]
         app.launch()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
         draft.typeText("What changed? https://github.com/studio/ios")
         app.buttons["suggested-source"].tap()
-        app.buttons["preview-commits"].tap()
+        let preview = app.buttons["preview-commits"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        XCTAssertEqual(preview.label, "Show changes in studio/ios")
+        preview.tap()
         let choose = app.buttons["Select by title"]
         XCTAssertTrue(choose.waitForExistence(timeout: 8))
         choose.tap()
