@@ -556,6 +556,25 @@ struct ComputerFile: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
+    #if canImport(Darwin)
+        static func formattedAnswer(_ text: String) -> AttributedString {
+            guard
+                let parsed = try? AttributedString(
+                    markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+            else { return AttributedString(text) }
+            // Show destinations without making model-supplied links tappable.
+            var answer = AttributedString()
+            for (link, range) in parsed.runs[\.link] {
+                answer.append(AttributedString(parsed[range]))
+                if let link, String(parsed[range].characters) != link.absoluteString {
+                    answer.append(AttributedString(" (\(link.absoluteString))"))
+                }
+            }
+            answer.link = nil
+            return answer
+        }
+    #endif
+
     enum Kind: String, Codable, Sendable {
         case computer
         case keepGoing

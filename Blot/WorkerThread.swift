@@ -577,23 +577,11 @@ struct ResultText: View {
                 Text(review.text)
                 CitationWarning(review: review)
             } else if worker == nil {
-                Text(hostedAnswer)
+                Text(ComputerTask.formattedAnswer(text))
             } else {
                 Text(text)
             }
         }.lineSpacing(3).textSelection(.enabled)
-    }
-
-    private var hostedAnswer: AttributedString {
-        // Keep destinations visible. Only the reviewed sources in the receipt can open links.
-        let literalLinks = text.replacingOccurrences(of: "[", with: "\\[")
-        var answer =
-            (try? AttributedString(
-                markdown: literalLinks,
-                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
-        answer.link = nil
-        return answer
     }
 }
 

@@ -135,6 +135,13 @@ private func demand(_ condition: Bool, _ message: String) {
 }
 
 @MainActor func checkComputer() async throws {
+    #if canImport(Darwin)
+        let formatted = ComputerTask.formattedAnswer("**Try** `items[0]` [here](https://example.com/)")
+        demand(
+            String(formatted.characters) == "Try items[0] here (https://example.com/)"
+                && formatted.runs.allSatisfy { $0.link == nil },
+            "hosted Markdown preserves code and shows inert link destinations")
+    #endif
     // Creation payload: hosted desktop, computer use, read-only instructions, no key.
     let configuration = ComputerConfiguration()
     let request = UUID()
