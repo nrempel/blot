@@ -341,7 +341,7 @@ struct RepeatComputerAction: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if case .unavailable(let reason, _) =
-                    HostedRouting.route(.schedule, selected: provider, available: [])
+                    HostedRouting.route(.schedule, selected: provider.route, available: [])
                 {
                     Text(reason).font(.footnote).foregroundStyle(.secondary)
                 }
@@ -523,7 +523,9 @@ struct ComputerSetupSheet: View {
             NavigationStack {
                 Form {
                     Text(reason)
-                    if let alternative, let provider = alternative.provider {
+                    if let alternative, let route = alternative.provider,
+                        let provider = HostedProvider(route: route)
+                    {
                         Button(alternative.label) {
                             var changed = request
                             changed.provider = provider

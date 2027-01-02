@@ -105,8 +105,9 @@ struct ComputerSetup: Identifiable, Equatable {
     }
 
     func hostedRoute(_ capability: HostedCapability, selected: HostedProvider) -> HostedRoute {
-        let available = services.configuration.hasHostedTransport ? [hostedProvider] : []
-        return HostedRouting.route(capability, selected: selected, available: available)
+        let available =
+            services.configuration.hasHostedTransport ? [services.configuration.transportRoute] : []
+        return HostedRouting.route(capability, selected: selected.route, available: available)
     }
     var hasSavedKey: Bool {
         if !loaded { load() }

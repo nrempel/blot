@@ -7,13 +7,14 @@ enum HostedProviderChecks {
 
     static func run() throws {
         let expected = [
-            [true, true, false, false, true, false, false, false, false],
-            [true, true, true, true, true, true, true, true, false],
-            [true, true, true, false, true, true, true, true, true],
-            [true, true, false, false, true, true, false, false, false],
+            [true, true, false, false, true, true, false, false, false, false],
+            [true, true, true, true, true, false, true, true, true, false],
+            [true, true, true, false, true, false, true, true, true, true],
+            [true, true, false, false, true, false, true, false, false, false],
         ]
         let capabilities: [ProviderCapabilities] = [
-            .chat, .functionTools, .hostedRun, .browser, .webSearch, .mcp, .background, .schedules,
+            .chat, .functionTools, .hostedRun, .browser, .webSearch, .mcp, .hostedMCP, .background,
+            .schedules,
             .perRunSpendCap,
         ]
         for (provider, flags) in zip(HostedProvider.allCases, expected) {
@@ -26,21 +27,34 @@ enum HostedProviderChecks {
             (HostedCapability.browser, HostedProvider.claude, HostedProvider.openai),
             (.keepGoing, .chatgptPlan, .openai), (.schedule, .openai, .claude),
         ] {
-            let available = [selected, other]
-            let route = HostedRouting.route(capability, selected: selected, available: available)
+            let available = [selected.route, other.route]
+            let route = HostedRouting.route(capability, selected: selected.route, available: available)
             guard case .unavailable(let reason, let alternative) = route else {
                 demand(false, "unsupported provider never falls back silently")
                 return
             }
             demand(!reason.isEmpty && !reason.contains("\n"), "one-line reason")
             demand(
-                alternative?.provider == other && alternative?.label == "Use " + other.displayName,
+                alternative?.provider == other.route && alternative?.label == "Use " + other.displayName,
                 "explicit alternative")
             demand(
-                HostedRouting.route(capability, selected: other, available: available) == .available(other),
+                HostedRouting.route(capability, selected: other.route, available: available)
+                    == .available(other.route),
                 "explicitly selected supporting provider")
         }
-        let empty = HostedRouting.route(.schedule, selected: .claude, available: [])
+        let openai = HostedProvider.openai.route
+        let plan = HostedProvider.chatgptPlan.route
+        demand(openai.providerID == plan.providerID, "the plan and API key share an OpenAI provider ID")
+        demand(HostedProvider(route: plan) == .chatgptPlan, "account type identifies the archived route")
+        let restricted = ProviderRoute(
+            providerID: openai.providerID, providerName: openai.providerName, accountType: openai.accountType,
+            payerLabel: openai.payerLabel, capabilities: .background)
+        guard case .unavailable = HostedRouting.route(.browser, selected: openai, available: [restricted])
+        else {
+            demand(false, "declared browser support must not override the available route’s capabilities")
+            return
+        }
+        let empty = HostedRouting.route(.schedule, selected: HostedProvider.claude.route, available: [])
         guard case .unavailable(_, let reminder) = empty else {
             demand(false, "no transport must not be treated as available")
             return

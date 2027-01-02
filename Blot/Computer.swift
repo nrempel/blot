@@ -40,6 +40,15 @@ struct ComputerConfiguration: Equatable, Sendable {
     var hostedProvider: HostedProvider { provider ?? .openai }
     var hasHostedTransport: Bool { testServer || hostedProvider == .openai }
 
+    var transportRoute: ProviderRoute {
+        let declared = hostedProvider.route
+        return .init(
+            providerID: declared.providerID, providerName: declared.providerName,
+            accountType: declared.accountType,
+            payerLabel: hostedProvider == .openai ? "Your OpenAI API account" : declared.payerLabel,
+            capabilities: declared.capabilities.intersection([.hostedRun, .browser, .hostedMCP, .background]))
+    }
+
     func matches(_ provider: HostedProvider, fixture: Bool) -> Bool {
         hasHostedTransport && provider == hostedProvider && fixture == testServer
     }
@@ -1045,13 +1054,7 @@ struct KeyIdentity: Codable, Equatable, Sendable {
 }
 
 struct AgentsAPI: HostedAgentProvider {
-    var route: ProviderRoute {
-        .init(
-            providerID: configuration.hostedProvider.rawValue,
-            providerName: configuration.hostedProvider.displayName, accountType: .apiKey,
-            payerLabel: "Your OpenAI API account",
-            capabilities: [.hostedRun, .browser, .hostedMCP, .background])
-    }
+    var route: ProviderRoute { configuration.transportRoute }
 
     var configuration = ComputerConfiguration()
     let key: String
@@ -1313,7 +1316,8 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     /// response leaves an honest unknown instead of a second session.
     @discardableResult func create(_ id: UUID, input: String? = nil) async -> ComputerTask? {
         guard let task = await update(id, { _ in }), task.creationUnknown, task.stopRequested != true,
-            task.hostedProvider.rawValue == api.route.providerID, (task.testServer == true) == testServer
+            task.hostedProvider.route.hasSameProviderAccount(as: api.route),
+            (task.testServer == true) == testServer
         else {
             return nil
         }

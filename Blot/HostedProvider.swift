@@ -3,23 +3,39 @@ import Foundation
 enum HostedProvider: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
     case chatgptPlan, openai, claude, grok
 
-    var displayName: String {
+    init?(route: ProviderRoute) {
+        guard let provider = Self.allCases.first(where: { $0.route.hasSameProviderAccount(as: route) })
+        else { return nil }
+        self = provider
+    }
+
+    var route: ProviderRoute {
+        let chat: ProviderCapabilities = [.chat, .functionTools, .webSearch]
         switch self {
-        case .chatgptPlan: "ChatGPT"
-        case .openai: "OpenAI"
-        case .claude: "Claude"
-        case .grok: "Grok"
+        case .chatgptPlan:
+            return .init(
+                providerID: "openai", providerName: "ChatGPT", accountType: .chatGPTPlan,
+                payerLabel: "your ChatGPT plan", capabilities: chat.union(.mcp))
+        case .openai:
+            return .init(
+                providerID: rawValue, providerName: "OpenAI", accountType: .apiKey,
+                payerLabel: "your OpenAI account",
+                capabilities: chat.union([.hostedRun, .browser, .hostedMCP, .background, .schedules]))
+        case .claude:
+            return .init(
+                providerID: rawValue, providerName: "Claude", accountType: .apiKey,
+                payerLabel: "your Anthropic account",
+                capabilities: chat.union([.hostedRun, .hostedMCP, .background, .schedules, .perRunSpendCap]))
+        case .grok:
+            return .init(
+                providerID: rawValue, providerName: "Grok", accountType: .apiKey,
+                payerLabel: "your xAI account", capabilities: chat.union(.hostedMCP))
         }
     }
 
-    var accountName: String {
-        switch self {
-        case .chatgptPlan: "your ChatGPT plan"
-        case .openai: "your OpenAI account"
-        case .claude: "your Anthropic account"
-        case .grok: "your xAI account"
-        }
-    }
+    var displayName: String { route.providerName }
+    var accountName: String { route.payerLabel }
+    var capabilities: ProviderCapabilities { route.capabilities }
 
     var computerLabel: String {
         switch self {
@@ -44,18 +60,11 @@ enum HostedProvider: String, Codable, Equatable, Hashable, CaseIterable, Sendabl
         return "\(displayName) is asked to stop each run at about $\(dollars)."
     }
 
-    var capabilities: ProviderCapabilities {
-        let chat: ProviderCapabilities = [.chat, .functionTools, .webSearch]
-        switch self {
-        case .chatgptPlan:
-            return chat
-        case .openai:
-            return chat.union([.hostedRun, .browser, .mcp, .background, .schedules])
-        case .claude:
-            return chat.union([.hostedRun, .mcp, .background, .schedules, .perRunSpendCap])
-        case .grok:
-            return chat.union(.mcp)
-        }
+}
+
+extension ProviderRoute {
+    func hasSameProviderAccount(as other: Self) -> Bool {
+        providerID == other.providerID && accountType == other.accountType
     }
 }
 
@@ -78,37 +87,40 @@ enum HostedCapability: String, Codable, Equatable, Sendable {
 enum HostedRoute: Equatable, Sendable {
     struct Alternative: Equatable, Sendable {
         let label: String
-        let provider: HostedProvider?
+        let provider: ProviderRoute?
     }
 
-    case available(HostedProvider)
+    case available(ProviderRoute)
     case unavailable(reason: String, alternative: Alternative?)
 }
 
 enum HostedRouting {
-    static func route(_ capability: HostedCapability, selected: HostedProvider, available: [HostedProvider])
+    static func route(_ capability: HostedCapability, selected: ProviderRoute, available: [ProviderRoute])
         -> HostedRoute
     {
-        let supported = selected.capabilities.supports(capability)
-        if supported && available.contains(selected) { return .available(selected) }
+        let connected = available.first { $0.hasSameProviderAccount(as: selected) }
+        let supported = (connected ?? selected).capabilities.supports(capability)
+        if supported, let connected { return .available(connected) }
         let reason: String
-        switch (selected, capability) {
-        case (let provider, _) where supported:
-            reason = "\(provider.displayName) isn’t connected for hosted work."
-        case (.chatgptPlan, .browser), (.chatgptPlan, .keepGoing):
+        switch (capability, selected.accountType) {
+        case _ where supported:
+            reason = "\(selected.providerName) isn’t connected for hosted work."
+        case (.browser, .chatGPTPlan), (.keepGoing, .chatGPTPlan):
             reason = "Your ChatGPT plan doesn’t include hosted computers."
-        case (.openai, .schedule):
+        case (.schedule, _) where selected.hasSameProviderAccount(as: HostedProvider.openai.route):
             reason = ComputerFailure.unsupportedScheduleLimit.message
-        case (_, .browser):
-            reason = "\(selected.displayName) doesn’t support hosted browser clicks."
-        case (_, .keepGoing):
-            reason = "\(selected.displayName) doesn’t support background runs."
-        case (_, .schedule):
-            reason = "\(selected.displayName) doesn’t support capped schedules."
+        case (.browser, _):
+            reason = "\(selected.providerName) doesn’t support hosted browser clicks."
+        case (.keepGoing, _):
+            reason = "\(selected.providerName) doesn’t support background runs."
+        case (.schedule, _):
+            reason = "\(selected.providerName) doesn’t support capped schedules."
         }
         let alternative: HostedRoute.Alternative?
-        if let other = available.first(where: { $0 != selected && $0.capabilities.supports(capability) }) {
-            alternative = .init(label: "Use \(other.displayName)", provider: other)
+        if let other = available.first(where: {
+            !$0.hasSameProviderAccount(as: selected) && $0.capabilities.supports(capability)
+        }) {
+            alternative = .init(label: "Use \(other.providerName)", provider: other)
         } else if capability == .schedule {
             alternative = .init(label: "Remind me to run this", provider: nil)
         } else {
