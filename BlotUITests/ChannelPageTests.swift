@@ -99,17 +99,22 @@ extension BlotUITests {
         app.buttons["Done"].tap()
         XCTAssertTrue(due.waitForNonExistence(timeout: 8))
         app.buttons["channels"].tap()
-        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 8))
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let followUp = app.buttons["attention-Finance"]
-        capture("09-attention", after: followUp)
-        let blocked = app.buttons["attention-Studio"]
-        XCTAssertTrue(blocked.label.hasPrefix("Studio, Blocked, Trial figures are missing."))
-        XCTAssertTrue(followUp.label.hasPrefix("Finance, Coming up, Decide whether"))
-        followUp.tap()
-        XCTAssertTrue(prepare.waitForExistence(timeout: 8))
-        app.buttons["Done"].tap()
+        let attentionRows = app.buttons.matching(identifier: "attention-item")
+        let blocked = attentionRows.firstMatch
+        capture("09-attention", after: blocked)
+        XCTAssertEqual(attentionRows.count, 1)
+        XCTAssertTrue(app.staticTexts["Needs you"].exists)
+        XCTAssertTrue(blocked.label.contains("Trial figures are missing. Keep the partial findings?"))
+        XCTAssertTrue(blocked.label.contains("Studio"))
+        blocked.tap()
+        XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["channels"].tap()
+        let finance = app.buttons["channel-Finance"]
+        XCTAssertTrue(finance.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !finance.isHittable { app.swipeUp() }
+        finance.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))

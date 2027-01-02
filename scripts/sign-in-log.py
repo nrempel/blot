@@ -9,7 +9,7 @@ def milestones(lines):
     for line in lines:
         match = re.fullmatch(r"BlotCheck ([a-z-]+)", line.strip())
         if match and match[1] in {
-            "draft-restored", "browser-presented", "login-page", "browser-dismissed",
+            "gate-restored", "browser-presented", "login-page", "browser-dismissed",
             "challenge", "provider-error", "invalid-request", "access-denied", "routing-error",
             "app-alert", "keychain", "callback", "verification", "browser-controls",
             "page-inaccessible", "load-failed",
@@ -28,7 +28,7 @@ def milestones(lines):
             print("Error in", location[1], "at line", location[2], flush=True)
         if line.strip() in {"** BUILD FAILED **", "** TEST FAILED **"}:
             print(line.strip(), flush=True)
-    return passed and {"draft-restored", "login-page", "browser-dismissed"} <= seen
+    return passed and {"gate-restored", "login-page", "browser-dismissed"} <= seen
 
 
 if __name__ == "__main__":
