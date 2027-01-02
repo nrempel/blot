@@ -323,7 +323,7 @@ private func demand(_ condition: Bool, _ message: String) {
     let accepted = await computers.connect(testKey)
     demand(accepted == nil && keys.current?.key == testKey, "accepted key saved")
     demand(computers.identity?.organization == "org-test" && computers.identity?.project == nil, "identity")
-    let check = agents.sent.last!
+    let check = agents.sent.last { $0.path == "/v1/agents/sessions" }!
     demand(
         check.method == "GET" && check.path == "/v1/agents/sessions" && check.query == "limit=1",
         "cheap check")

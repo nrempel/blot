@@ -554,6 +554,15 @@ Not built: changing a saved job’s time, one-time jobs, a job that continues on
 
 Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
 
+### Security review at 349163d
+
+Fixed and covered by portable tests only; none of this has run against OpenAI.
+
+- The previous result is a separate input message inside a per-call random boundary. A test sends a previous result containing `<<<`, `>>>` and the boundary itself.
+- Blot lists the key’s schedules when the key is saved and when jobs are checked, and shows its own that this iPhone has no job for, with Delete. Nothing is deleted unasked. Unverified: the `name` and `metadata` fields on a live list beyond the earlier probe, and the Simulator UI for this card.
+- Run now waits for an in-flight check and allows one start per job at a time, so the three-a-day limit reads a fresh log.
+- Receipt links are shown only for public hosts.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.

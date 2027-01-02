@@ -27,6 +27,59 @@ struct ComputerJobs: View {
             ForEach(channel.computerSchedules ?? []) { job in
                 JobCard(job: job, computers: computers)
             }
+            StrayJobs(computers: computers)
+        }
+    }
+}
+
+/// Schedules Blot made on OpenAI that have no job on this iPhone.
+private struct StrayJobs: View {
+    @ObservedObject var computers: ComputerCenter
+    @State private var confirming: String?
+    @State private var busy = false
+
+    var body: some View {
+        if computers.connected && !computers.strays.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.exclamationmark").accessibilityHidden(true)
+                    Text(ComputerTask.State.needsYou.rawValue).font(.headline)
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                Text(
+                    "Your API account has \(computers.strays.count) scheduled job(s) made by Blot that this iPhone doesn’t have. They may be from another device or from before Blot was reinstalled. Those not paused keep running and are billed to your API account."
+                ).font(.footnote).accessibilityIdentifier("stray-fact")
+                ForEach(computers.strays) { stray in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text((stray.paused ? "Paused · " : "Active · ") + stray.id).font(.footnote).lineLimit(
+                            1)
+                        if confirming == stray.id {
+                            Text("No more runs will start from it on any device. This can’t be undone.")
+                                .font(.footnote)
+                            HStack(spacing: 16) {
+                                Button("Delete the schedule on OpenAI", role: .destructive) {
+                                    confirming = nil
+                                    busy = true
+                                    Task {
+                                        await computers.deleteStray(stray.id)
+                                        busy = false
+                                    }
+                                }.accessibilityIdentifier("stray-delete-confirm")
+                                Button("Cancel") { confirming = nil }
+                            }
+                        } else {
+                            Button("Delete…", role: .destructive) { confirming = stray.id }
+                                .accessibilityIdentifier("stray-delete")
+                        }
+                    }
+                }
+                .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("stray-jobs")
         }
     }
 }
@@ -187,7 +240,8 @@ private struct ReceiptRow: View {
                 Text("Couldn’t check: " + receipt.unchecked.joined(separator: "; ")).font(.caption)
             }
             ForEach(receipt.sources, id: \.self) { source in
-                if let url = URL(string: source) {
+                // Stored text is checked again before it becomes a link.
+                if let url = URL(string: source), Untrusted.publicHost(url) != nil {
                     Link(source, destination: url).font(.caption).lineLimit(1)
                 }
             }

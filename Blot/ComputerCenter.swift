@@ -59,6 +59,9 @@ struct ComputerSetup: Identifiable, Equatable {
     private(set) var active = true
     /// Jobs being checked now, so two passes never adopt the same run twice.
     var checkingJobs = Set<UUID>()
+    var startingRuns = Set<UUID>()
+    /// Schedules Blot made on OpenAI that this iPhone holds no job for.
+    @Published var strays = [StraySchedule]()
 
     var testServer: Bool { services.configuration.testServer }
 
@@ -169,6 +172,7 @@ struct ComputerSetup: Identifiable, Equatable {
             identity = found
             connected = true
             loaded = true
+            await findStrays()
             return nil
         } catch let failure as ComputerFailure {
             return failure == .unknown
@@ -207,6 +211,7 @@ struct ComputerSetup: Identifiable, Equatable {
         key = nil
         identity = nil
         connected = false
+        strays = []
         loaded = true
         for task in openTasks {
             _ = update(task.id) {
