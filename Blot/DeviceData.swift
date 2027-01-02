@@ -67,11 +67,20 @@ struct DeviceCoverage {
                 options: .regularExpression)
         else { return false }
         let lead = text[..<pair.lowerBound]
-        let tail = text[pair.upperBound...]
+        var tail = text[pair.upperBound...]
+        if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
+            tail = tail[apps.range.upperBound...]
+            guard
+                tail.prefixMatch(
+                    of:
+                        #/\s+(?:for\s+)?(today|tonight|tomorrow|yesterday|this|next|last|events|tasks|appointments)\b/#
+                ) != nil
+            else { return false }
+        }
         // A noun following the pair can make the sources modifiers, e.g. “Calendar and Reminders widgets”.
         if tail.firstMatch(
             of:
-                #/^\s+(widgets?|apps?|permissions?|access|notifications?|integrations?|shortcuts?|features?|icons?|data sharing)\b/#
+                #/^\s+(widgets?|permissions?|access|notifications?|integrations?|shortcuts?|features?|icons?|data sharing)\b/#
         ) != nil {
             return false
         }
@@ -107,16 +116,25 @@ struct DeviceCoverage {
         guard Self.combined(question) else { return nil }
         // Only a shared day directly following the pair can narrow both queries.
         let day = question.firstMatch(
-            of: #/\b(calendars?|events|reminders)\s+(?:for\s+)?(today|tomorrow)\b/#)
+            of:
+                #/
+                \b(?:calendars?|events|reminders)(?:\s+apps?)?\s+(?:for\s+)?(today|tomorrow)\b
+                (?:['’]s\s+(?:events|tasks|appointments|reminders)(?:\s+and\s+(?:events|tasks|appointments|reminders))?)?
+                /#)
         if let day,
             question[..<day.range.lowerBound].firstMatch(
                 of: #/\b(today|tomorrow|yesterday|overdue|days|weeks?|months?|years?)\b/#) == nil,
             question[day.range.upperBound...].wholeMatch(
                 of:
-                    #/(?:[\s.?!,;]|check both|please|briefly|(?:in )?one (?:line|sentence)|keep (?:it|this|the answer) (?:short|brief|concise)|ask(?: me)?(?: first)? (?:for|if you need) permission)*/#
+                    #/
+                    (?: [\s.?!,;] | check\s+both | please | briefly | (?:in\s+)?one\s+(?:line|sentence)
+                      | keep\s+(?:it|this|the\s+answer)\s+(?:short|brief|concise)
+                      | ask(?:\s+me)?(?:\s+first)?\s+(?:for|if\s+you\s+need)\s+permission
+                    )*
+                    /#
             ) != nil
         {
-            dayOffset = day.2 == "today" ? 0 : 1
+            dayOffset = day.1 == "today" ? 0 : 1
         } else {
             dayOffset = nil
         }
