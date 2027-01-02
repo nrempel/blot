@@ -45,7 +45,9 @@ extension Store {
         guard !locked, !identityMismatch else { return }
         let displayedByTarget = Dictionary(grouping: displayed.sinceYouLeft, by: \.id)
         let seen = Attention(state, at: now).sinceYouLeft.filter { item in
-            displayedByTarget[item.id]?.contains { $0.date == item.date } == true
+            displayedByTarget[item.id]?.contains {
+                $0.date == item.date && AttentionNoticeReceipt($0) == AttentionNoticeReceipt(item)
+            } == true
         }
         let byChannel = Dictionary(grouping: seen, by: \.id.channelID)
         guard !byChannel.isEmpty else { return }

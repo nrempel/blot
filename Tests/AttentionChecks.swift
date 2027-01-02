@@ -369,6 +369,10 @@ private func checkGroupedAttention() throws {
     let fresh = Attention(Store(localFolder: root).state, at: now)
     assert(fresh.needsYou.map(\.id) == displayed.needsYou.map(\.id))
     assert(fresh.sinceYouLeft.map(\.detail) == [newer.answer])
+    store.channel.docsWatch?.outcome = .changed(excerpt)
+    store.markAllSeen(displayed, at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.contains { $0.docsOutcome == .changed })
+    store.channel.docsWatch?.outcome = .failed
     store.channel.docsWatch?.attempted = now
     store.markAllSeen(displayed, at: now)
     assert(Attention(store.state, at: now).sinceYouLeft.count == 2)

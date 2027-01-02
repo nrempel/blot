@@ -210,16 +210,20 @@ struct Attention {
 }
 
 enum AttentionNoticeReceipt: Codable, Hashable {
+    enum DocsOutcome: String, Codable { case changed, failed, missing }
+
     case browser(UUID, Date)
     case page(UUID, Date)
-    case docs(UUID, Date)
+    case docs(UUID, Date, DocsOutcome)
     case repository(UUID, RepositoryCheck.Stage, UUID?, Date)
 
     init?(_ item: AttentionItem) {
         switch item.id {
         case .browser(_, let id): self = .browser(id, item.date)
         case .page(_, let id, let confirmed): self = .page(id, confirmed)
-        case .docs(_, let id, let attempted): self = .docs(id, attempted)
+        case .docs(_, let id, let attempted):
+            guard let outcome = item.docsOutcome else { return nil }
+            self = .docs(id, attempted, outcome)
         case .repository(_, let id, let stage, let permission):
             self = .repository(id, stage, permission, item.date)
         default: return nil
@@ -341,6 +345,7 @@ struct AttentionItem: Identifiable {
     let kind: Kind
     let date: Date
     var followUp: BriefItem? = nil
+    var docsOutcome: AttentionNoticeReceipt.DocsOutcome? = nil
 
     // The channel preview and its shortcut must describe the same destination.
     var channelPreview: String {
@@ -517,18 +522,21 @@ extension Channel {
             let link = watch.baseline.documentation?.link
         else { return nil }
         let title: String
+        let outcome: AttentionNoticeReceipt.DocsOutcome
         switch watch.outcome {
         case .changed(let pending) where pending.documentation?.link == link:
             title = "OpenAI Docs excerpt changed"
+            outcome = .changed
         case .failed, .missing:
             guard includingNotices, let notice = watch.notice else { return nil }
             title = notice
+            outcome = watch.outcome == .failed ? .failed : .missing
         default: return nil
         }
         return AttentionItem(
             id: .docs(channel: id, watch: watch.id, attempted: watch.attempted),
             channel: name, archived: false, title: title,
-            detail: watch.baseline.name, kind: .ready, date: watch.attempted)
+            detail: watch.baseline.name, kind: .ready, date: watch.attempted, docsOutcome: outcome)
     }
 
     func repositoryAttention(owner: UUID?) -> AttentionItem? {
