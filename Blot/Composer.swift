@@ -625,7 +625,7 @@ extension Conversation {
             accessibilityLayout
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
             : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
-        let showsAdd = !store.tour && channel.target == nil
+        let showsAdd = (!store.tour || store.personalTour) && channel.target == nil
         return ComposerStack(dictation: dictation) {
             Group {
                 switch line {
