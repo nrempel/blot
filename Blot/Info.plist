@@ -36,6 +36,7 @@
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).public-history</string>
+        <string>$(PRODUCT_BUNDLE_IDENTIFIER).task.*</string>
     </array>
     <key>BlotGoogleClientID</key>
     <string>$(BLOT_GOOGLE_CLIENT_ID)</string>
