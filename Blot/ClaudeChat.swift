@@ -220,7 +220,7 @@ struct ClaudeChatClient: ChatProvider, Sendable {
     var route: ProviderRoute {
         ProviderRoute(
             providerID: "claude", providerName: ClaudeConfiguration.providerName, accountType: .apiKey,
-            payerLabel: ClaudeConfiguration.payerLabel, capabilities: [.chat, .functionTools])
+            payerLabel: ClaudeConfiguration.payerLabel, capabilities: [.chat, .functionTools, .mcp])
     }
 
     private let key: String

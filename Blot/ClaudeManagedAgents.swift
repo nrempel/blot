@@ -15,7 +15,7 @@ struct ClaudeManagedAgentsConfiguration: Equatable, Sendable {
 struct ClaudeHostedCapabilities: Codable, Equatable, Sendable {
     static let route = ProviderRoute(
         providerID: "claude", providerName: ClaudeConfiguration.providerName, accountType: .apiKey,
-        payerLabel: ClaudeConfiguration.payerLabel, capabilities: [.hostedRun, .webSearch, .mcp])
+        payerLabel: ClaudeConfiguration.payerLabel, capabilities: [.hostedRun, .webSearch, .hostedMCP])
 
     var providerName: String { Self.route.providerName }
     var payer: String { Self.route.payerLabel }
@@ -24,7 +24,7 @@ struct ClaudeHostedCapabilities: Codable, Equatable, Sendable {
     var supportsFiles: Bool { true }
     var supportsWebSearch: Bool { Self.route.capabilities.contains(.webSearch) }
     var supportsWebFetch: Bool { true }
-    var supportsMCP: Bool { Self.route.capabilities.contains(.mcp) }
+    var supportsMCP: Bool { Self.route.capabilities.contains(.hostedMCP) }
     var supportsSteerAndInterrupt: Bool { true }
 
     var consentSummary: String { "Claude runs this task. Billed to your Claude account. No browser clicks." }

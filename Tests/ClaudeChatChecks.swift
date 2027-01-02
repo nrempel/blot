@@ -77,7 +77,7 @@ enum ClaudeChatChecks {
         let provider: any ChatProvider = client(wire)
         assert(provider.route.providerID == "claude" && provider.route.accountType == .apiKey)
         assert(provider.route.payerLabel == "your Claude account")
-        assert(provider.route.capabilities == [.chat, .functionTools])
+        assert(provider.route.capabilities == [.chat, .functionTools, .mcp])
         let request = ProviderChatRequest(
             model: model, input: [["role": "user", "content": "What time is it?"]], preference: "Brief")
         var updates: [String] = []

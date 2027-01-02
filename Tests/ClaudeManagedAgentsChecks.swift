@@ -61,7 +61,8 @@ enum ClaudeManagedAgentsChecks {
         let provider: any HostedAgentProvider = ClaudeManagedAgentsClient(key: key, transport: wire)
         assert(provider.route.providerID == "claude" && provider.route.accountType == .apiKey)
         assert(provider.route.payerLabel == "your Claude account")
-        assert(provider.route.capabilities.contains([.hostedRun, .webSearch]))
+        assert(provider.route.capabilities == [.hostedRun, .webSearch, .hostedMCP])
+        assert(ClaudeHostedCapabilities().supportsMCP)
         assert(
             !provider.route.capabilities.contains(.browser)
                 && !ClaudeHostedCapabilities().supportsBrowserClicks)
