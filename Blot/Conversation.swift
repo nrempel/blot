@@ -460,7 +460,7 @@ struct Conversation: View {
     }
 
     var body: some View {
-        presentations
+        presentations.hostedCardPreview(store)
             .onChange(of: needsYouRequested, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
@@ -833,7 +833,7 @@ struct Conversation: View {
             store.open(target.channelID)
             focused = false
             destination = target.cardID
-        case .browser, .reconnect:
+        case .browser, .reconnect, .hosted:
             store.open(target.channelID)
             focused = false
             destination = target.cardID

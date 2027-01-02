@@ -114,11 +114,13 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
         var sources = [String]()
         var unchecked = [String]()
         var capped: Bool?
+        var provider: HostedProvider?
+        var hostedProvider: HostedProvider { provider ?? .openai }
 
         /// A figure only when OpenAI gave one. No figure is never shown as $0.
         var costLine: String? {
             if let cost { return "about $" + String(format: "%.2f", Double(cost) / 100) }
-            return settled && session != nil ? "Cost not reported by OpenAI" : nil
+            return settled && session != nil ? hostedProvider.scheduleCostNotReported : nil
         }
 
         var settled: Bool {
@@ -140,14 +142,17 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
             case .unchanged: return "No changes reported."
             case .partial: return "No changes reported. Couldn’t check part of it."
             case .failed: return "Couldn’t check. " + note
-            case .skipped: return "Couldn’t check. OpenAI skipped this run while an earlier one waited."
-            case .missed: return "Couldn’t check. OpenAI recorded no run."
+            case .skipped:
+                return
+                    "Couldn’t check. \(hostedProvider.displayName) skipped this run while an earlier one waited."
+            case .missed: return "Couldn’t check. \(hostedProvider.displayName) recorded no run."
             }
         }
     }
 
-    static let unknownCreation =
-        "Blot can’t tell whether OpenAI saved this schedule. It was not sent again."
+    var unknownCreation: String {
+        "Blot can’t tell whether \(hostedProvider.displayName) saved this schedule. It was not sent again."
+    }
     /// Runs a job may start in one day of its time zone, Run now included.
     static let dailyRuns = 3
     static let kept = 60
@@ -158,6 +163,11 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     var time: ScheduleTime
     var environment = ComputerEnvironment.hosted
     var testServer: Bool?
+    var provider: HostedProvider?
+    var hostedProvider: HostedProvider { provider ?? .openai }
+    var sourceLabel: String {
+        testServer == true ? hostedProvider.fixtureLabel : hostedProvider.scheduleBilledLine
+    }
     var automation: String?
     var creation = ComputerTask.Creation.sent
     var hold: Hold?
@@ -218,37 +228,38 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     /// One of the five words, then one fact. A failure is never Ready.
     var status: (word: ComputerTask.State, fact: String) {
         let orphan = "Another device deleted this job’s channel. "
+        let host = hostedProvider.displayName
         switch stranded {
-        case .pending: return (.needsYou, orphan + "Blot hasn’t deleted the schedule on OpenAI yet.")
+        case .pending: return (.needsYou, orphan + "Blot hasn’t deleted the schedule on \(host) yet.")
         case .deleted:
             return (
                 .needsYou,
                 orphan
-                    + "Blot deleted the schedule on OpenAI, so no more runs start. Delete this job to dismiss it."
+                    + "Blot deleted the schedule on \(host), so no more runs start. Delete this job to dismiss it."
             )
         case .paused:
             return (
                 .needsYou,
                 orphan
-                    + "Blot paused the schedule on OpenAI but hasn’t deleted it yet. Check now or delete this job to finish."
+                    + "Blot paused the schedule on \(host) but hasn’t deleted it yet. Check now or delete this job to finish."
             )
         case .running:
             return (
                 .needsYou,
                 orphan
-                    + "Blot couldn’t delete or pause the schedule, so it may still run on OpenAI. Delete this job to try again."
+                    + "Blot couldn’t delete or pause the schedule, so it may still run on \(host). Delete this job to try again."
             )
         case nil: break
         }
-        if unknown { return (.paused, Self.unknownCreation) }
+        if unknown { return (.paused, unknownCreation) }
         switch hold {
-        case .key: return (.needsYou, "Connect your API key. This job may still run on OpenAI.")
+        case .key: return (.needsYou, "Connect your API key. This job may still run on \(host).")
         case .missing:
             return (
                 .stopped,
-                "OpenAI can’t find this schedule with this key. It was deleted or belongs to another project."
+                "\(host) can’t find this schedule with this key. It was deleted or belongs to another project."
             )
-        case .openai: return (.paused, "OpenAI paused this schedule after a failure.")
+        case .openai: return (.paused, "\(host) paused this schedule after a failure.")
         case .user: return (.paused, "Paused.")
         case nil: break
         }
@@ -366,7 +377,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
                 known
                 ?? Receipt(
                     id: entry.id, manual: entry.manual, scheduled: entry.scheduled, started: entry.created,
-                    seen: now)
+                    seen: now, provider: provider)
             guard !receipt.settled, receipt.task == nil else { continue }
             receipt.seen = now
             switch entry.status {
@@ -379,7 +390,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
                     receipt.outcome = .working
                 } else {
                     receipt.outcome = .failed
-                    receipt.note = "OpenAI reported a delivery without a session."
+                    receipt.note = "\(hostedProvider.displayName) reported a delivery without a session."
                 }
             case "skipped":
                 receipt.outcome = .skipped
@@ -394,7 +405,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
             default:
                 // A status added later is never read as no change.
                 receipt.outcome = .failed
-                receipt.note = "OpenAI reported a delivery status Blot doesn’t know."
+                receipt.note = "\(hostedProvider.displayName) reported a delivery status Blot doesn’t know."
             }
             if let scheduled = entry.scheduled {
                 receipts.removeAll { $0.outcome == .missed && $0.scheduled == scheduled }
@@ -423,7 +434,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
                 receipts.append(
                     Receipt(
                         id: "missed-" + String(Int(time.timeIntervalSince1970)), scheduled: time,
-                        started: time, seen: now, outcome: .missed))
+                        started: time, seen: now, outcome: .missed, provider: provider))
             }
             audited = until
         }
@@ -467,6 +478,8 @@ struct AutomationInvocation: Equatable, Sendable {
 }
 
 extension ComputerConfiguration {
+    var allowsScheduleCreation: Bool { testServer && hostedProvider == .openai }
+
     static let scheduled =
         instructions + """
              This is a scheduled repeat of an earlier request and nobody is watching. Finish without \
@@ -542,7 +555,9 @@ extension AgentsAPI {
     /// Sent once. The caller never repeats this after an unknown outcome.
     /// Every run’s target carries the spend limit. A refusal is never retried without it.
     func schedule(_ job: ComputerSchedule) async throws -> String {
-        guard configuration.testServer, job.testServer == true else {
+        guard configuration.allowsScheduleCreation,
+            configuration.matches(job.hostedProvider, fixture: job.testServer == true)
+        else {
             throw ComputerFailure.unsupportedScheduleLimit
         }
         return try automation(
@@ -642,7 +657,7 @@ extension AgentsAPI {
     }
 }
 
-extension ComputerRunner {
+extension ComputerRunner where Provider == AgentsAPI {
     /// Saves a settled run’s files, then deletes its session so finished
     /// runs don’t pile up on the person’s API account.
     @discardableResult func release(_ id: UUID) async -> Bool {
@@ -735,6 +750,8 @@ extension Routine {
 }
 
 struct ScheduleDraft: Identifiable, Equatable {
+    var provider: HostedProvider? = nil
+    var hostedProvider: HostedProvider { provider ?? .openai }
     let id = UUID()
     let task: UUID
     let channel: UUID
@@ -762,6 +779,14 @@ extension Channel {
 
 extension ComputerCenter {
     var jobs: [ComputerSchedule] { store?.state.channels.flatMap { $0.computerSchedules ?? [] } ?? [] }
+
+    func manages(_ job: ComputerSchedule) -> Bool {
+        services.configuration.matches(job.hostedProvider, fixture: job.testServer == true)
+    }
+
+    func canSchedule(_ provider: HostedProvider) -> Bool {
+        provider == hostedProvider && services.configuration.allowsScheduleCreation
+    }
 
     private func place(_ id: UUID) -> (channel: Int, job: Int)? {
         guard let store else { return nil }
@@ -796,21 +821,22 @@ extension ComputerCenter {
     /// Only schedule creation needs to exclude an existing job for the same request.
     func canRepeat(_ task: ComputerTask) -> Bool {
         task.state == .ready && !task.failed && task.hasFinalAnswer && task.schedule == nil
-            && (task.testServer == true) == testServer
+            && manages(task)
             && (!testServer || !jobs.contains { $0.prompt == task.prompt })
     }
 
     func offer(_ id: UUID, draft: String? = nil) {
         guard let place = locate(id), let task = task(id), canRepeat(task), let store else { return }
         let channel = store.state.channels[place.channel].id
-        if testServer {
+        if canSchedule(task.hostedProvider) {
             let text = draft?.trimmingCharacters(in: .whitespacesAndNewlines)
             scheduling = ScheduleDraft(
-                task: id, channel: channel, prompt: task.prompt,
+                provider: task.provider, task: id, channel: channel, prompt: task.prompt,
                 initialText: text?.isEmpty == false ? text : nil)
         } else {
             load()
-            setup = ComputerSetup(prompt: task.prompt, channel: channel, mode: .repeatOnce)
+            setup = ComputerSetup(
+                prompt: task.prompt, channel: channel, mode: .repeatOnce, provider: task.provider)
         }
     }
 
@@ -830,7 +856,9 @@ extension ComputerCenter {
 
     /// Called whenever a scheduled run’s task changes. No request is made here.
     func absorbRun(_ task: ComputerTask) {
-        guard let id = task.schedule else { return }
+        guard let id = task.schedule, let job = job(id), job.hostedProvider == task.hostedProvider,
+            (job.testServer == true) == (task.testServer == true)
+        else { return }
         var notice: ScheduleAlert?
         var settled = false
         updateJob(id) { job in
@@ -845,9 +873,15 @@ extension ComputerCenter {
     /// before this: the result the person chose to repeat. Returns why OpenAI
     /// refused, and then the draft stays open to change and send again.
     @discardableResult func start(_ draft: ScheduleDraft, time: ScheduleTime) async -> String? {
-        guard testServer else { return ComputerFailure.unsupportedScheduleLimit.message }
+        guard canSchedule(draft.hostedProvider) else {
+            if case .unavailable(let reason, _) = hostedRoute(.schedule, selected: draft.hostedProvider) {
+                return reason
+            }
+            return "Scheduled runs aren’t connected for \(draft.hostedProvider.displayName)."
+        }
         guard let store else { return nil }
         guard let runner = runner(), let task = task(draft.task), canRepeat(task),
+            draft.hostedProvider == task.hostedProvider,
             let index = store.state.channels.firstIndex(where: { $0.id == draft.channel })
         else {
             scheduling = nil
@@ -857,6 +891,7 @@ extension ComputerCenter {
         var job = ComputerSchedule(
             prompt: task.prompt, time: time, baseline: task.answer, environment: task.environment)
         job.testServer = task.testServer
+        job.provider = task.provider
         store.state.channels[index].computerSchedules =
             (store.state.channels[index].computerSchedules ?? []) + [job]
         guard store.save() else {
@@ -894,7 +929,9 @@ extension ComputerCenter {
     /// OpenAI, or paused when that fails, and the job stays to say which.
     func retire(_ ids: [UUID]) async {
         for id in ids {
-            guard let job = job(id), let state = job.stranded, state != .deleted else { continue }
+            guard let job = job(id), manages(job), let state = job.stranded, state != .deleted else {
+                continue
+            }
             guard let automation = job.automation else {
                 // Never confirmed by OpenAI. An unknown creation keeps its own warning.
                 if job.creation != .sent { updateJob(id) { $0.stranded = .deleted } }
@@ -935,7 +972,7 @@ extension ComputerCenter {
 
     /// One manual run now. An unknown outcome is settled by reading the log.
     func runNow(_ id: UUID) async {
-        guard let store, let job = job(id) else { return }
+        guard let store, let job = job(id), manages(job) else { return }
         guard runner() != nil, let automation = job.automation else {
             store.issue = "Connect your API key to run this job."
             return
@@ -996,7 +1033,7 @@ extension ComputerCenter {
 
     /// Pause or resume at OpenAI. Resuming from the spend limit raises it first.
     func hold(_ id: UUID, paused: Bool) async {
-        guard let store, let job = job(id) else { return }
+        guard let store, let job = job(id), manages(job) else { return }
         guard let runner = runner(), let automation = job.automation else {
             store.issue = "Connect your API key to change this job."
             return
@@ -1021,7 +1058,7 @@ extension ComputerCenter {
     /// Deletes the schedule at OpenAI, then here. `force` removes a job Blot
     /// can no longer reach, after the person was told it may still run.
     func deleteJob(_ id: UUID, force: Bool = false) async {
-        guard let store, let job = job(id) else { return }
+        guard let store, let job = job(id), manages(job) || force else { return }
         var gone = force || job.stranded == .deleted || (job.automation == nil && job.creation != .sent)
         if !gone, let runner = runner(), let automation = job.automation {
             // A run OpenAI already accepted outlives the schedule, so find it first.
@@ -1045,7 +1082,7 @@ extension ComputerCenter {
         guard gone, let place = place(id), let job = self.job(id) else {
             store.issue =
                 job.unknown
-                ? ComputerSchedule.unknownCreation + " Check it again, or remove it from this iPhone only."
+                ? job.unknownCreation + " Check it again, or remove it from this iPhone only."
                 : job.hold == .missing || self.job(id)?.hold == .missing
                     ? "OpenAI can’t find this schedule with this key. It was deleted or belongs to another project, where it may still run. Delete again to remove it from this iPhone only."
                     : "Blot couldn’t confirm OpenAI deleted this schedule. It may still run. Try again."
@@ -1070,9 +1107,9 @@ extension ComputerCenter {
     /// session, and drop the card of a quiet run.
     func tidy(_ id: UUID) async {
         // A result that isn’t saved here must stay on OpenAI.
-        guard let runner = runner(), let job = job(id), store?.save() == true else { return }
+        guard let job = job(id), manages(job), let runner = runner(), store?.save() == true else { return }
         for receipt in job.receipts where receipt.settled {
-            guard let run = receipt.task, let task = task(run) else { continue }
+            guard let run = receipt.task, let task = task(run), manages(task) else { continue }
             if receipt.finished == nil, let session = task.session, task.remote != .deleted,
                 let end = try? await runner.api.turnEnd(session)
             {
@@ -1100,7 +1137,8 @@ extension ComputerCenter {
         for receipt in job.receipts where receipt.task == nil && !receipt.settled {
             guard let session = receipt.session else { continue }
             var task = ComputerTask(
-                prompt: job.prompt, environment: job.environment, testServer: job.testServer == true)
+                prompt: job.prompt, environment: job.environment, testServer: job.testServer == true,
+                provider: job.provider)
             task.created = receipt.started
             task.session = session
             task.creation = .confirmed
@@ -1118,7 +1156,7 @@ extension ComputerCenter {
 
     /// Replaces what Blot believes about one job with what OpenAI holds.
     func checkJob(_ id: UUID) async {
-        guard !checkingJobs.contains(id), let job = job(id), (job.testServer == true) == testServer
+        guard !checkingJobs.contains(id), let job = job(id), manages(job)
         else { return }
         checkingJobs.insert(id)
         defer { checkingJobs.remove(id) }
@@ -1209,7 +1247,7 @@ extension ComputerCenter {
     /// Lists Blot’s schedules on OpenAI and keeps those with no job here. Nothing is deleted.
     func findStrays() async {
         guard let runner = runner(), let found = try? await runner.api.blotSchedules() else { return }
-        let jobs = self.jobs
+        let jobs = self.jobs.filter { manages($0) }
         let kept = Set(jobs.compactMap(\.automation))
         let sent = Set(jobs.map(\.id))
         strays = found.filter { !kept.contains($0.id) && !sent.contains($0.job) }

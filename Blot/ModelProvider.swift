@@ -19,6 +19,7 @@ struct ProviderCapabilities: OptionSet, Codable, Sendable {
     static let background = Self(rawValue: 1 << 6)
     static let schedules = Self(rawValue: 1 << 7)
     static let hostedMCP = Self(rawValue: 1 << 8)
+    static let perRunSpendCap = Self(rawValue: 1 << 9)
 }
 
 struct ProviderRoute: Codable, Equatable, Sendable {

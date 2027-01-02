@@ -138,7 +138,7 @@ private func demand(_ condition: Bool, _ message: String) {
     let route = (AgentsAPI(key: testKey, transport: ScriptedAgents()) as any HostedAgentProvider).route
     demand(
         route.providerID == "openai" && route.accountType == .apiKey
-            && route.payerLabel == "Your OpenAI API account"
+            && route.payerLabel == "your OpenAI account"
             && route.capabilities.contains([.hostedRun, .browser, .background])
             && route.capabilities.intersection([.chat, .schedules]).isEmpty,
         "the hosted route advertises existing capabilities without enabling paid chat or new schedules")
@@ -1330,7 +1330,7 @@ private func checkComputerLiveFindings() async {
     demand(!offResult && autoCreates == 0, "switch off never hands off to OpenAI")
     demand(store.channel.turns.last?.workers.first?.phase == .paused, "switch off pauses local task")
 
-    // 7. Always keep going: switch ON -> one handoff, card reads "Working · on OpenAI · your API key", no duplicate.
+    // 7. Always keep going: switch ON -> one handoff, card names OpenAI and the payer, no duplicate.
     store.setAlwaysKeepGoing(true)
     demand(store.state.keepGoingAutomatically, "switch turned on")
     let onWorker = Worker(
@@ -1346,8 +1346,8 @@ private func checkComputerLiveFindings() async {
         hostedTask?.taskKind == .keepGoing && hostedTask?.state == .working,
         "hosted keep-going task is working")
     demand(
-        hostedTask?.note == "Working · on OpenAI · your API key",
-        "card reads Working · on OpenAI · your API key")
+        hostedTask?.note == "Working · on OpenAI · your OpenAI account",
+        "card reads Working · on OpenAI · your OpenAI account")
     let secondTry = await store.handleContinuedProcessingExpiration(runID: onWorker.id)
     demand(!secondTry && autoCreates == 1, "repeat expiration call creates no duplicate session")
 

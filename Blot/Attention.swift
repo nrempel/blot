@@ -162,6 +162,7 @@ struct Attention {
                 }
             }
             needsYou.append(contentsOf: (transcript.needsYou[channel.id] ?? []).filter { $0.date <= now })
+            needsYou.append(contentsOf: channel.hostedAttention.filter { $0.date <= now })
             for proposal in channel.writes ?? []
             where proposal.channel == channel.id && proposal.needsDecision && proposal.created <= now {
                 needsYou.append(
@@ -250,6 +251,7 @@ struct AttentionItem: Identifiable {
         case repository(channel: UUID, check: UUID, stage: RepositoryCheck.Stage, permission: UUID?)
         case followUp(channel: UUID, item: UUID, due: Date)
         case write(channel: UUID, proposal: UUID, revision: UUID)
+        case hosted(channel: UUID, work: UUID, schedule: Bool)
 
         var cardID: UUID {
             switch self {
@@ -259,14 +261,14 @@ struct AttentionItem: Identifiable {
                 .reconnect(_, let id, _),
                 .page(_, let id, _), .docs(_, let id, _), .repository(_, let id, _, _),
                 .followUp(_, let id, _),
-                .write(_, let id, _):
+                .write(_, let id, _), .hosted(_, let id, _):
                 id
             }
         }
 
         var needsInlineCard: Bool {
             switch self {
-            case .task, .active, .catchUp, .found, .write: false
+            case .task, .active, .catchUp, .found, .write, .hosted: false
             default: true
             }
         }
@@ -284,7 +286,7 @@ struct AttentionItem: Identifiable {
             case .browser(let channel, _), .reconnect(let channel, _, _): return channel
             case .page(let channel, _, _), .followUp(let channel, _, _): return channel
             case .repository(let channel, _, _, _), .docs(let channel, _, _): return channel
-            case .write(let channel, _, _): return channel
+            case .write(let channel, _, _), .hosted(let channel, _, _): return channel
             }
         }
 
@@ -346,6 +348,8 @@ struct AttentionItem: Identifiable {
                 return channel.writes?.contains {
                     $0.id == id && $0.channel == channel.id && $0.revision == revision && $0.needsDecision
                 } == true
+            case .hosted:
+                return channel.hostedAttention.contains { $0.id == self && $0.date <= now }
             }
         }
     }
@@ -650,6 +654,26 @@ extension Channel {
         Set(
             sourceAttention(owner: owner, now: now, includingNotices: true).filter(isAttentionNotice)
                 .compactMap(AttentionNoticeReceipt.init))
+    }
+
+    var hostedAttention: [AttentionItem] {
+        guard archived != true else { return [] }
+        let tasks = (computerTasks ?? []).filter { $0.state == .needsYou }
+        let runs = tasks.map {
+            AttentionItem(
+                id: .hosted(channel: id, work: $0.id, schedule: false), channel: name, archived: false,
+                title: String($0.prompt.prefix(160)), detail: $0.sourceLabel, kind: .blocked, date: $0.updated
+            )
+        }
+        let jobs = (computerSchedules ?? []).filter { job in
+            job.status.word == .needsYou && !tasks.contains { $0.schedule == job.id }
+        }.map {
+            AttentionItem(
+                id: .hosted(channel: id, work: $0.id, schedule: true), channel: name, archived: false,
+                title: String($0.prompt.prefix(160)), detail: $0.sourceLabel, kind: .blocked,
+                date: $0.checked ?? $0.created)
+        }
+        return runs + jobs
     }
 
     fileprivate func workerAttention(_ worker: Worker, in turn: Turn) -> AttentionItem? {

@@ -32,6 +32,7 @@ struct ComputerJobs: View {
         if let computers = store.computers {
             ForEach(channel.computerSchedules ?? []) { job in
                 JobCard(job: job, computers: computers)
+                    .id(job.id)
             }
             StrayJobs(computers: computers)
         }
@@ -53,8 +54,12 @@ private struct StrayJobs: View {
                     if busy { ProgressView().controlSize(.small) }
                 }
                 Text(
-                    "Your OpenAI account has ^[\(computers.strays.count) scheduled job](inflect: true) made by Blot that this iPhone doesn’t have, from another device or from before Blot was reinstalled. Any that isn’t paused keeps running and is billed to your OpenAI account."
+                    "Blot found ^[\(computers.strays.count) scheduled job](inflect: true) not saved on this iPhone."
                 ).font(.footnote).accessibilityIdentifier("stray-fact")
+                Text(
+                    computers.testServer
+                        ? computers.hostedProvider.fixtureLabel : computers.hostedProvider.scheduleBilledLine
+                ).font(.footnote).foregroundStyle(.secondary)
                 ForEach(computers.strays) { stray in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(stray.paused ? "Paused" : "Still running").font(.footnote)
@@ -65,7 +70,10 @@ private struct StrayJobs: View {
                             Text("No more runs will start from it on any device. This can’t be undone.")
                                 .font(.footnote)
                             HStack(spacing: 16) {
-                                Button("Delete the schedule on OpenAI", role: .destructive) {
+                                Button(
+                                    "Delete the schedule on " + computers.hostedProvider.displayName,
+                                    role: .destructive
+                                ) {
                                     confirming = nil
                                     busy = true
                                     Task {
@@ -92,7 +100,7 @@ private struct StrayJobs: View {
     }
 }
 
-private struct JobCard: View {
+struct JobCard: View {
     let job: ComputerSchedule
     @ObservedObject var computers: ComputerCenter
     @State private var busy = false
@@ -108,7 +116,8 @@ private struct JobCard: View {
     }
 
     private var unreachable: Bool {
-        job.unknown || job.hold == .key || job.hold == .missing || job.stranded != nil
+        !computers.manages(job) || job.unknown || job.hold == .key || job.hold == .missing
+            || job.stranded != nil
     }
 
     private var next: String? {
@@ -120,14 +129,17 @@ private struct JobCard: View {
     }
 
     private var spend: String {
-        let limit = String(computers.runLimit / 100)
-        var text =
-            "Up to \(ComputerSchedule.dailyRuns) runs a day. "
-            + "OpenAI is asked to stop each run at about $" + limit + "."
+        let limit = String(format: "%.2f", Double(computers.runLimit) / 100)
+        var text = "Up to \(ComputerSchedule.dailyRuns) runs a day."
+        if job.testServer == true, job.hostedProvider == .openai, computers.manages(job) {
+            text += " " + HostedProvider.simulatedCapNote(dollars: limit)
+        }
         if job.spent > 0 {
-            text += " About $" + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
+            text +=
+                (job.testServer == true ? " Simulated cost: $" : " About $")
+                + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
         } else if job.receipts.contains(where: { $0.settled && $0.session != nil }) {
-            text += " Cost not reported by OpenAI."
+            text += " " + job.hostedProvider.scheduleCostNotReported + "."
         }
         return text
     }
@@ -141,11 +153,9 @@ private struct JobCard: View {
                     Text(status.word.rawValue).font(.headline).accessibilityIdentifier("job-state")
                     if busy { ProgressView().controlSize(.small) }
                 }
+                Text(job.sourceLabel).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("job-source")
                 Text(job.time.summary).font(.subheadline)
-                Text(
-                    job.testServer == true
-                        ? "Test server on this Mac · not OpenAI" : "Each run is billed to your OpenAI account"
-                ).font(.footnote).foregroundStyle(.secondary)
             }
             Text(job.prompt).font(.subheadline).lineLimit(4)
             Text(status.fact).font(.footnote).accessibilityIdentifier("job-fact")
@@ -163,13 +173,16 @@ private struct JobCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
                         unreachable
-                            ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your OpenAI account."
+                            ? "This schedule may keep running and costing money until you delete it in \(job.hostedProvider.hostedPayerLabel)."
                             : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
                     ).font(.footnote)
-                    Button("Delete the schedule on OpenAI", role: .destructive) {
-                        confirmingDelete = false
-                        run { await computers.deleteJob(job.id) }
-                    }.accessibilityIdentifier("job-delete")
+                    if computers.manages(job) {
+                        Button("Delete the schedule on " + job.hostedProvider.displayName, role: .destructive)
+                        {
+                            confirmingDelete = false
+                            run { await computers.deleteJob(job.id) }
+                        }.accessibilityIdentifier("job-delete")
+                    }
                     if unreachable {
                         Button("Remove from this iPhone only", role: .destructive) {
                             confirmingDelete = false
@@ -197,8 +210,10 @@ private struct JobCard: View {
                             }
                         }
                     }
-                    Button("Check now", systemImage: "arrow.clockwise") {
-                        run { await computers.checkJob(job.id) }
+                    if computers.manages(job) {
+                        Button("Check now", systemImage: "arrow.clockwise") {
+                            run { await computers.checkJob(job.id) }
+                        }
                     }
                     Button("Delete job…", systemImage: "trash", role: .destructive) {
                         confirmingDelete = true
@@ -308,7 +323,7 @@ struct ScheduleSheet: View {
         NavigationStack {
             Form {
                 if computers.testServer {
-                    Section { Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer") }
+                    Section { Label(draft.hostedProvider.fixtureLabel, systemImage: "hammer") }
                 }
                 Section("Repeat this request") {
                     TextField(
@@ -359,19 +374,18 @@ struct ScheduleSheet: View {
             if let chosen { Text(chosen.summary) }
         }
         Section {
-            Text(
-                "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI account."
-            )
-            Text(
-                "OpenAI is asked to stop each run at about $" + String(computers.runLimit / 100)
-                    + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
-            )
+            if !computers.testServer { Text(draft.hostedProvider.scheduleBilledLine) }
+            if computers.testServer, draft.hostedProvider == .openai {
+                Text(
+                    HostedProvider.simulatedCapNote(
+                        dollars: String(format: "%.2f", Double(computers.runLimit) / 100)))
+            }
             Text(
                 "Every run leaves a receipt. Blot checks when you open it and sometimes in the background, so alerts may be late."
             )
-            Text(
-                "A run that needs a website waits for you to allow that site. Blot asks it only to read."
-            )
+            if draft.hostedProvider.capabilities.contains(.browser) {
+                Text("A run that needs a website waits for you to allow that site.")
+            }
         } header: {
             Text("What happens")
         }.font(.footnote)

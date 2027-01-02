@@ -36,6 +36,22 @@ struct ComputerEnvironment: Codable, Equatable, Sendable {
 }
 
 struct ComputerConfiguration: Equatable, Sendable {
+    var provider: HostedProvider? = nil
+    var hostedProvider: HostedProvider { provider ?? .openai }
+    var hasHostedTransport: Bool { testServer || hostedProvider == .openai }
+
+    var transportRoute: ProviderRoute {
+        let declared = hostedProvider.route
+        return .init(
+            providerID: declared.providerID, providerName: declared.providerName,
+            accountType: declared.accountType,
+            payerLabel: hostedProvider.hostedPayerLabel,
+            capabilities: declared.capabilities.intersection([.hostedRun, .browser, .hostedMCP, .background]))
+    }
+
+    func matches(_ provider: HostedProvider, fixture: Bool) -> Bool {
+        hasHostedTransport && provider == hostedProvider && fixture == testServer
+    }
     var endpoint = URL(string: "https://api.openai.com/v1")!
     var model = "gpt-6-astra"
     var environment = ComputerEnvironment.hosted
@@ -50,8 +66,7 @@ struct ComputerConfiguration: Equatable, Sendable {
     }
 
     /// Shown with a result when OpenAI reported no amount.
-    static let unreportedCost =
-        "OpenAI didn’t report what this task cost. A short task can use a few hundred thousand tokens. Check usage in your API account."
+    static let unreportedCost = HostedProvider.openai.unreportedCost
     /// Unused seams: extra vaults and tool definitions for every task.
     var vaults = [String]()
     var additionalTools = [[String: String]]()
@@ -88,7 +103,9 @@ struct ComputerConfiguration: Equatable, Sendable {
 
     var tools: [[String: Any]] {
         var list = [[String: Any]]()
-        if environment.browses { list.append(["type": "computer_use", "include_screenshots": true]) }
+        if environment.browses && hostedProvider.capabilities.contains(.browser) {
+            list.append(["type": "computer_use", "include_screenshots": true])
+        }
         list.append([
             "type": "function", "name": Self.question,
             "description": "Ask the person one short question and wait for their typed answer.",
@@ -653,6 +670,8 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var prompt: String
     var environment = ComputerEnvironment.hosted
     var testServer: Bool?
+    var provider: HostedProvider?
+    var hostedProvider: HostedProvider { provider ?? .openai }
     var creation = Creation.sent
     var session: String?
     var remote: Remote?
@@ -687,10 +706,13 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var taskKind: Kind { kind ?? .computer }
 
     var sourceLabel: String {
-        if testServer == true { return "Test server on this Mac · not OpenAI" }
-        let source = taskKind == .keepGoing ? "Keep going" : environment.label
-        if creation == .confirmed { return source + " · billed to your OpenAI account" }
-        return source + " · your OpenAI account"
+        if testServer == true { return hostedProvider.fixtureLabel }
+        let source =
+            taskKind == .keepGoing
+            ? "Keep going · " + hostedProvider.displayName
+            : (environment.isHosted ? hostedProvider.computerLabel : environment.label)
+        let payer = creation == .confirmed ? "billed to " : ""
+        return source + " · " + payer + hostedProvider.hostedPayerLabel
     }
 
     // Browser activity belongs in the receipt. It cannot establish what informed the answer.
@@ -700,11 +722,13 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
 
     init(
         prompt: String, environment: ComputerEnvironment = .hosted, testServer: Bool = false,
-        kind: Kind = .computer, handoffTurn: UUID? = nil, sentTranscript: Bool = false
+        kind: Kind = .computer, handoffTurn: UUID? = nil, sentTranscript: Bool = false,
+        provider: HostedProvider? = nil
     ) {
         self.prompt = prompt
         self.environment = environment
         self.testServer = testServer ? true : nil
+        self.provider = provider
         self.kind = kind == .computer ? nil : kind
         self.handoffTurn = handoffTurn
         self.sentTranscript = sentTranscript ? true : nil
@@ -1030,12 +1054,7 @@ struct KeyIdentity: Codable, Equatable, Sendable {
 }
 
 struct AgentsAPI: HostedAgentProvider {
-    var route: ProviderRoute {
-        .init(
-            providerID: "openai", providerName: "OpenAI", accountType: .apiKey,
-            payerLabel: "Your OpenAI API account",
-            capabilities: [.hostedRun, .browser, .hostedMCP, .background])
-    }
+    var route: ProviderRoute { configuration.transportRoute }
 
     var configuration = ComputerConfiguration()
     let key: String
@@ -1291,11 +1310,15 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
     let files: any ComputerFiles
     let update: ComputerUpdate
     var pause: @Sendable (Int) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
+    var testServer = false
 
     /// The saved task already says the request was sent, so a crash or a lost
     /// response leaves an honest unknown instead of a second session.
     @discardableResult func create(_ id: UUID, input: String? = nil) async -> ComputerTask? {
-        guard let task = await update(id, { _ in }), task.creationUnknown, task.stopRequested != true else {
+        guard let task = await update(id, { _ in }), task.creationUnknown, task.stopRequested != true,
+            task.hostedProvider.route.hasSameProviderAccount(as: api.route),
+            (task.testServer == true) == testServer
+        else {
             return nil
         }
         do {
@@ -1313,7 +1336,7 @@ struct ComputerRunner<Provider: HostedAgentProvider>: Sendable {
                     } else {
                         $0.note =
                             $0.taskKind == .keepGoing
-                            ? "Working · on OpenAI · your API key" : "Starting OpenAI’s computer"
+                            ? $0.hostedProvider.runningLabel : "Starting " + $0.hostedProvider.computerLabel
                     }
                 }
             }
