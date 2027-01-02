@@ -283,6 +283,8 @@ enum GmailChecks {
             // An end tag written inside a text box does not end the hidden paragraph.
             ("<div>A<p hidden>no<textarea></div></textarea>still hidden</p>B</div>", "A\nB"),
             ("<ul><li hidden>no<iframe></ul></iframe>still hidden</li></ul>B", "B"),
+            ("A<textarea></textareas>inside</textarea >B<script></scripts>x</script>C", "A\nBC"),
+            ("Name<textarea>x</textarea>Notes<iframe>y</iframe>", "Name\nNotes"),
         ] {
             assert(MailText.plain(html) == text, MailText.plain(html))
         }

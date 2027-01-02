@@ -728,16 +728,28 @@ enum PageText {
             if !closing, raw.contains(name) {
                 // Raw text can contain anything that looks like markup.
                 let close = Array(("</" + name).utf8)
-                var end = find(close, from: index) ?? count
+                // `</textareas>` is another element's end tag, not this one's.
+                func ends(_ at: Int) -> Bool {
+                    let next = at + close.count
+                    return next >= count || space(bytes[next]) || bytes[next] == 47 || bytes[next] == 62
+                }
+                func closer(from start: Int) -> Int {
+                    var at = find(close, from: start) ?? count
+                    while at < count, !ends(at) { at = find(close, from: at + close.count) ?? count }
+                    return at
+                }
+                var end = closer(from: index)
                 // `<script><!--<script></script>` is still inside the script:
                 // that end tag only closes the inner one.
                 if name == "script", end < count, let mark = find(commentOpen, from: index, before: end),
                     find(scriptOpen, from: mark + 4, before: end) != nil,
                     find(commentEnd, from: mark + 4, before: end) == nil
                 {
-                    end = find(close, from: end + close.count) ?? count
+                    end = closer(from: end + close.count)
                 }
                 index = find([62], from: end).map { $0 + 1 } ?? count
+                // A removed text box or frame still separates the words around it.
+                if skipping.isEmpty, dropped.contains(name) { out.append(10) }
                 continue
             }
             // Only foreign elements close themselves. HTML ignores the slash.
