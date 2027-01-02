@@ -559,6 +559,10 @@ private func text(_ value: Any) -> String {
     let kept = await elsewhere.removeAll()
     check(theirs == nil && none.isEmpty && kept == 0 && agents.sent.count == count)
     check(openai.vaults.count == 1)
+    // Unmarking a tool there narrows this record too: the marks are device-wide.
+    await elsewhere.narrow(account, to: ["list_tags"])
+    let narrowed = try await access.link(account)
+    check(narrowed?.tools == ["list_tags"] && narrowed?.usable == true)
     // Disconnecting there can’t delete this vault, so it revokes the sign-in and leaves it listed here.
     let revokedBefore = world.revoked.count
     let away = await elsewhere.removeEverywhere(account)

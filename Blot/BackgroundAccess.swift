@@ -491,7 +491,18 @@ struct BackgroundAccess: Sendable {
 
     /// A tool the person no longer sees as read-only stops being offered.
     /// Nothing is ever added without a new consent.
+    /// The read-only marks are device-wide, so every local account’s record narrows.
     func narrow(_ account: UUID, to current: [String]) async {
+        for other in (try? await connections.backgrounds()) ?? []
+        where other.account == account && other.scope != scope {
+            var theirs = self
+            theirs.scope = other.scope
+            await theirs.trim(account, to: current)
+        }
+        await trim(account, to: current)
+    }
+
+    private func trim(_ account: UUID, to current: [String]) async {
         guard var record = try? await record(account) else { return }
         let kept = record.link.tools.filter(current.contains)
         guard kept != record.link.tools else { return }
