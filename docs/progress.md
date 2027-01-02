@@ -2080,6 +2080,15 @@ Documentation only. No app code, capability or provider was added or enabled.
 - `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
 - Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
 
+## Product, architecture and roadmap alignment for Agents API delegation
+
+Documentation only. No app code or provider integration was changed or enabled.
+
+- Updated [PRODUCT.md](../PRODUCT.md) with a **Two accounts, one app** section separating Sign in with ChatGPT (required, user's plan pays) from the optional user-owned OpenAI API key (user's API org pays, in progress), rewrote Milestones 3 and 4 around the Agents API hosted VM/browser, scheduled automations, vault-backed connectors and opt-in proactive chiefs, and dropped optional Mac execution.
+- Updated [ARCHITECTURE.md](../ARCHITECTURE.md) with the Agents API path, device-local Keychain API key rules, open/foreground/background-refresh reconciliation (noting alerts may be late without a webhook receiver), swappable environment boundary (Cloudflare as a later optional provider), and vault-backed background connectors, and marked the earlier paired-Mac / third-party-sandbox runner direction in `docs/delegation.md` and `Host/README.md` as superseded.
+- Added [ROADMAP.md](../ROADMAP.md) (Now / Next / Later) with one link from [README.md](../README.md), added the vault path for background jobs to [docs/connectors-plan.md](connectors-plan.md), and added the 2027-01-01 addendum to [docs/research/platform-2027.md](research/platform-2027.md).
+- Hosted VM/browser, scheduled automations and vaults remain in progress and unverified on device.
+
 ## Agent-browser UX research for hosted VM and browser jobs
 
 Documentation only. Added [agent-browser UX research](research/agent-browser-ux.md) studying ChatGPT agent / Work and Operator history, Perplexity Comet (desktop and iOS), Claude computer use / Claude in Chrome, Manus (web and iOS), Google Project Mariner / Gemini Agent / Chrome auto browse, Opera Neon, and Devin-style async agents across remote visibility, approvals, takeover/handback, interruption/resume, notifications, failure honesty, cost display, and mobile surfaces. Ends with 12 iPhone UI recommendations aligned with [the design plan](design.md). Verified via official docs, release notes, App Store listings, issue trackers, and published reviews on 2027-01-01; direct on-device competitor testing, OpenAI Agents API mobile takeover transport, zero-server iOS push delivery, and live sandbox bot-block/cost rates remain unverified.

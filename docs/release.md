@@ -133,3 +133,5 @@ Suggested order:
 - [ ] One of these screens in dark mode
 
 Also prepare the description, keywords, support URL, privacy policy URL, category and age rating answers. Answer the age questions for an app that shows AI-generated text.
+
+For the GitHub repository's social preview image (**Settings → General → Social preview**), upload `Design/social-preview.png` (1280×640, generated from `Design/Blot.svg`).
