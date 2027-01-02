@@ -582,6 +582,21 @@ struct SyncJournal: Codable {
         }
         waiting = [:]
         var applied = Set<String>()
+        var retainedIcons = Set<String>()
+
+        // An older build may already have advanced past the record carrying this icon.
+        for i in state.channels.indices {
+            let name = SyncRecord.name(.channel, state.channels[i].id)
+            guard let entry = entries[name], !entry.deleted, let extra = entry.extra,
+                let fields = (try? JSONSerialization.jsonObject(with: extra)) as? [String: Any],
+                let icon = fields["icon"] as? String
+            else { continue }
+            entries[name]?.extra = SyncFields.unknown(extra, kind: .channel)
+            guard state.channels[i].icon == nil else { continue }
+            state.channels[i].icon = icon
+            applied.insert(name)
+            outcome.changed = true
+        }
 
         func index(_ channel: UUID) -> Int? { state.channels.firstIndex { $0.id == channel } }
         func location(_ turn: UUID, in channel: Int) -> Int? {
@@ -867,7 +882,11 @@ struct SyncJournal: Codable {
                 if let i = index(record.id) {
                     let optedOut = contested && state.channels[i].recentMessages == false
                     state.channels[i].name = fields.name
-                    state.channels[i].icon = fields.icon
+                    if let icon = fields.icon {
+                        state.channels[i].icon = icon
+                    } else if state.channels[i].icon != nil {
+                        retainedIcons.insert(record.name)
+                    }
                     state.channels[i].pinned = fields.pinned
                     state.channels[i].archived = fields.archived ? true : nil
                     state.channels[i].recentMessages = optedOut ? false : fields.recentMessages
@@ -1127,10 +1146,17 @@ struct SyncJournal: Codable {
             refused.refused = true
             return refused
         }
-        // Record what the local copy now holds, so applying a change is never an edit to send back.
+        // Record what was synced. An icon retained over an older payload still needs to upload.
         let projection = SyncProjection(state)
         for name in applied {
             guard let item = projection.items[name], entries[name]?.deleted == false else { continue }
+            if retainedIcons.contains(name),
+                var fields = SyncFields.decode(SyncFields.ChannelFields.self, from: item.payload)
+            {
+                fields.icon = nil
+                entries[name]?.digest = SyncFields.digest(SyncFields.encode(fields))
+                continue
+            }
             entries[name]?.digest = SyncFields.digest(item.payload)
         }
         outcome.state = state
