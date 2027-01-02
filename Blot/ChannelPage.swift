@@ -331,6 +331,10 @@ struct ChannelPage: View {
                     store.save()
                 }
             } else {
+                Button(channel.pinned ? "Unpin channel" : "Pin channel") {
+                    store.channel.pinned.toggle()
+                    store.save()
+                }
                 Button("Archive channel") { confirmation = .archive }
             }
         }
