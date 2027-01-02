@@ -25,6 +25,7 @@ struct ChannelPage: View {
     @State private var issue: String?
     @State private var settingAlerts = false
     @State private var changingReminder = false
+    @State private var loadedReminders = false
     @State private var reminders: [ChannelReminder] = []
     @State private var savedReminders: [UUID: SavedReminder] = [:]
 
@@ -300,13 +301,24 @@ struct ChannelPage: View {
             if row.id == reminderItem {
                 ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
             } else {
-                reminderRow(item.text, date: row.date, zone: alert?.schedule.zone ?? .current) {
+                reminderRow(
+                    item.text, date: row.date, zone: alert?.schedule.zone ?? .current,
+                    canComplete: loadedReminders && (alert?.schedule.frequency ?? .once) == .once,
+                    canSnooze: canSnooze(item, alert: alert)
+                ) {
                     Button {
                         editFollowUp(item)
                     } label: {
                         actionTitle("Edit")
                     }
                     .accessibilityLabel("Edit " + item.text)
+                    if let alert, alert.schedule.frequency != .once {
+                        NavigationLink {
+                            reminderManager
+                        } label: {
+                            actionTitle("Reminders")
+                        }
+                    }
                 } complete: {
                     changeFollowUp(item, alert: alert, complete: true)
                 } snooze: {
@@ -314,14 +326,22 @@ struct ChannelPage: View {
                 }
             }
         case .reminder(let alert):
-            reminderRow(
-                savedReminders[alert.id]?.what ?? alert.prompt, date: row.date, zone: alert.schedule.zone
-            ) {
-                EmptyView()
-            } complete: {
-                changeReminder(alert, complete: true)
-            } snooze: {
-                changeReminder(alert, complete: false)
+            let title = savedReminders[alert.id]?.what ?? alert.prompt
+            if alert.schedule.frequency == .once {
+                reminderRow(title, date: row.date, zone: alert.schedule.zone) {
+                    EmptyView()
+                } complete: {
+                    changeReminder(alert, complete: true)
+                } snooze: {
+                    changeReminder(alert, complete: false)
+                }
+            } else {
+                NavigationLink {
+                    reminderManager
+                } label: {
+                    timing(title, date: row.date, zone: alert.schedule.zone)
+                }
+                .accessibilityHint("Opens Reminders to edit the repeating schedule")
             }
         case .docs(let watch):
             NavigationLink {
@@ -347,16 +367,21 @@ struct ChannelPage: View {
     }
 
     private func reminderRow<Details: View>(
-        _ title: String, date: Date, zone: TimeZone, @ViewBuilder details: () -> Details,
+        _ title: String, date: Date, zone: TimeZone, canComplete: Bool = true, canSnooze: Bool = true,
+        @ViewBuilder details: () -> Details,
         complete: @escaping () -> Void, snooze: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             timing(title, date: date, zone: zone).accessibilityElement(children: .combine)
             controls {
-                Button(action: complete) { actionTitle("Complete") }
-                    .accessibilityLabel("Complete " + title)
-                Button(action: snooze) { actionTitle("Snooze") }
-                    .accessibilityLabel("Snooze " + title).accessibilityHint("Moves it one hour later")
+                if canComplete {
+                    Button(action: complete) { actionTitle("Complete") }
+                        .accessibilityLabel("Complete " + title)
+                }
+                if canSnooze {
+                    Button(action: snooze) { actionTitle("Snooze") }
+                        .accessibilityLabel("Snooze " + title).accessibilityHint("Moves it one hour later")
+                }
                 details()
             }.buttonStyle(.borderless).disabled(!editable || changingReminder)
         }.padding(.vertical, 4)
@@ -379,7 +404,10 @@ struct ChannelPage: View {
     }
 
     private func refreshReminders() async {
-        guard !store.tour, !store.sourceTour else { return }
+        guard !store.tour, !store.sourceTour else {
+            loadedReminders = true
+            return
+        }
         let key = SavedReminder.key(for: store)
         let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
         guard !Task.isCancelled, key == SavedReminder.key(for: store) else { return }
@@ -403,30 +431,30 @@ struct ChannelPage: View {
                         schedule: ReminderSchedule(
                             date: schedule.nextDate, frequency: schedule.frequency, zone: schedule.zone))
                 }, now: .now)
+        loadedReminders = true
+    }
+
+    private func canSnooze(_ item: BriefItem, alert: ChannelReminder?) -> Bool {
+        loadedReminders && item.calendarCopy != true && (alert?.schedule.frequency ?? .once) == .once
     }
 
     private func changeFollowUp(_ item: BriefItem, alert: ChannelReminder?, complete: Bool) {
+        guard loadedReminders, (alert?.schedule.frequency ?? .once) == .once else { return }
+        if !complete {
+            guard canSnooze(item, alert: alert) else { return }
+            if let alert {
+                changeReminder(alert, complete: false)
+                return
+            }
+        }
         var updated = item
         updated.done = complete
         if !complete { updated.due = snoozed(item.due ?? .now) }
-        let id = channel.id
-        let key = SavedReminder.key(for: store)
         guard saveEntry(updated, replacing: item) else { return }
-        SavedReminder.set(nil, id: item.reminderID, key: key)
+        if complete { SavedReminder.set(nil, id: item.reminderID, key: SavedReminder.key(for: store)) }
         changingReminder = true
         Task {
             defer { changingReminder = false }
-            if alert != nil, !complete, channel.id == id,
-                let moved = channel.upcoming.first(where: { $0.id == item.id })
-            {
-                do {
-                    try await store.scheduleDueAlert(
-                        moved, in: id, owner: store.state.owner, authorize: store.authorizeDueAlert,
-                        add: store.addDueAlert, clear: store.clearDueAlert)
-                } catch {
-                    issue = "Snoozed in Blot, but this iPhone couldn’t move the alert."
-                }
-            }
             await refreshReminders()
         }
     }
@@ -436,7 +464,8 @@ struct ChannelPage: View {
     }
 
     private func changeReminder(_ row: ChannelReminder, complete: Bool) {
-        guard editable, !changingReminder, channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
+        guard row.schedule.frequency == .once, editable, !changingReminder,
+            channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
         else { return }
         let key = SavedReminder.key(for: store)
         let saved = SavedReminder.load(key)[row.id]
@@ -448,7 +477,7 @@ struct ChannelPage: View {
             return
         }
         let schedule = ReminderSchedule(
-            date: snoozed(row.schedule.date), frequency: row.schedule.frequency, zone: row.schedule.zone)
+            date: snoozed(row.schedule.date), frequency: .once, zone: row.schedule.zone)
         let updated = SavedReminder(
             what: saved?.what ?? row.prompt, schedule: schedule, version: saved?.version,
             proposalID: saved?.proposalID)
@@ -462,7 +491,7 @@ struct ChannelPage: View {
                 else { return }
                 if authorized {
                     let trigger = UNCalendarNotificationTrigger(
-                        dateMatching: schedule.components, repeats: schedule.frequency != .once)
+                        dateMatching: schedule.components, repeats: false)
                     try await ReminderDelegate.addReminder(row.id, trigger: trigger, version: updated.version)
                 }
                 guard key == SavedReminder.key(for: store),

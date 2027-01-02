@@ -54,6 +54,23 @@ extension BlotUITests {
         XCTAssertTrue(fact.waitForNonExistence(timeout: 8))
     }
 
+    @MainActor func testSmallChannelCanSearchRecentAnswers() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+        let history = app.buttons["All recent"]
+        app.revealInReview(history)
+        history.tap()
+        XCTAssertTrue(app.navigationBars["All recent"].waitForExistence(timeout: 8))
+        let search = app.searchFields["Search answers and files"]
+        if !search.exists { app.swipeDown() }
+        XCTAssertTrue(search.waitForExistence(timeout: 8))
+    }
+
     @MainActor func testEmptyRemindersStartsDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -213,6 +230,7 @@ extension BlotUITests {
             .firstMatch
         for _ in 0..<4 where !complete.isHittable { app.swipeUp() }
         XCTAssertTrue(complete.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Snooze Review the first-run experience"].exists)
         complete.tap()
         XCTAssertTrue(complete.waitForNonExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()

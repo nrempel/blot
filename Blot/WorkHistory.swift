@@ -93,12 +93,10 @@ struct ChannelResultRows: View {
                 if latestOnly {
                     Section("Recent") {
                         rows(term)
-                        if let work, results(work, term: term).count > 3 {
-                            NavigationLink("All recent") {
-                                WorkHistory(reuse: reuse, open: open, close: close)
-                            }
-                            .accessibilityIdentifier("work-history")
+                        NavigationLink("All recent") {
+                            WorkHistory(reuse: reuse, open: open, close: close)
                         }
+                        .accessibilityIdentifier("work-history")
                     }
                 } else {
                     rows(term)
