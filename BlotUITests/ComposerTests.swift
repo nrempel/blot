@@ -1,6 +1,41 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testEmptyComposerAtLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--synthetic-stream-recovery", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ]
+        app.launch()
+
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        let add = app.buttons["composer-add"]
+        let voice = app.buttons["voice-mode"]
+        let send = app.buttons["send"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        XCTAssertEqual(draft.placeholderValue, "Message Blot")
+        XCTAssertTrue(draft.isHittable)
+        XCTAssertFalse(send.isEnabled)
+        let dictate = app.buttons["dictate"]
+        let controls = dictate.exists ? [add, dictate, voice, send] : [add, voice, send]
+        for control in controls {
+            XCTAssertTrue(control.isHittable)
+            XCTAssertTrue(app.frame.contains(control.frame))
+            XCTAssertLessThanOrEqual(draft.frame.maxY, control.frame.minY)
+        }
+        XCTAssertGreaterThanOrEqual(draft.frame.width, send.frame.maxX - add.frame.minX - 16)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "ComposerEmpty-LargestText"
+        screenshot.lifetime = .keepAlways
+        self.add(screenshot)
+
+        add.tap()
+        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 5))
+    }
+
     @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
