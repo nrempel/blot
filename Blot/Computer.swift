@@ -589,7 +589,9 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     }
 
     var settled: Bool { state == .ready || state == .stopped }
-    var needsReconcile: Bool { !settled && (session != nil || creation == .sent) }
+    /// A session whose work ended after an unconfirmed stop and is not deleted yet.
+    var owesDeletion: Bool { stopUnconfirmed == true && settled && remote != .deleted }
+    var needsReconcile: Bool { (!settled || owesDeletion) && (session != nil || creation == .sent) }
     var creationUnknown: Bool { creation == .sent && session == nil }
 
     /// Model output. Shown as untrusted.
@@ -1186,7 +1188,7 @@ struct ComputerRunner: Sendable {
         guard let task = await read(id) else { return nil }
         // A stop that was still unconfirmed owes the session its deletion once the work ends,
         // whichever read finds that out: the follower, a foreground check or a background refresh.
-        guard task.stopUnconfirmed == true, task.settled, task.remote != .deleted else { return task }
+        guard task.owesDeletion else { return task }
         return await stop(id)
     }
 
@@ -1511,7 +1513,10 @@ struct ComputerRunner: Sendable {
         if task.stopUnconfirmed == true, !removed, Task.isCancelled {
             return await update(id) {
                 $0.stopRequested = nil
-                if !$0.settled { $0.note = Self.unconfirmedStop }
+                $0.note =
+                    $0.settled
+                    ? "Stopped. OpenAI’s session isn’t deleted yet. Blot will try again when it’s open."
+                    : Self.unconfirmedStop
             }
         }
         return await update(id) { task in
@@ -1554,5 +1559,5 @@ protocol ComputerKeys: Sendable {
 
 extension Channel {
     /// Tasks that still exist remotely or need a decision.
-    var openComputerTasks: [ComputerTask] { (computerTasks ?? []).filter { !$0.settled } }
+    var openComputerTasks: [ComputerTask] { (computerTasks ?? []).filter { !$0.settled || $0.owesDeletion } }
 }

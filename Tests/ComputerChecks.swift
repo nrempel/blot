@@ -907,6 +907,21 @@ private func checkComputerLiveFindings() async {
         interrupted?.stopUnconfirmed == true && interrupted?.state == owing.state
             && interrupted?.note == owing.note && interrupted?.stopRequested == nil,
         "an interrupted deletion stays owed")
+    // The work ends and the deletion is interrupted again: the settled card says so and is still due.
+    _ = unconfirmed.update {
+        $0.state = .stopped
+        $0.remote = .active
+    }
+    let recut = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return await runner(dead, unconfirmed).stop(owing.id)
+    }
+    let settledOwing = await recut.value
+    demand(settledOwing?.needsReconcile == true, "a settled task that owes a deletion is still checked")
+    var holder = Channel(name: "c")
+    holder.computerTasks = [unconfirmed.current]
+    demand(holder.openComputerTasks.count == 1, "and still counts as open")
+    demand(settledOwing?.note.contains("isn’t deleted yet") == true, "the card says the session remains")
     // A single read, as a background refresh makes, is enough. No follower is needed.
     await runner(late, unconfirmed).reconcile(unconfirmed.current.id)
     demand(erased, "a stop that lands late still deletes the session")
