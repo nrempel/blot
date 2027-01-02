@@ -1013,7 +1013,7 @@ final class Store: ObservableObject {
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
-                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
+                self.continuedRuns[worker.id]?.advance(.tool)
                 guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
                 else { throw CancellationError() }
                 guard self.save() else {
