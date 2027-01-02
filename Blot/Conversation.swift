@@ -59,6 +59,7 @@ struct Conversation: View {
     private var conversationNavigation: some View {
         NavigationStack(path: $router.path) {
             timeline
+                .modifier(DocumentRoutine())
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)

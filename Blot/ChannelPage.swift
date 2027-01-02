@@ -169,6 +169,7 @@ struct Details: View {
                 }
             }
         }
+        LivingDocumentRows()
         if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
                 if !store.channel.turns.isEmpty {
