@@ -89,17 +89,14 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Review the launch")
         XCTAssertTrue(app.buttons["send"].isEnabled)
-        let hide = app.buttons["dismiss-draft-keyboard"]
-        XCTAssertTrue(hide.waitForExistence(timeout: 5))
-        hide.tap()
-        XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         XCTAssertFalse(app.alerts.firstMatch.exists)
         let add = app.buttons["composer-add"]
         add.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let search = app.buttons["Search the web…"]
-        XCTAssertTrue(search.waitForExistence(timeout: 8))
-        if !search.isHittable { app.swipeUp() }
+        for _ in 0..<4 where !(search.exists && search.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(search.isHittable)
         search.tap()
         let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
@@ -293,14 +290,13 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("General question")
 
-        let assignment = app.buttons["assignment"]
-        XCTAssertTrue(assignment.waitForExistence(timeout: 5))
-        assignment.tap()
+        let menu = app.buttons["assignment-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
         let reply = app.buttons["reply-Checkout review"]
         let target = app.descendants(matching: .any).matching(identifier: "composer-target").firstMatch
         let clear = app.buttons["clear-reply"]
         let send = app.buttons["send"]
-        if !reply.isHittable { app.swipeUp() }
+        menu.tap()
         reply.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertEqual(target.label, "Reply to Checkout review")
@@ -324,7 +320,7 @@ extension BlotUITests {
         cleared.lifetime = .keepAlways
         add(cleared)
 
-        if !reply.isHittable { app.swipeUp() }
+        menu.tap()
         reply.tap()
         XCTAssertTrue(target.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "Only look at iOS")
