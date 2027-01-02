@@ -82,8 +82,7 @@ struct Conversation: View {
             if signedOut {
                 loginGate
             } else {
-                TimelineView(.everyMinute) { tick in
-                    let now = max(tick.date, .now)
+                AttentionClock { now in
                     let attention = store.attention(at: now)
                     NavigationSplitView(
                         columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn
@@ -96,7 +95,7 @@ struct Conversation: View {
                     } detail: {
                         conversationNavigation(attention)
                     }
-                    .environment(\.workStatusTick, tick.date)
+                    .environment(\.workStatusTick, now)
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
                         columnVisibility = size == .regular ? .all : .detailOnly
                     }
