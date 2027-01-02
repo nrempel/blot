@@ -296,6 +296,25 @@ Pausing stops any automatic check in progress. The next eligible read starts fro
 
 If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
+## Repeat a computer task on a schedule
+
+This is optional, unverified against OpenAI, and needs the API key from [Use a computer](providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for every run.
+
+1. Run the task once with **+ → Use a computer…** and wait for **Ready**. A job is only offered on a result that worked.
+2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. The sheet shows the time zone, the limit and what happens. Press **Start**.
+3. The job appears under the conversation with one status word, its schedule and the next run.
+
+OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
+
+- **Nothing changed.** No alert and no card. The log gets a dated line: “No changes reported.” That is the agent’s own statement.
+- **Something changed.** One alert, “A scheduled job has something new in Blot”, and the result as a card in the channel.
+- **Couldn’t check.** A failed, skipped or missing run is logged as “Couldn’t check” and the job reads **Stopped** until a later run works. It is never logged as no change.
+- **Needs you.** A run that opens a website waits for you to allow it, like any computer task.
+
+**Run now** starts one extra run. **More** has **Pause**, **Resume**, **Check now** and **Delete job…**. Open **Log** for each run’s start, end, outcome, reported cost, cited addresses and anything it couldn’t check.
+
+Each job pauses once OpenAI reports about $5 spent on it. Choose **More → Add $5 and resume** to continue. Blot applies this limit only when it checks, so set a spend limit on the key itself as well. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
+
 ## Return to a decision
 
 **Since you left** shows what finished while you were in another channel or reading a different thread. Tap a single update to open its thread. When several updates are waiting, tap the summary to see them grouped by request, with each task’s status and time. Tap a follow-up to open that entry in the brief.

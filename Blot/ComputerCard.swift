@@ -7,10 +7,11 @@ struct ComputerTasks: View {
 
     var body: some View {
         if let computers = store.computers {
-            ForEach(channel.computerTasks ?? []) { task in
+            ForEach(channel.shownComputerTasks) { task in
                 ComputerCard(
                     task: task, computers: computers, folder: store.computerFolder, channel: channel.id)
             }
+            ComputerJobs(channel: channel)
         }
     }
 }
@@ -196,6 +197,12 @@ private struct ComputerCard: View {
             }
         }
         .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+        if computers.canRepeat(task) {
+            // On its own line so three controls never crowd one row.
+            Button("Do this every…", systemImage: "calendar.badge.clock") { computers.offer(task.id) }
+                .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+                .accessibilityIdentifier("computer-repeat")
+        }
     }
 }
 
@@ -439,6 +446,7 @@ private struct ComputerSetupPresenter: ViewModifier {
 
     func body(content: Content) -> some View {
         content.sheet(item: $computers.setup) { ComputerSetupSheet(computers: computers, setup: $0) }
+            .sheet(item: $computers.scheduling) { ScheduleSheet(computers: computers, draft: $0) }
     }
 }
 

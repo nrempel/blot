@@ -154,7 +154,19 @@ OpenAI keeps the session, its history and its files on your API account until th
 
 A local notification says only that a computer task needs you or is ready. It carries no request, site or answer.
 
-Not verified against OpenAI. No live session has been run.
+### Scheduled jobs
+
+Off until you choose **Do this every…** on a finished computer result and press **Start**. Blot then saves a schedule with OpenAI’s Agents API on your API account: your request text, the time and time zone, Blot’s fixed read-only instructions and a random identifier. OpenAI starts each run on its own computer whether or not Blot is open, and bills your API account for each one.
+
+After a run reports a change, Blot sends the schedule the text of that result, so the next run can compare against it. That text is model output and may quote pages the run read.
+
+Blot saves on your iPhone a dated receipt for each run: when it started and ended, the outcome, the cost OpenAI reported, the addresses the answer cited and anything the agent said it couldn’t check. A run that reports no change leaves only its receipt. Blot deletes each finished run’s session from OpenAI after saving its result.
+
+Deleting a job deletes the schedule at OpenAI. Deleting the key does not: Blot offers to delete every job first, and otherwise says each job may still run and cost money until you delete it in your API account.
+
+A local notification says only that a scheduled job has something new or needs you. Blot checks when you open it and when iOS grants a background refresh, so a notification can arrive well after the run.
+
+Not verified against OpenAI. No live session or automation has been run.
 
 ## Result alerts
 

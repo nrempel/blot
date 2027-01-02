@@ -91,26 +91,6 @@ struct ComputerConfiguration: Equatable, Sendable {
     }
 }
 
-/// The next pull request schedules sessions through `/v1/agents/automations`.
-/// Only the saved shape exists today. Nothing creates or runs a schedule.
-/// Each run is an ordinary `ComputerTask` with its own time, state, result
-/// and evidence, so one job keeps a log of many runs.
-struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
-    enum Timing: Codable, Equatable, Sendable {
-        /// A five-field cron expression in a named time zone.
-        case periodic(expression: String, timezone: String)
-        case once(Date)
-    }
-    var id = UUID()
-    var prompt: String
-    var automation: String?
-    var timing: Timing
-    var continuesSession = false
-    var paused = false
-    /// Tasks this job started, oldest first, including any started by hand.
-    var runs = [UUID]()
-}
-
 struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable { case origin, signIn, question, function, unsupported }
     struct Field: Codable, Equatable, Identifiable, Sendable {
@@ -918,7 +898,7 @@ struct AgentsAPI: Sendable {
         }
     }
 
-    private func perform(_ request: URLRequest) async throws -> AgentsResponse {
+    func perform(_ request: URLRequest) async throws -> AgentsResponse {
         let response: AgentsResponse
         do { response = try await transport.send(request) } catch is CancellationError {
             throw CancellationError()
@@ -927,7 +907,7 @@ struct AgentsAPI: Sendable {
         return response
     }
 
-    private func object(_ response: AgentsResponse) throws -> [String: Any] {
+    func object(_ response: AgentsResponse) throws -> [String: Any] {
         guard let object = try? JSONSerialization.jsonObject(with: response.body) as? [String: Any] else {
             throw ComputerFailure.unknown
         }
@@ -956,7 +936,7 @@ struct AgentsAPI: Sendable {
         return session
     }
 
-    private func pages(_ path: String, query: [URLQueryItem], limit: Int = 10) async throws -> [Any] {
+    func pages(_ path: String, query: [URLQueryItem], limit: Int = 10) async throws -> [Any] {
         var rows = [Any]()
         var after: String?
         for _ in 0..<limit {

@@ -126,9 +126,39 @@ What differs from the maintainer’s brief, per the documentation:
 - Sign-in requests expire after five minutes and support typed fields only, not passkeys or QR codes.
 - Published files come only from `/workspace/outputs`, after a turn completes.
 
-The environment is configuration. `ComputerEnvironment` defaults to `openai_hosted`. A later pull request can add a [self-hosted environment](https://developers.openai.com/api/docs/guides/agents-api/environments/self-hosted), such as the [Cloudflare reference Worker](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/cloudflare), by supplying a different type and settings. The documentation ties the desktop browser to OpenAI-hosted environments, so Blot only offers `computer_use` there. Session creation also accepts `vault_ids` and extra tool definitions for [vaults](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) and MCP. Both are unused. [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) have a saved shape only: `ComputerSchedule` holds a schedule and the list of tasks it started, so one job can keep a log of many runs.
+The environment is configuration. `ComputerEnvironment` defaults to `openai_hosted`. A later pull request can add a [self-hosted environment](https://developers.openai.com/api/docs/guides/agents-api/environments/self-hosted), such as the [Cloudflare reference Worker](https://developers.openai.com/api/docs/guides/agents-api/environments/providers/cloudflare), by supplying a different type and settings. The documentation ties the desktop browser to OpenAI-hosted environments, so Blot only offers `computer_use` there. Session creation also accepts `vault_ids` and extra tool definitions for [vaults](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) and MCP. Both are unused. Scheduled jobs are described [below](#scheduled-jobs-through-agents-api-automations).
 
 For a first end-to-end test, give one worker an isolated workspace and a fresh browser profile. Ask it to check a public page and return a dated source link. Show the execution location and permissions before starting. Require approval for new website origins. Verify a second worker cannot read the first worker’s files or cookies. Disconnect the phone, reconnect to the same job and check its actual status before retrying. Stop the worker and verify cleanup. Keep private sign-in and consequential actions disabled until exclusive human control, sensitive-input protection and exact action review are proven.
+
+## Scheduled jobs through Agents API automations
+
+**Status: implemented, not verified live.** Every statement about OpenAI’s behavior comes from [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations), its [API reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) and [Manage sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage), read on 2027-01-01, and from portable tests against a scripted transport and `scripts/agents-test-server.py`. Neither is OpenAI. No automation has been created on a real account.
+
+A job reuses the key, client and environment of [Use a computer](#use-a-computer-through-the-agents-api). It is offered only on a finished result with an answer, so the first success always comes before the schedule.
+
+| Step | What Blot sends | Source |
+| --- | --- | --- |
+| Start | `POST /v1/agents/automations` with `type` `periodic`, a five-field `expression` such as `0 9 * * MON,TUE,WED,THU,FRI`, an IANA `timezone`, `metadata.request_id`, and a `new_session` target: the inline agent, the hosted environment and the request as `target.input`. | Scheduled automations |
+| Run now | `POST /v1/agents/automations/{id}/invocations` with no body. | Try a run and inspect delivery |
+| Reconcile | `GET` the automation and its invocations, then the session, items, turns and artifacts of each run through the existing session calls. On launch, on return to the foreground, on **Check now** and in Background App Refresh. | Monitor automation invocations |
+| Pause and resume | `POST …/pause` and `POST …/resume`. | Change or stop a schedule |
+| Delete | `DELETE /v1/agents/automations/{id}`. | Change or stop a schedule |
+| Carry the last result forward | `POST /v1/agents/automations/{id}` with the whole `target`, after a run reports a change. | Change or stop a schedule |
+| Limit one run | `POST /v1/agents/sessions/{id}` with `spend_control.limit`, for a run still in progress when Blot sees it. | Set a session budget |
+
+What the documentation means for the design:
+
+- **Each run is a new session.** An existing session would keep history, but OpenAI deletes a hosted sandbox after an hour without activity and does not document what a later turn gets. A new session per run is the documented path for a hosted environment.
+- **Delivered is not done.** An invocation with status `completed` only means the session accepted its input. Blot judges the run from the session’s newest root turn and its final answer, exactly as for a single task. `queued`, `failed`, `skipped` and any status Blot does not know never read as no change.
+- **No spend limit on the schedule.** The `new_session` target documents no `spend_control` field, and the automation has none. The limit per job is therefore Blot’s: it adds up the cost OpenAI reports for each run’s session and pauses the schedule at OpenAI once that reaches the limit (about $5 by default). Blot can do this only when it checks. A run that starts and ends while the iPhone is away is not held to it. The spend limit on the key and project is the real ceiling.
+- **Change detection is the agent’s claim.** The request carries the last result Blot showed, labelled as data. The agent is asked to end with `Changed: yes` or `Changed: no`. Only an explicit no from a completed run with nothing under “Couldn’t check” is logged quietly, as “No changes reported”. A missing or unclear line, a new gap, a failure or a missing run is never logged as no change. A wrong “no” from the model would still hide a change.
+- **Every site still needs approval.** OpenAI asks before each new origin in each session, and automatic review does not remove that. A scheduled run that opens the browser waits as **Needs you** until the person allows the site. To let a run finish unattended, scheduled runs also get the `web_search` tool and are told to prefer it. This is a change from a single task, which has the browser only.
+- **No idempotent create is documented.** The job is saved as sent before the request leaves. After a lost response Blot lists automations and adopts exactly one whose `metadata.request_id` matches. The list documents no metadata filter, so the match is made on the phone.
+- **Alerts may be late.** Instant delivery needs [webhooks](https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks), which need a server. Blot has none, so it learns about a run only when it is open or when iOS grants a background refresh. iOS decides when that happens.
+- **Finished runs are deleted from OpenAI.** After a run settles, Blot reads when the turn ended, saves any published files and deletes the session, so runs do not pile up on the API account. The receipt and the answer stay on the iPhone.
+- **Deleting a job does not stop a run in progress.** OpenAI documents that pause and delete leave accepted work running. A run in progress keeps its own card and **Stop**.
+
+Not built: changing the time of a saved job (delete and create again), one-time jobs, schedules created by the agent with the `automations` tool, a job that continues one session, and a per-channel choice of which alerts to receive.
 
 ## Public GitHub history
 

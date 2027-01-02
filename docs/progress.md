@@ -482,6 +482,57 @@ Known limits: read-only browsing is an instruction, since OpenAI does not confir
 
 Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
 
+## Scheduled jobs on Agents API automations with the person’s own API key
+
+Stacked on the hosted computer work above. It reuses that key storage, client, environment and card.
+
+Added **Do this every…** to a finished computer result, and **Repeat a computer task…** to the composer menu once a channel has such a result. A job is offered only on a task that is Ready with an answer, so the first success always comes first. The one new sheet asks for a time of day and **Every day**, **Weekdays** or **Weekly**, shows the time zone, and says who pays, the limit and that alerts may be late. **Start** saves the job as sent, then creates one `periodic` automation with a `new_session` target. The job sits under the conversation with one of the five status words, its schedule, the next run and a dated log. **Run now**, **Pause**, **Resume**, **Check now** and **Delete job…** each make one request and are settled by reading OpenAI’s state.
+
+How a run is judged:
+
+- Each receipt records the scheduled time, when the run started, when OpenAI says it ended, the outcome, the cost OpenAI reported for that session, the addresses the answer cited and the agent’s “Couldn’t check” list.
+- An unchanged run leaves a receipt, “No changes reported”, with no alert and no card. That needs a completed turn with a final answer, an explicit `Changed: no` line and no stated gap.
+- A change posts the result as a card, marks the channel unread and sends one alert.
+- A failed run, a failed or skipped delivery, a status Blot does not know and a scheduled time with no record are logged as “Couldn’t check”. The job then reads **Stopped**, never Ready.
+- A run waiting on a site approval or a limit is **Needs you** or **Paused** and alerts once per cause.
+- Alert text is fixed: “A scheduled job has something new in Blot.” or “A scheduled job needs you in Blot.” One notification per job replaces the earlier one.
+- Each job has a limit of about $5. When reported cost reaches it, Blot pauses the schedule at OpenAI and shows **Paused at this job’s spend limit**. **Add $5 and resume** is the only way past it.
+
+Jobs are reconciled on launch, on return to the foreground, on **Check now** and in Background App Refresh, which is requested for shortly after the next expected run. Instant push needs a webhook server, which Blot does not have, so alerts may be late. The sheet, the card, the guide and the README say so.
+
+Checked with portable tests (`Tests/ScheduleChecks.swift`, run by `scripts/test.sh` on Linux):
+
+- The cron expression, time zone and next run for daily, weekday and weekly schedules.
+- No job before a first success, and no request without a key.
+- One creation with a lost response, adopted by identifier and never sent twice. A refusal leaves no job.
+- Run now with an unchanged, a changed and a failed run. The unchanged run produced a receipt, no alert and no card, and its session was deleted.
+- Failed, skipped, unknown and missing runs never read as no change. A failure is never Ready.
+- The limit per job pauses the schedule once, blocks Run now and is raised only by an explicit resume.
+- Pause, resume, a resume made elsewhere, key deletion, relaunch and delete.
+- No key in request bodies or saved files, and alert text with no content.
+- The same create, Run now three times, pause, resume and delete over real HTTP against `scripts/agents-test-server.py`, started by the test on a free port. The server’s manual runs follow a fixed script: no change, a change, a delivery failure.
+
+Unverified:
+
+- **Every live automation behavior.** No API key was available to this session. No automation, invocation, pause, resume, delete, target update or session limit update has run against OpenAI. Response shapes are taken from the documentation read on 2027-01-01.
+- Whether OpenAI accepts `web_search` beside `computer_use` in a hosted session, and whether a restricted key with the three listed permissions may create automations.
+- Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.
+- Background App Refresh timing on a device.
+- The interface. `testScheduledJobAgainstLocalTestServer` was written but not run, because this session had no Mac. Nothing was looked at on a simulator or a phone.
+
+Decisions that differ from a plain reading of the brief, per the documentation (details in [providers](providers.md#scheduled-jobs-through-agents-api-automations)):
+
+- OpenAI documents no spend limit on a schedule or on its new-session target. The limit per job is applied by Blot when it checks, so a run that starts and ends while the iPhone is away is not held to it.
+- OpenAI asks for approval of every website in every session. Scheduled runs therefore also get `web_search` and are told to prefer it. A run that opens the browser waits for the person.
+- Change detection is the agent’s own statement, compared with the last result Blot showed, which is sent back as data.
+- Blot deletes a finished run’s session from OpenAI after saving its result.
+
+Also fixed a race in `Tests/ComputerChecks.swift` from the stacked branch: the check read a screenshot name before it was saved.
+
+Not built: changing a saved job’s time, one-time jobs, a job that continues one session, schedules the agent creates itself, and a per-channel choice of alerts.
+
+Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.

@@ -7,11 +7,17 @@ import Foundation
 struct ComputerNotice: Equatable, Sendable {
     let task: UUID
     let state: ComputerTask.State
+    /// Set for a scheduled job. One notice per job, so a repeat replaces the earlier one.
+    var job: UUID?
 
-    var identifier: String { "computer." + task.uuidString }
+    var identifier: String { job.map { "schedule." + $0.uuidString } ?? "computer." + task.uuidString }
     /// No prompt, answer, site or account detail leaves the app.
     var message: String {
-        state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."
+        if job != nil {
+            return state == .ready
+                ? "A scheduled job has something new in Blot." : "A scheduled job needs you in Blot."
+        }
+        return state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."
     }
 }
 
@@ -41,13 +47,17 @@ struct ComputerSetup: Identifiable, Equatable {
     @Published private(set) var connected = false
     @Published private(set) var checking = false
     @Published var setup: ComputerSetup?
+    /// A finished result the person is turning into a scheduled job.
+    @Published var scheduling: ScheduleDraft?
     private(set) var services: Services
     /// Weak: a request can still be in flight when its store goes away.
-    private weak var store: Store?
+    private(set) weak var store: Store?
     private var key: String?
     private var loaded = false
     private var following = [UUID: Task<Void, Never>]()
-    private var active = true
+    private(set) var active = true
+    /// Jobs being checked now, so two passes never adopt the same run twice.
+    var checkingJobs = Set<UUID>()
 
     var testServer: Bool { services.configuration.testServer }
 
@@ -56,7 +66,7 @@ struct ComputerSetup: Identifiable, Equatable {
         self.services = services
     }
 
-    private func load() {
+    func load() {
         guard !loaded else { return }
         // A locked Keychain is not a missing key. Try again next time.
         let found: ComputerCredential?
@@ -68,7 +78,7 @@ struct ComputerSetup: Identifiable, Equatable {
         connected = true
     }
 
-    private func runner() -> ComputerRunner? {
+    func runner() -> ComputerRunner? {
         load()
         guard let key else { return nil }
         let api = AgentsAPI(configuration: services.configuration, key: key, transport: services.transport)
@@ -78,7 +88,7 @@ struct ComputerSetup: Identifiable, Equatable {
             pause: services.pause)
     }
 
-    private func locate(_ id: UUID) -> (channel: Int, task: Int)? {
+    func locate(_ id: UUID) -> (channel: Int, task: Int)? {
         guard let store else { return nil }
         for (c, channel) in store.state.channels.enumerated() {
             if let t = channel.computerTasks?.firstIndex(where: { $0.id == id }) { return (c, t) }
@@ -91,7 +101,7 @@ struct ComputerSetup: Identifiable, Equatable {
         return locate(id).flatMap { store.state.channels[$0.channel].computerTasks?[$0.task] }
     }
 
-    private func update(_ id: UUID, _ change: (inout ComputerTask) -> Void) -> ComputerTask? {
+    func update(_ id: UUID, _ change: (inout ComputerTask) -> Void) -> ComputerTask? {
         guard let store else { return nil }
         guard let place = locate(id),
             var task = store.state.channels[place.channel].computerTasks?[place.task]
@@ -107,6 +117,11 @@ struct ComputerSetup: Identifiable, Equatable {
             store.save()
         } else {
             store.saveSoon()
+        }
+        if task.schedule != nil {
+            // A scheduled run alerts only through its job, and only for a change.
+            if task.state != before.state || task.spent != before.spent { absorbRun(task) }
+            return task
         }
         let waiting = !task.actions.isEmpty || task.state == .ready
         if task.state != before.state, waiting, task.state == .needsYou || task.state == .ready {
@@ -175,6 +190,12 @@ struct ComputerSetup: Identifiable, Equatable {
                 return
                     "OpenAI didn’t confirm every stop, so the key was kept. Stop again, or delete the key only."
             }
+            // A schedule left on OpenAI keeps starting paid runs.
+            for job in jobs { await deleteJob(job.id) }
+            if !jobs.isEmpty {
+                return
+                    "OpenAI didn’t confirm every scheduled job was deleted, so the key was kept. Try again, or delete the key only."
+            }
         }
         do { try services.keys.delete() } catch {
             return "Couldn’t delete the key from Keychain. Unlock the iPhone and try again."
@@ -195,6 +216,7 @@ struct ComputerSetup: Identifiable, Equatable {
                     : "Paused. The API key was deleted from this iPhone. OpenAI’s session may still be running on your account."
             }
         }
+        for job in jobs where job.automation != nil { updateJob(job.id) { $0.hold = .key } }
         return nil
     }
 
@@ -226,7 +248,7 @@ struct ComputerSetup: Identifiable, Equatable {
         }
     }
 
-    private func follow(_ id: UUID) {
+    func follow(_ id: UUID) {
         guard active, following[id] == nil, let runner = runner() else { return }
         following[id] = Task { [weak self] in
             await runner.follow(id)
@@ -252,6 +274,7 @@ struct ComputerSetup: Identifiable, Equatable {
                 follow(task.id)
             }
         }
+        Task { await checkJobs() }
     }
 
     func suspend() {
@@ -267,6 +290,8 @@ struct ComputerSetup: Identifiable, Equatable {
             guard !Task.isCancelled else { return }
             await runner.reconcile(task.id)
         }
+        // After the tasks, so a run that just settled is logged in the same pass.
+        await checkJobs()
     }
 
     var needsRefresh: Bool { !openTasks.filter(\.needsReconcile).isEmpty }

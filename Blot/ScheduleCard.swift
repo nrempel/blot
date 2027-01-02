@@ -1,0 +1,280 @@
+import SwiftUI
+
+extension ScheduleTime {
+    /// The time of day in the job’s own zone, in the person’s format.
+    var localClock: String {
+        var calendar = Calendar(identifier: .gregorian)
+        let zone = TimeZone(identifier: timezone) ?? .gmt
+        calendar.timeZone = zone
+        guard let date = calendar.date(bySettingHour: hour, minute: minute, second: 0, of: .now) else {
+            return clock
+        }
+        var style = Date.FormatStyle(date: .omitted, time: .shortened)
+        style.timeZone = zone
+        return date.formatted(style)
+    }
+
+    var summary: String { days + " at " + localClock + " · " + timezone }
+}
+
+/// Scheduled jobs for one channel, inline below its computer tasks.
+struct ComputerJobs: View {
+    @EnvironmentObject private var store: Store
+    let channel: Channel
+
+    var body: some View {
+        if let computers = store.computers {
+            ForEach(channel.computerSchedules ?? []) { job in
+                JobCard(job: job, computers: computers)
+            }
+        }
+    }
+}
+
+private struct JobCard: View {
+    let job: ComputerSchedule
+    @ObservedObject var computers: ComputerCenter
+    @State private var busy = false
+    @State private var confirmingDelete = false
+
+    private func run(_ work: @escaping () async -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            await work()
+            busy = false
+        }
+    }
+
+    private var unreachable: Bool { job.unknown || job.hold == .key || job.hold == .missing }
+
+    private var next: String? {
+        guard job.hold == nil, !job.unknown, let next = job.time.next(after: .now) else { return nil }
+        return "Next run about " + next.formatted(.dateTime.weekday().month().day().hour().minute())
+            + ". Blot checks when you open it and sometimes in the background, so alerts may be late."
+    }
+
+    private var spend: String {
+        let spent = String(format: "%.2f", Double(job.spent) / 100)
+        let limit = String(format: "%.2f", Double(job.spendLimit) / 100)
+        return "About $" + spent + " reported of a $" + limit + " limit."
+    }
+
+    var body: some View {
+        let status = job.status
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "calendar.badge.clock").accessibilityHidden(true)
+                    Text(status.word.rawValue).font(.headline).accessibilityIdentifier("job-state")
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                Text(job.time.summary).font(.subheadline)
+                Text(
+                    job.testServer == true
+                        ? "Test server on this Mac · not OpenAI" : "Each run is billed to your API account"
+                ).font(.footnote).foregroundStyle(.secondary)
+            }
+            Text(job.prompt).font(.subheadline).lineLimit(4)
+            Text(status.fact).font(.footnote).accessibilityIdentifier("job-fact")
+            if let stale = job.stale { Text(stale).font(.footnote).foregroundStyle(.secondary) }
+            if let next { Text(next).font(.footnote).foregroundStyle(.secondary) }
+            Text(spend).font(.footnote).foregroundStyle(.secondary)
+            if !job.receipts.isEmpty {
+                DisclosureGroup("Log · " + String(job.receipts.count) + " run(s)") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(job.receipts.reversed().prefix(30)) { ReceiptRow(receipt: $0) }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                }.font(.subheadline).accessibilityIdentifier("job-log")
+            }
+            HStack(spacing: 16) {
+                if !unreachable, job.hold != .spend {
+                    Button("Run now") { run { await computers.runNow(job.id) } }
+                        .accessibilityIdentifier("job-run-now")
+                }
+                Menu("More") {
+                    if !unreachable {
+                        switch job.hold {
+                        case .spend:
+                            Button(
+                                "Add $" + String(ComputerSchedule.defaultLimit / 100) + " and resume",
+                                systemImage: "play"
+                            ) { run { await computers.hold(job.id, paused: false) } }
+                        case .user, .openai:
+                            Button("Resume", systemImage: "play") {
+                                run { await computers.hold(job.id, paused: false) }
+                            }
+                        default:
+                            Button("Pause", systemImage: "pause") {
+                                run { await computers.hold(job.id, paused: true) }
+                            }
+                        }
+                    }
+                    Button("Check now", systemImage: "arrow.clockwise") {
+                        run { await computers.checkJob(job.id) }
+                    }
+                    Button("Delete job…", systemImage: "trash", role: .destructive) {
+                        confirmingDelete = true
+                    }
+                }.accessibilityIdentifier("job-more")
+            }
+            .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("job-card")
+        .confirmationDialog("Delete this job?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete the schedule on OpenAI", role: .destructive) {
+                run { await computers.deleteJob(job.id) }
+            }.accessibilityIdentifier("job-delete")
+            if unreachable {
+                Button("Remove from this iPhone only", role: .destructive) {
+                    run { await computers.deleteJob(job.id, force: true) }
+                }
+            }
+        } message: {
+            Text(
+                unreachable
+                    ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your API account."
+                    : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
+            )
+        }
+    }
+}
+
+private struct ReceiptRow: View {
+    let receipt: ComputerSchedule.Receipt
+
+    private var stamp: Date.FormatStyle { .dateTime.weekday().month().day().hour().minute() }
+
+    private var title: String {
+        let when = (receipt.scheduled ?? receipt.started).formatted(stamp)
+        return receipt.manual ? when + " · Run now" : when
+    }
+
+    /// Started, finished and cost, each only when known.
+    private var detail: String {
+        var text = "Started " + receipt.started.formatted(date: .omitted, time: .shortened)
+        if let finished = receipt.finished {
+            text += " · finished " + finished.formatted(date: .omitted, time: .shortened)
+        } else if receipt.settled {
+            text += " · end time not reported"
+        }
+        if let cost = receipt.cost { text += " · about $" + String(format: "%.2f", Double(cost) / 100) }
+        return text
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.footnote.weight(.semibold))
+            Text(receipt.line).font(.footnote)
+            if receipt.outcome != .missed {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            if !receipt.unchecked.isEmpty {
+                Text("Couldn’t check: " + receipt.unchecked.joined(separator: "; ")).font(.caption)
+            }
+            ForEach(receipt.sources, id: \.self) { source in
+                if let url = URL(string: source) {
+                    Link(source, destination: url).font(.caption).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Turns one finished result into a job. Nothing is sent until Start.
+struct ScheduleSheet: View {
+    private enum Repeat: String, CaseIterable, Identifiable {
+        case daily = "Every day"
+        case weekdays = "Weekdays"
+        case weekly = "Weekly"
+        var id: String { rawValue }
+    }
+
+    @ObservedObject var computers: ComputerCenter
+    let draft: ScheduleDraft
+    @Environment(\.dismiss) private var dismiss
+    @State private var time =
+        Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
+    @State private var pattern = Repeat.daily
+    @State private var day = Calendar.current.component(.weekday, from: .now) - 1
+    @State private var starting = false
+
+    private var chosen: ScheduleTime? {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+        let days: [Int]
+        switch pattern {
+        case .daily: days = []
+        case .weekdays: days = [1, 2, 3, 4, 5]
+        case .weekly: days = [day]
+        }
+        return ScheduleTime(
+            hour: parts.hour ?? 9, minute: parts.minute ?? 0, weekdays: days,
+            timezone: TimeZone.current.identifier)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if computers.testServer {
+                    Section { Label("Test server. Nothing here reaches OpenAI.", systemImage: "hammer") }
+                }
+                Section("Repeat this request") { Text(draft.prompt) }
+                Section {
+                    DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+                    Picker("Repeat", selection: $pattern) {
+                        ForEach(Repeat.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    if pattern == .weekly {
+                        Picker("Day", selection: $day) {
+                            ForEach(0..<7, id: \.self) { Text(ScheduleTime.days[$0]).tag($0) }
+                        }
+                    }
+                } footer: {
+                    if let chosen { Text(chosen.summary) }
+                }
+                Section {
+                    Text(
+                        "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI API account."
+                    )
+                    Text(
+                        "Blot pauses this job once OpenAI reports about $"
+                            + String(ComputerSchedule.defaultLimit / 100)
+                            + " spent on it. Blot can only do that when it checks, so a run that starts while your iPhone is away isn’t held to it. The spend limit on your key is the hard ceiling."
+                    )
+                    Text(
+                        "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you. Every run leaves a dated receipt here."
+                    )
+                    Text(
+                        "A run that needs a website waits for you to allow that site. Blot asks the agent only to read."
+                    )
+                } header: {
+                    Text("What happens")
+                }.font(.footnote)
+                Section {
+                    Button(starting ? "Starting…" : "Start") {
+                        guard let chosen else { return }
+                        starting = true
+                        Task {
+                            await computers.start(draft, time: chosen)
+                            starting = false
+                            dismiss()
+                        }
+                    }
+                    .disabled(starting || chosen == nil)
+                    .accessibilityIdentifier("schedule-start")
+                }
+            }
+            .navigationTitle("Do this every…")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+        }
+    }
+}

@@ -268,11 +268,12 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(ComputerReply.answer("yes").event(for: foreign) == nil, "unknown function can only be declined")
     demand(ComputerReply.decline.event(for: foreign)?["success"] as? Bool == false, "decline result")
 
-    // The future schedule shape holds many runs and round-trips.
-    var schedule = ComputerSchedule(prompt: "p", timing: .periodic(expression: "0 9 * * 1", timezone: "UTC"))
-    schedule.runs = [UUID(), UUID()]
+    // A scheduled job and its log round-trip through the archive.
+    var schedule = ComputerSchedule(
+        prompt: "p", time: ScheduleTime(hour: 9, minute: 0, weekdays: [1], timezone: "UTC")!, baseline: "b")
+    schedule.receipts = [.init(id: "ainv_1", started: .now, seen: .now, outcome: .unchanged, cost: 2)]
     let copy = try JSONDecoder().decode(ComputerSchedule.self, from: JSONEncoder().encode(schedule))
-    demand(copy == schedule && copy.runs.count == 2, "schedule seam round-trips")
+    demand(copy == schedule && copy.receipts.count == 1, "schedule round-trips")
 
     try await checkComputerCenter()
     print(
@@ -420,7 +421,8 @@ private func demand(_ condition: Bool, _ message: String) {
         line(["type": "agent.session.idle"]),
     ])
     second.resume()
-    await wait { second.task(id)?.state == .ready }
+    // The screenshot is saved just after the state settles.
+    await wait { second.task(id)?.state == .ready && second.task(id)?.steps.first?.shot != nil }
     let ready = second.task(id)!
     demand(ready.state == .ready && !ready.failed, "ready")
     demand(ready.answer == "Open 9 to 5. https://example.com/hours", "final answer")
