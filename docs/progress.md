@@ -2460,3 +2460,18 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Scheduled jobs (#74):** **Pass** — **Do this every…** created a live daily automation (noting OpenAI refused a per-run spend limit on the automation target, falling back to per-run checks). Two **Run now** invocations completed and logged dated receipts (`No changes reported.`, about `$0.01` each, `$0.02` total). **Pause**, **Resume** and **Delete job…** → **Delete the schedule on OpenAI** all succeeded.
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
+
+## Live Simulator deep-link and notification follow-up (1c700a6)
+
+Tested the D1 Router refactor (#67) at `1c700a6` using the Release build on `Blot Sign-In` (Xcode 26.6 `17F113`, iOS 27.0 Simulator). These results are Simulator-only and were not verified on a physical device.
+
+**Widget and Live Activity URL routing (`xcrun simctl openurl`):**
+
+- `blot://channel/<channel-id>` — **Pass:** switched from `Daily 187ddad` to `Live Pass`.
+- `blot://worker/<channel-id>/<turn-id>/<worker-id>` — **Pass:** jumped from `Live Pass` to the `Reply with exactly: d1-ok` worker thread in `Daily 187ddad`.
+- `blot://turn/<channel-id>/<turn-id>` — **Pass:** dismissed that worker thread, switched to `Live Pass`, scrolled to `Check my reminders.`, and expanded **Review activity**.
+- `blot://channel/<channel-id>/repository` (channel without a connected repository) — **Pass, safe no-op:** no crash or unintended navigation.
+
+**Notification taps (`xcrun simctl push`):** **Pass for foreground banner presentation and tap without a crash.** Destination routing for routine alerts, worker-finished alerts, and Needs You was not verified. `Blot/Reminders.swift` builds `ReminderTap` from `UNNotificationRequest.identifier`. Simulator pushes receive an iOS-generated identifier that the `.apns` payload cannot set to Blot's local request identifier. Verifying those destinations requires tapping actual local notifications scheduled by Blot.
+
+No regressions were observed in the paths exercised. The URL checks did not exercise tapping an actual widget or Live Activity.
