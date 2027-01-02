@@ -121,8 +121,7 @@ private struct ComputerCard: View {
         let shots = task.steps.compactMap { step in
             step.shot.flatMap { folder.url($0, task: task.id) }.map { (step, $0) }
         }
-        let cost = (task.spent ?? 0) > 0
-        if cost || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
+        if task.session != nil || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
             || !task.files.isEmpty || task.connections?.isEmpty == false
         {
             DisclosureGroup("How this was made · untrusted") {
@@ -136,6 +135,8 @@ private struct ComputerCard: View {
                             "OpenAI reports about $" + String(format: "%.2f", Double(spent) / 100) + " spent."
                         )
                         .font(.footnote)
+                    } else if task.testServer != true {
+                        Text(ComputerConfiguration.unreportedCost).font(.footnote)
                     }
                     if let connections = task.connections, !connections.isEmpty {
                         Text("Servers you let this task read from").font(.caption).foregroundStyle(.secondary)
@@ -386,10 +387,7 @@ struct ComputerSetupSheet: View {
                     Text(
                         "Blot asks it only to read: no submitting, buying or posting. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Don’t allow sites where a stray click matters."
                     )
-                    Text(
-                        "Each task stops at about $"
-                            + String(computers.services.configuration.spendLimit / 100)
-                            + ". OpenAI applies that limit on a best-effort basis.")
+                    Text(computers.services.configuration.costNote)
                 } header: {
                     Text("Who pays and what it can do")
                 }.font(.footnote)
