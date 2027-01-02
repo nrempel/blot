@@ -15,6 +15,8 @@ enum VoicePauseReason: Equatable {
 enum VoiceSafetyPolicy {
     static func requiresOnScreenReview(in channel: Channel) -> Bool {
         channel.turns.contains { $0.needsDecision != nil }
+            || channel.writes?.contains { $0.channel == channel.id && $0.needsDecision } == true
+            || channel.shownComputerTasks.contains { $0.state == .needsYou && !$0.actions.isEmpty }
     }
 }
 
