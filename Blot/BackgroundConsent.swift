@@ -312,7 +312,11 @@ struct BackgroundConsent: View {
         guard plan == nil, !busy else { return }
         busy = true
         do {
-            plan = try await access.connections.plan(for: account.endpoint, reconnecting: account.id)
+            let found = try await access.connections.plan(for: account.endpoint, reconnecting: account.id)
+            // A reviewed server is asked only for what its entry was reviewed for.
+            plan =
+                try ServerDirectory.bundled.listing(at: account.endpoint).map { try $0.narrow(found) }
+                ?? found
         } catch { problem = error.localizedDescription }
         busy = false
     }

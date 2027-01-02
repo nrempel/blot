@@ -391,6 +391,14 @@ Pausing stops any automatic check in progress. The next eligible read starts fro
 
 If there’s nothing new, look under **Results**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
+### Sign in to a reviewed server
+
+This is in progress: no real sign-in to Linear or Sentry has been verified, and conversations don’t read from these servers yet.
+
+Open **Settings → Connections → Your servers**. Blot lists a short reviewed set of remote servers (Linear and Sentry), each with its publisher, what it reads and a link to its documentation. Tap **Connect** to check the server, review the account, the read-only access requested and what reaches the model, then sign in through the browser. Blot asks a reviewed server only for the read-only access its entry was reviewed for. To use any other HTTPS server, enter its address under **Advanced**.
+
+A new sign-in is used by no channel. Open the account and tap each channel that may read from it; tap again to remove it. The sign-in stays in Keychain on this iPhone. **Disconnect** removes it from every channel. See [remote MCP servers with sign-in](providers.md#remote-mcp-servers-with-sign-in).
+
 ### Let a computer task read from a connected server
 
 This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Your servers**. It has not been checked against OpenAI’s live service.
@@ -406,7 +414,7 @@ Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the serv
 This is optional, unverified against OpenAI, and needs the API key from [Use a computer](providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for every run.
 
 1. Run the task once with **+ → Use a computer…** and wait for **Ready**. A job is only offered on a result that worked.
-2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. The sheet shows the time zone, the limit and what happens. Press **Start**.
+2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
 3. The job appears under the conversation with one status word, its schedule and the next run.
 
 A job is one of the channel’s routines, so its finished runs also appear in the channel’s **Recent runs**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.

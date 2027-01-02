@@ -2604,7 +2604,6 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.
-
 ## Live Simulator pass on main (ca8fa25)
 
 Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`). These results are Simulator-only; none were verified on a physical device.
@@ -2797,6 +2796,14 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
+
+## Reviewed server list in Connections
+
+Added a bundled list of reviewed remote servers (`Blot/Directory.json`: Linear’s read-only address and Sentry) to **Settings → Connections → Your servers**. Connect opens the existing consent card and sign-in and asks only for the entry’s read-only scopes. A new account is bound to no channel; the person picks the channels that may read from it on the account’s page. Adding a server by address moved behind **Advanced**. The inline Connect row for a draft that names a reviewed server is held back until conversations can read from these servers: the local match (`ServerDirectory.offer`) is tested but nothing shows it. Details are in [docs/providers.md](providers.md#reviewed-server-list).
+
+- Verified with `scripts/test.sh` on Linux: the bundled file parses; entries with HTTP, private, local, credentialed, ported or query-carrying endpoints, unknown sign-in types or non-read-only scopes are refused; through the existing planner against the stub authorization server a challenge naming a write scope is narrowed to the read scope, no write acceptance is needed, the authorization request carries only the read scope, a wider token reply is discarded, and a server that stops offering the reviewed scope is refused; channel bindings encode, stay per channel and suppress the held-back draft match.
+- Verified on Linux on 2027-01-01 with `.build/check --live-directory`: unauthenticated discovery for both real servers yields `read` for Linear and `org:read`, `dashboard:read`, `saved_query:read` for Sentry. Endpoints were checked against [Linear’s](https://linear.app/docs/mcp) and [Sentry’s](https://docs.sentry.io/ai/mcp/) documentation the same day.
+- Unverified: strict `swift-format` lint and `xcodebuild build-for-testing` locally (no Mac in this session, left to CI); every new screen in a simulator or on an iPhone, including Dynamic Type, dark mode and VoiceOver; a real sign-in, token exchange, refresh, revocation or tool listing for Linear or Sentry; whether either issues a token for the narrowed scopes. No UI test covers the list. Bindings are recorded only: nothing reads from these servers in conversations yet, so the inline row connects an account the task can’t use yet.
 
 ## 2027-01-02 — Keep going when I close Blot
 

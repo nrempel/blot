@@ -14,7 +14,13 @@ extension ScheduleTime {
         return date.formatted(style)
     }
 
-    var summary: String { days + " at " + localClock + " · " + timezone }
+    /// The schedule in plain words. The zone is named only when it isn’t this iPhone’s.
+    var summary: String {
+        let zone = TimeZone(identifier: timezone) ?? .gmt
+        guard zone.identifier != TimeZone.current.identifier else { return days + " at " + localClock }
+        return days + " at " + localClock + " · "
+            + (zone.localizedName(for: .generic, locale: .current) ?? timezone)
+    }
 }
 
 /// Scheduled jobs for one channel, inline below its computer tasks.
@@ -51,8 +57,7 @@ private struct StrayJobs: View {
                 ).font(.footnote).accessibilityIdentifier("stray-fact")
                 ForEach(computers.strays) { stray in
                     VStack(alignment: .leading, spacing: 6) {
-                        Text((stray.paused ? "Paused · " : "Active · ") + stray.id).font(.footnote).lineLimit(
-                            1)
+                        Text(stray.paused ? "Paused" : "Still running").font(.footnote)
                         if confirming == stray.id {
                             Text("No more runs will start from it on any device. This can’t be undone.")
                                 .font(.footnote)
@@ -324,7 +329,7 @@ struct ScheduleSheet: View {
                         "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you, following this channel’s alert setting and quiet hours. Starting a job turns on alerts for changes in a channel where you haven’t chosen. Every run leaves a dated receipt here."
                     )
                     Text(
-                        "A run that needs a website waits for you to allow that site. Blot asks the agent only to read."
+                        "A run that needs a website waits for you to allow that site. Blot asks it only to read."
                     )
                 } header: {
                     Text("What happens")
