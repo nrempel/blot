@@ -9,7 +9,11 @@ struct SavedReminder: Codable {
     var snoozedUntil: Date?
 
     @MainActor static func key(for store: Store) -> String {
-        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(store.channel.id)"
+        key(for: store, channel: store.channel.id)
+    }
+
+    @MainActor static func key(for store: Store, channel: UUID) -> String {
+        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(channel)"
     }
 
     static func load(_ key: String) -> [UUID: Self] {
@@ -28,6 +32,17 @@ struct SavedReminder: Codable {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
+
+    func successor(for item: BriefItem) -> Self? {
+        guard createdInReminders == true, let due = item.due, let recurrence = item.recurrence,
+            let zone = recurrence.zone, !item.done
+        else { return nil }
+        return Self(
+            what: item.text,
+            schedule: ReminderSchedule(date: due, frequency: schedule.frequency, zone: zone),
+            version: version, proposalID: proposalID, createdInReminders: true)
+    }
+
 }
 
 extension ReminderSchedule {
@@ -38,6 +53,24 @@ extension ReminderSchedule {
     func nextDate(after now: Date) -> Date {
         guard frequency != .once, date <= now else { return date }
         return occurrence(from: now, direction: .forward) ?? date
+    }
+
+    func nextAfterCompletion(at now: Date) -> Date? {
+        guard frequency != .once else { return nil }
+        return occurrence(from: max(date, now), direction: .forward)
+    }
+
+    func applyToFollowUp(_ item: inout BriefItem) {
+        item.due = date
+        switch frequency {
+        case .once:
+            item.recurrence = nil
+            item.alertOnRepeat = nil
+        case .daily, .weekly:
+            item.recurrence = FollowUpRecurrence(
+                frequency == .daily ? .daily : .weekly, starting: date, in: zone)
+            item.alertOnRepeat = true
+        }
     }
 
     var summary: String {

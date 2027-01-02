@@ -39,6 +39,25 @@ func checkReminderQuickAdd() {
     assert(ReminderGroup(schedule: weekly, now: now, calendar: calendar) == .repeating)
     assert(weekly.nextDate(after: now) == date(11, 9))
     assert(weekly.nextDate(after: date(11, 10)) == date(18, 9))
+    assert(weekly.nextAfterCompletion(at: date(11, 10)) == date(18, 9))
+    assert(weekly.nextAfterCompletion(at: date(11, 8)) == date(18, 9))
+    assert(upcoming.nextAfterCompletion(at: now) == nil)
+
+    var item = BriefItem(kind: .commitment, text: "Review the week")
+    weekly.applyToFollowUp(&item)
+    assert(item.valid && item.recurrence?.frequency == .weekly && item.alertOnRepeat == true)
+    var repeating = Channel(name: "Repeating")
+    assert(repeating.keep(item))
+    var completed = item
+    completed.done = true
+    var successor: BriefItem?
+    assert(repeating.recordBrief(completed, now: date(11, 10), successor: &successor))
+    assert(repeating.brief.first(where: { $0.id == item.id })?.done == true)
+    let record = SavedReminder(what: item.text, schedule: weekly, version: nil, createdInReminders: true)
+    assert(successor.flatMap(record.successor(for:))?.schedule.date == date(18, 9))
+    assert(successor.flatMap(record.successor(for:))?.schedule.frequency == .weekly)
+    upcoming.applyToFollowUp(&item)
+    assert(item.valid && item.recurrence == nil && item.alertOnRepeat == nil)
 
     var channel = Channel(name: "Home")
     func suggestions(rows: [ChannelReminder] = []) -> [ReminderSuggestion] {

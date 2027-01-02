@@ -367,7 +367,8 @@ struct ChannelReminders: View {
     {
         guard canChange, !busy, schedule.date > .now else { return false }
         let channel = store.channel.id
-        let item = BriefItem(kind: .commitment, text: title, source: source, due: schedule.date)
+        var item = BriefItem(kind: .commitment, text: title, source: source)
+        schedule.applyToFollowUp(&item)
         notice = nil
         guard store.reviseBrief(in: channel, replacing: nil, with: item) else {
             notice = "Couldn’t save the reminder."
@@ -391,9 +392,35 @@ struct ChannelReminders: View {
     }
 
     private func complete(_ row: ChannelReminder, record: SavedReminder) {
-        if record.schedule.frequency != .once,
-            let next = record.schedule.occurrence(from: max(row.schedule.date, .now), direction: .forward)
+        guard canChange, !busy, store.channel.reminderTarget(row.id, prompt: row.prompt, due: row.due) else {
+            return
+        }
+        if record.createdInReminders == true,
+            let item = store.channel.upcoming.first(where: { $0.reminderID == row.id }),
+            item.recurrence != nil
         {
+            let existing = Set(store.channel.upcoming.map(\.id))
+            let timestamp = Date.now
+            var completed = item
+            completed.done = true
+            guard store.reviseBrief(in: store.channel.id, replacing: item, with: completed, now: timestamp)
+            else {
+                notice = "Couldn’t complete the reminder."
+                return
+            }
+            withAnimation(InkMotion.animation(.stamp, reduceMotion: reduceMotion)) {
+                saved[row.id] = nil
+                legacy[row.id] = nil
+                if liveNotifications {
+                    saved = SavedReminder.load(SavedReminder.key(for: store))
+                } else if let next = store.channel.upcoming.first(where: { !existing.contains($0.id) }) {
+                    saved[next.reminderID] = record.successor(for: next)
+                }
+                editing = nil
+                notice = nil
+                stamp += 1
+            }
+        } else if let next = record.schedule.nextAfterCompletion(at: .now) {
             let schedule = ReminderSchedule(
                 date: next, frequency: record.schedule.frequency, zone: record.schedule.zone)
             revise(row, record: record, title: record.what, schedule: schedule)
@@ -415,7 +442,9 @@ struct ChannelReminders: View {
         {
             var value = item
             value.text = title
-            value.due = snoozedUntil ?? schedule.date
+            if schedule != record.schedule || (value.recurrence == nil && schedule.frequency != .once) {
+                schedule.applyToFollowUp(&value)
+            }
             guard store.reviseBrief(in: store.channel.id, replacing: item, with: value),
                 let updated = store.channel.upcoming.first(where: { $0.id == item.id })
             else {

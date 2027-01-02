@@ -146,10 +146,25 @@ extension Store {
         state = next
     }
 
-    func scheduleSuccessor(_ item: BriefItem?, in id: UUID) {
+    func scheduleSuccessor(_ item: BriefItem?, in id: UUID, replacing previous: BriefItem?) {
         guard let item, item.alertOnRepeat == true, item.recurrence != nil,
-            !tour, !sourceTour, !testingDrafts, !identityMismatch
+            !usesFictionalIntentWorkspace, !sourceTour, !identityMismatch
         else { return }
+        let add = addDueAlert
+        var addSuccessor = add
+        #if os(iOS)
+            let key = SavedReminder.key(for: self, channel: id)
+            if let previous, let original = SavedReminder.load(key)[previous.reminderID],
+                let record = original.successor(for: item)
+            {
+                SavedReminder.set(record, id: item.reminderID, key: key)
+                SavedReminder.set(nil, id: previous.reminderID, key: key)
+                addSuccessor = { id, _ in
+                    try await ReminderDelegate.addReminder(
+                        id, schedule: record.schedule, version: record.version)
+                }
+            }
+        #endif
         let owner = state.owner
         let session = dueAlertSession
         Task {
@@ -157,7 +172,7 @@ extension Store {
             do {
                 try await scheduleDueAlert(
                     item, in: id, owner: owner, authorize: authorizeDueAlert,
-                    add: addDueAlert, clear: clearDueAlert, successor: true)
+                    add: addSuccessor, clear: clearDueAlert, successor: true)
             } catch {
                 guard session == dueAlertSession, state.owner == owner,
                     state.channels.first(where: { $0.id == id })?.upcoming.contains(item) == true

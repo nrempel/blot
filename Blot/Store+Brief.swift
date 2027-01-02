@@ -44,9 +44,11 @@ extension Store {
         }
         state = next
         if action == .prepare { cancelFileSelection() }
-        scheduleSuccessor(successor, in: id)
+        scheduleSuccessor(successor, in: id, replacing: item)
         #if os(iOS)
-            if action == .complete && !tour { ReminderDelegate.clear([item.reminderID]) }
+            if action == .complete && !usesFictionalIntentWorkspace && !sourceTour {
+                ReminderDelegate.clear([item.reminderID])
+            }
         #endif
     }
 
@@ -241,7 +243,7 @@ extension Store {
             return false
         }
         state = next
-        scheduleSuccessor(successor, in: id)
+        scheduleSuccessor(successor, in: id, replacing: old)
         #if os(iOS)
             if !usesFictionalIntentWorkspace, !sourceTour, let old, old.due != nil,
                 value?.done == true || value?.due != old.due
