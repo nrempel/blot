@@ -73,7 +73,7 @@ struct DeviceCoverage {
             guard
                 tail.prefixMatch(
                     of:
-                        #/\s+(?:for\s+)?(today|tonight|tomorrow|yesterday|this|next|last|events|tasks|appointments)\b/#
+                        #/\s+(?:for\s+)?(today|tonight|tomorrow|yesterday|this|next|last|events|tasks|appointments)(?:['’]s)?\b/#
                 ) != nil
             else { return false }
         }
@@ -118,8 +118,8 @@ struct DeviceCoverage {
         let day = question.firstMatch(
             of:
                 #/
-                \b(?:calendars?|events|reminders)(?:\s+apps?)?\s+(?:for\s+)?(today|tomorrow)\b
-                (?:['’]s\s+(?:events|tasks|appointments|reminders)(?:\s+and\s+(?:events|tasks|appointments|reminders))?)?
+                \b(?:calendars?|events|reminders)(?:\s+apps?)?\s+(?:for\s+)?(today|tomorrow)
+                (?:['’]s\s+(?:events|tasks|appointments|reminders)(?:\s+and\s+(?:events|tasks|appointments|reminders))?)?\b
                 /#)
         if let day,
             question[..<day.range.lowerBound].firstMatch(
