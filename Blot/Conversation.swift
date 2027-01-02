@@ -471,6 +471,11 @@ struct Conversation: View {
                 intents.openedChannel = false
                 dismissChannelPresentations(keepingChannels: false)
                 router.path = []
+                if intents.composing {
+                    intents.composing = false
+                    router.dismiss { if case .voice = $0 { true } else { false } }
+                    focused = true
+                }
             }
             .onChange(of: store.state.planRetryAfter) { _, _ in
                 if store.state.waitingToResume { resume = false }
