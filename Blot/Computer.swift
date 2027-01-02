@@ -613,8 +613,7 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     }
     enum Remote: String, Codable, Sendable { case active, deleted, uncertain }
     struct HostedSource: Codable, Equatable, Sendable {
-        var provider: String
-        var payer: String
+        var route: ProviderRoute
         var channel: UUID
     }
     struct Message: Codable, Equatable, Sendable {
@@ -693,9 +692,13 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var taskKind: Kind { kind ?? .computer }
 
     var sourceLabel: String {
-        if let hostedSource, testServer == true { return "Test server · not " + hostedSource.provider }
+        if let hostedSource, testServer == true {
+            return "Test server · not " + hostedSource.route.providerName
+        }
         if testServer == true { return "Test server on this Mac · not OpenAI" }
-        if let hostedSource { return hostedSource.provider + " · billed to " + hostedSource.payer }
+        if let hostedSource {
+            return hostedSource.route.providerName + " · billed to " + hostedSource.route.payerLabel
+        }
         let source = taskKind == .keepGoing ? "Keep going" : environment.label
         if creation == .confirmed { return source + " · billed to your OpenAI account" }
         return source + " · your OpenAI account"

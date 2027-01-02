@@ -64,6 +64,7 @@ class FixtureState:
         self.environments = {}
         self.sessions = {}
         self.files = {"file_fixture_output": ("output.txt", "text/plain", b"Claude TEST output.\n", True)}
+        self.file_scopes = {}
 
     def identify(self, prefix):
         return "%s_fixture%d" % (prefix, next(self.ids))
@@ -83,7 +84,7 @@ class FixtureState:
             text = event["content"][0]["text"]
             if text == "tools":
                 call = self.append(session, "agent.tool_use", name="web_search", input={"query": "fixture"},
-                                   evaluated_permission="always_ask")
+                                   evaluated_permission="ask")
                 session["pending"] = ("user.tool_confirmation", call["id"])
                 self.idle(session, "requires_action", event_ids=[call["id"]])
             else:
@@ -92,12 +93,17 @@ class FixtureState:
             session.pop("pending", None)
             self.idle(session, "interrupted")
         elif kind == "user.tool_confirmation":
-            call = self.append(session, "agent.custom_tool_use", name="fixture_lookup", input={})
+            call = self.append(session, "agent.custom_tool_use", name="fixture_lookup", input={},
+                               evaluated_permission="allow")
             session["pending"] = ("user.custom_tool_result", call["id"])
             self.idle(session, "requires_action", event_ids=[call["id"]])
         elif kind == "user.custom_tool_result":
             session.pop("pending")
             self.append(session, "agent.message", content=blocks("Claude TEST server: received tool result."))
+            if session["id"] not in self.file_scopes:
+                identity = self.identify("file")
+                self.files[identity] = self.files["file_fixture_output"]
+                self.file_scopes[session["id"]] = identity
             self.idle(session, "end_turn")
 
     def idle(self, session, reason, **fields):
@@ -157,7 +163,8 @@ class Handler(BaseHTTPRequestHandler):
         resource, *rest = path[1:]
         if resource not in ("models", "messages"):
             betas = {value.strip() for value in self.headers.get("anthropic-beta", "").split(",")}
-            if BETA not in betas or (resource == "files" and FILES_BETA not in betas):
+            file_transfer = resource == "files" and (method == "POST" or rest)
+            if BETA not in betas or (file_transfer and FILES_BETA not in betas):
                 return self.fail()
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -237,6 +244,10 @@ class Handler(BaseHTTPRequestHandler):
             identity = state.identify("agent")
             state.agents[identity] = {"id": identity, "name": body.get("name"), "model": body["model"]}
             return self.reply(state.agents[identity])
+        if (resource == "agents" and method == "POST" and len(rest) == 2
+                and rest[1] == "archive" and rest[0] in state.agents):
+            state.agents[rest[0]]["archived"] = True
+            return self.reply(state.agents[rest[0]])
         if resource == "environments":
             if method == "POST" and not rest:
                 if not isinstance(body.get("config"), dict) or body["config"].get("type") != "cloud":
@@ -253,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
         if resource == "sessions":
             return self.sessions(state, method, rest, query, body)
         if resource == "files":
-            return self.files(state, method, rest, body)
+            return self.files(state, method, rest, query, body)
         return self.fail(404, "not_found_error")
 
     def sessions(self, state, method, rest, query, body):
@@ -261,18 +272,26 @@ class Handler(BaseHTTPRequestHandler):
             agent, environment = body.get("agent"), body.get("environment_id")
             if not isinstance(agent, str) or not isinstance(environment, str):
                 return self.fail()
-            if agent not in state.agents or environment not in state.environments:
+            if (agent not in state.agents or state.agents[agent].get("archived")
+                    or environment not in state.environments):
                 return self.fail(404, "not_found_error")
             initial = body.get("initial_events", [])
+            metadata = body.get("metadata", {})
             if not isinstance(initial, list) or not all(self.valid_message(event) for event in initial):
+                return self.fail()
+            if not isinstance(metadata, dict) or not all(isinstance(value, str) for value in metadata.values()):
                 return self.fail()
             identity = state.identify("sesn")
             session = {"id": identity, "environment_id": environment, "status": "idle", "events": [],
-                       "title": body.get("title")}
+                       "title": body.get("title"), "agent": {"type": "agent", "id": agent}, "metadata": metadata}
             state.sessions[identity] = session
             for event in initial:
                 state.input(session, event)
             return self.reply(self.session_record(session))
+        if method == "GET" and not rest:
+            rows = [self.session_record(session) for session in reversed(state.sessions.values())
+                    if not session.get("archived")]
+            return self.page(rows, query)
         if not rest or rest[0] not in state.sessions:
             return self.fail(404, "not_found_error")
         session = state.sessions[rest[0]]
@@ -284,6 +303,9 @@ class Handler(BaseHTTPRequestHandler):
                 if session["status"] == "running" or session["title"] == "archive-only":
                     return self.fail(409, "conflict_error")
                 del state.sessions[rest[0]]
+                output = state.file_scopes.pop(rest[0], None)
+                if output:
+                    del state.files[output]
                 return self.reply({"id": rest[0], "deleted": True})
         if tail == ["archive"] and method == "POST":
             if session["status"] == "running":
@@ -298,24 +320,27 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(None, 202)
         if tail == ["events"] and method == "GET":
             rows = session["events"]
-            try:
-                offset = int(query.get("page", ["0"])[0])
-                limit = int(query.get("limit", ["20"])[0])
-                if offset < 0 or not 1 <= limit <= 100:
-                    return self.fail()
-            except ValueError:
-                return self.fail()
             if query.get("order") == ["desc"]:
                 rows = rows[::-1]
-            end = offset + limit
-            return self.reply({"data": rows[offset:end], "next_page": str(end) if end < len(rows) else None})
+            return self.page(rows, query)
         if tail == ["events", "stream"] and method == "GET":
             return self.sse(session["events"])
         return self.fail(404, "not_found_error")
 
     @staticmethod
     def session_record(session):
-        return {key: session[key] for key in ("id", "environment_id", "status", "title")}
+        return {key: session[key] for key in ("id", "environment_id", "status", "title", "agent", "metadata")}
+
+    def page(self, rows, query):
+        try:
+            offset = int(query.get("page", ["0"])[0])
+            limit = int(query.get("limit", ["20"])[0])
+            if offset < 0 or not 1 <= limit <= 100:
+                return self.fail()
+        except ValueError:
+            return self.fail()
+        end = offset + limit
+        return self.reply({"data": rows[offset:end], "next_page": str(end) if end < len(rows) else None})
 
     @staticmethod
     def valid_message(event):
@@ -336,7 +361,19 @@ class Handler(BaseHTTPRequestHandler):
             return pending == (kind, event.get("custom_tool_use_id")) and isinstance(event.get("content"), list)
         return kind == "user.interrupt" or self.valid_message(event)
 
-    def files(self, state, method, rest, body):
+    @staticmethod
+    def file_record(identity, record):
+        filename, mime, data, downloadable = record
+        return {"id": identity, "type": "file", "filename": filename,
+                "mime_type": mime, "size_bytes": len(data), "downloadable": downloadable}
+
+    def files(self, state, method, rest, query, body):
+        if method == "GET" and not rest:
+            scope = query.get("scope_id", [None])[0]
+            if scope not in state.sessions:
+                return self.fail(404, "not_found_error")
+            identity = state.file_scopes.get(scope)
+            return self.page([self.file_record(identity, state.files[identity])] if identity else [], query)
         if method == "POST" and not rest:
             mime = self.headers.get("Content-Type", "")
             if not mime.startswith("multipart/form-data;"):
@@ -352,8 +389,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.fail()
             identity = state.identify("file")
             state.files[identity] = (filename, file.get_content_type(), data, False)
-            return self.reply({"id": identity, "type": "file", "filename": filename,
-                               "mime_type": file.get_content_type(), "size_bytes": len(data), "downloadable": False})
+            return self.reply(self.file_record(identity, state.files[identity]))
         if method == "GET" and len(rest) == 2 and rest[1] == "content" and rest[0] in state.files:
             _, mime, data, downloadable = state.files[rest[0]]
             if not downloadable:

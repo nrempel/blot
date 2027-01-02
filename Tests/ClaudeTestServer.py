@@ -124,7 +124,8 @@ class ClaudeTestServer(unittest.TestCase):
         agent = self.record("POST", "/agents", agent_body)
         environment = self.record("POST", "/environments", {"name": "Test sandbox", "config": {"type": "cloud"}})
         sandbox = "/environments/" + environment["id"]
-        setup = {"agent": agent["id"], "environment_id": environment["id"], "initial_events": [message("start")]}
+        setup = {"agent": agent["id"], "environment_id": environment["id"], "initial_events": [message("start")],
+                 "metadata": {"blot_request_id": "fixture"}}
         session = self.record("POST", "/sessions", setup)
         path = "/sessions/" + session["id"]
 
@@ -132,6 +133,7 @@ class ClaudeTestServer(unittest.TestCase):
             return self.call("POST", path + "/events", {"events": [event]}, expected=status)
 
         self.assertEqual(self.record("GET", path)["status"], "running")
+        self.assertEqual(self.record("GET", "/sessions?limit=1")["data"][0]["metadata"], setup["metadata"])
         self.call("DELETE", path, expected=409)
         self.call("DELETE", sandbox, expected=409)
         send(message("steer"))
@@ -157,8 +159,14 @@ class ClaudeTestServer(unittest.TestCase):
         self.assertIsNone(rest["next_page"])
         self.assertEqual(rest["data"][-1]["stop_reason"]["type"], "end_turn")
         self.assertEqual(page["data"] + rest["data"], events(self.call("GET", path + "/events/stream")[1]))
+        files = self.record("GET", "/files?scope_id=" + session["id"],
+                            **{"anthropic-beta": "managed-agents-2026-04-01"})
+        output = files["data"][0]
+        self.assertTrue(output["downloadable"])
+        self.assertEqual(self.call("GET", "/files/" + output["id"] + "/content")[1], b"Claude TEST output.\n")
         self.assertTrue(self.record("DELETE", path)["deleted"])
         self.call("GET", path, expected=404)
+        self.call("GET", "/files/" + output["id"] + "/content", expected=404)
 
         archived = self.record("POST", "/sessions", setup | {"title": "archive-only", "initial_events": []})
         archived_path = "/sessions/" + archived["id"]
@@ -167,6 +175,7 @@ class ClaudeTestServer(unittest.TestCase):
         self.assertTrue(self.record("DELETE", sandbox)["deleted"])
         self.call("DELETE", sandbox, expected=404)
         self.assertEqual(self.record("GET", archived_path)["id"], archived["id"])
+        self.assertTrue(self.record("POST", "/agents/" + agent["id"] + "/archive")["archived"])
 
     def test_files(self):
         data = (b'--fixture\r\nContent-Disposition: form-data; name="file"; filename="notes.bin"\r\n'

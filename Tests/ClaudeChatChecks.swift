@@ -65,7 +65,45 @@ enum ClaudeChatChecks {
         try await stream()
         try await tools()
         try await errors()
-        print("Claude chat fixture checks passed: key, models, SSE, tools, recovery and no fallback")
+        try await sharedProvider()
+        print(
+            "Claude chat fixture checks passed: shared route, key, models, SSE, tools, recovery and no fallback"
+        )
+    }
+
+    @MainActor private static func sharedProvider() async throws {
+        let clock = start() + toolBlock("utc_now", input: "{}") + end("tool_use")
+        let wire = Wire([.init(lines: clock), .init(lines: start() + text() + end())])
+        let provider: any ChatProvider = client(wire)
+        assert(provider.route.providerID == "claude" && provider.route.accountType == .apiKey)
+        assert(provider.route.payerLabel == "your Claude account")
+        assert(provider.route.capabilities == [.chat, .functionTools])
+        let request = ProviderChatRequest(
+            model: model, input: [["role": "user", "content": "What time is it?"]], preference: "Brief")
+        var updates: [String] = []
+        var clockCalls = 0
+        let tools = ProviderChatTools(perform: { call, _ in
+            assert(call.isClock)
+            clockCalls += 1
+            return nil
+        })
+        try await provider.stream(
+            request, tools: tools, started: { updates.append("start") }, deliver: { updates.append($0) })
+        assert(updates == ["start", "Hel", "lo"] && clockCalls == 1)
+        let requests = try await messageBodies(wire, count: 2)
+        assert((requests[0]["system"] as? String)?.contains("Brief") == true)
+
+        let refused = Wire([.init(status: 401, lines: [])])
+        let failing: any ChatProvider = client(refused)
+        do {
+            try await failing.stream(
+                request, tools: tools, started: { assertionFailure("Started a denied request") },
+                deliver: { _ in assertionFailure("Delivered from a denied request") })
+            assertionFailure("Accepted a rejected key")
+        } catch let problem as Problem {
+            assert(problem.recovery == .pause(.access))
+        }
+        _ = try await messageBodies(refused, count: 1)
     }
 
     private static func client(_ wire: Wire, key: String = key) -> ClaudeChatClient {
@@ -164,8 +202,17 @@ enum ClaudeChatChecks {
             (bodies[0]["messages"] as? [[String: String]]) == [["role": "user", "content": messages[0].text]])
     }
 
-    private static func toolBlock(_ name: String = tool.name, index: Int = 0) -> [String] {
-        frame(
+    private static func toolBlock(_ name: String = tool.name, index: Int = 0, input: String? = nil)
+        -> [String]
+    {
+        if let input {
+            return frame(
+                "content_block_start",
+                #","index":\#(index),"content_block":{"type":"tool_use","id":"toolu_fixture","name":"\#(name)","input":\#(input)}"#
+            )
+                + frame("content_block_stop", #","index":\#(index)"#)
+        }
+        return frame(
             "content_block_start",
             #","index":\#(index),"content_block":{"type":"tool_use","id":"toolu_fixture","name":"\#(name)","input":{}}"#
         )

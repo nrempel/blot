@@ -50,9 +50,82 @@ enum ClaudeManagedAgentsChecks {
         try await requests()
         try await eventsAndReceipt()
         try await cleanup()
+        try await sharedProvider()
         print(
-            "Claude Managed Agents fixture checks passed: requests, files, event paging and streaming, receipts and cleanup"
+            "Claude Managed Agents fixture checks passed: shared route, requests, files, events, receipts and cleanup"
         )
+    }
+
+    private static func sharedProvider() async throws {
+        let wire = Wire()
+        let provider: any HostedAgentProvider = ClaudeManagedAgentsClient(key: key, transport: wire)
+        assert(provider.route.providerID == "claude" && provider.route.accountType == .apiKey)
+        assert(provider.route.payerLabel == "your Claude account")
+        assert(provider.route.capabilities.contains([.hostedRun, .webSearch]))
+        assert(
+            !provider.route.capabilities.contains(.browser)
+                && !ClaudeHostedCapabilities().supportsBrowserClicks)
+        let id = UUID()
+        await wire.reply(#"{"data":[],"has_more":false}"#)
+        _ = try await provider.validate()
+        await wire.reply(#"{"id":"agent_fixture"}"#)
+        await wire.reply(#"{"id":"env_fixture"}"#)
+        await wire.reply(running)
+        let remote = try await provider.create(
+            prompt: "Read this", request: id, kind: .keepGoing, input: nil, connections: [])
+        assert(remote == "sesn_fixture")
+        await wire.reply(#"{"data":[{"id":"sesn_other","metadata":{}}],"next_page":"page2"}"#)
+        await wire.reply(
+            #"{"data":[{"id":"sesn_fixture","metadata":{"blot_request_id":"\#(id.uuidString)"}}]}"#)
+        let matches = try await provider.find(request: id)
+        assert(matches == [remote])
+
+        let history = #"{"data":[\#(message),\#(ready)]}"#
+        await wire.reply(session)
+        await wire.reply(history)
+        let snapshot = try await provider.retrieve(remote)
+        assert(snapshot.status == "idle" && snapshot.actions.isEmpty)
+        await wire.reply(session)
+        await wire.reply(history)
+        let turn = try await provider.latestTurn(remote)
+        assert(turn?.id == "evt_ready" && turn?.status == "completed")
+        await wire.reply(session)
+        await wire.reply(history)
+        let items = try await provider.items(remote)
+        assert(items.count == 1 && items[0].kind == .message(phase: "final_answer"))
+
+        await wire.reply(#"{"data":[],"next_page":null}"#)
+        let files = try await provider.artifacts(remote)
+        assert(files.isEmpty)
+        await wire.reply(#"{"data":[]}"#)
+        do {
+            _ = try await provider.content(.init(id: "file_other", path: "other.txt", bytes: 1), in: remote)
+            assertionFailure("Unscoped file downloaded")
+        } catch ClaudeManagedAgentsError.invalidConfiguration {}
+        await wire.setStream(["data: " + message, "", "data: " + ready, ""])
+        let stream = try await provider.agentEvents(remote)
+        var events: [AgentEvent] = []
+        for try await event in stream { events.append(event) }
+        assert(events == [.text(item: "evt_message", text: "Ready.")])
+        await wire.reply(session)
+        await wire.reply(session)
+        await wire.reply()
+        try await provider.delete(remote)
+
+        let requests = await wire.requests
+        assert(requests[0].url?.path == "/v1/models" && requests[0].url?.query == "limit=1")
+        assert(requests[5].url?.query == "page=page2")
+        assert(requests[12].url?.query == "scope_id=sesn_fixture")
+        assert(requests[13].url?.query == "scope_id=sesn_fixture")
+        assert(requests.count == 18 && requests.last?.httpMethod == "DELETE")
+        assert(requests.last?.url?.path == "/v1/sessions/sesn_fixture")
+        let create = try JSONSerialization.jsonObject(with: requests[3].httpBody!) as! [String: Any]
+        assert((create["metadata"] as? [String: String]) == ["blot_request_id": id.uuidString])
+        for request in requests {
+            assert(request.url?.host == "api.anthropic.com")
+            assert(request.value(forHTTPHeaderField: "x-api-key") == key)
+            assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+        }
     }
 
     private static func requests() async throws {
