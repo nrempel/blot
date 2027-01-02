@@ -125,6 +125,10 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
+**Channel alerts.** Tap a channel title and open **Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
+
+Use **Quiet hours** to set a shared quiet window. Reminders and scheduled alerts that fall inside move to the end of the window. Some repeating reminders resume when you reopen Blot.
+
 If OpenAI says your account or workspace is ineligible, new ChatGPT requests pause across its channels. Your drafts and history stay here. Tap **Check access → Choose account** to switch workspaces. If your eligibility changes, use **Check access** to reload models. Blot won’t repeat the rejected message. Any separate usage limit still applies.
 
 If Blot shows **Check your ChatGPT account**, confirm the selected workspace under **… → ChatGPT accounts**. Choose **Check access** to reload the model list. If the same session keeps failing, choose **Check access → Sign in again** with the original account. Blot checks the model list after you grant plan access. Blot keeps new requests paused across relaunches until the check succeeds. It sends no messages during the check. A successful model lookup still leaves the next request subject to your plan and workspace permissions.

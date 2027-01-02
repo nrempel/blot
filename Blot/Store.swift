@@ -343,6 +343,8 @@ final class Store: ObservableObject {
         #endif
     }
 
+    var proactive = ProactiveDesk()
+
     func enableResultAlert(_ alert: ResultAlert, authorize: () async throws -> Bool) async {
         let owner = state.owner
         func eligible() -> Bool {
@@ -487,6 +489,7 @@ final class Store: ObservableObject {
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
         }
         save()
+        Task { await reconcileProactiveUpdates() }
     }
 
     func cancelAttemptOptions(for workers: Set<UUID>) {
@@ -496,17 +499,36 @@ final class Store: ObservableObject {
     }
 
     private func checkAlert(after worker: Worker, saved: Bool) async {
-        guard let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation })
-        else { return }
-        let outcome = alert.outcome(in: state)
-        guard outcome != .waiting else { return }
-        resultAlerts[alert.id] = nil
-        guard saved, case .deliver(let notice) = outcome else { return }
-        do {
-            try await postResult(notice)
-        } catch {
-            issue = "Couldn’t deliver a result alert. Check Channels for updates."
+        var suppressed = Set<UUID>()
+        if let alert = resultAlerts.values.first(where: { $0.attempts[worker.id] == worker.generation }) {
+            let outcome = alert.outcome(in: state)
+            if outcome != .waiting {
+                resultAlerts[alert.id] = nil
+                if saved, case .deliver(let notice) = outcome,
+                    let origin = state.channels.first(where: { $0.id == alert.channel }),
+                    notice.needsReview || origin.alerts != .whenItNeedsMe,
+                    claimExplicitResultAlert(in: origin, turnID: alert.id)
+                {
+                    suppressed.insert(alert.id)
+                    do {
+                        try await postResult(notice)
+                    } catch {
+                        issue = "Couldn’t deliver a result alert. Check Channels for updates."
+                    }
+                }
+            }
         }
+        if saved {
+            await reconcileProactiveUpdates(inBackground: away, suppressedTurns: suppressed)
+        }
+    }
+
+    private func claimExplicitResultAlert(in origin: Channel, turnID: UUID) -> Bool {
+        guard origin.alerts?.isEnabled == true, let turn = origin.liveTurns.first(where: { $0.id == turnID })
+        else { return true }
+        let now = proactive.now()
+        guard !quietHours.isQuiet(at: now) else { return false }
+        return proactive.scheduler.claimAssignmentAlert(channelID: origin.id, turn: turn, now: now)
     }
 
     var returnPass: Task<Void, Never>?
@@ -624,6 +646,7 @@ final class Store: ObservableObject {
             state = Workspace()
             locked = true
         }
+        proactive.scheduler.markExistingWorkSeen(in: state)
         #if DEBUG && targetEnvironment(simulator)
             if !testServerMode && StreamFixture.enabled {
                 accountStatus = .enabled("Synthetic stream test")
@@ -916,6 +939,7 @@ final class Store: ObservableObject {
         guard !locked else { return false }
         do {
             try archive?.save(candidate)
+            scheduleProactiveReconcile()
             return true
         } catch {
             issue = "Changes couldn’t be saved. Check available storage."
@@ -925,7 +949,7 @@ final class Store: ObservableObject {
 
     /// The fictional tour shows the routine proposal without scheduling anything.
     var tourRoutine: RecurringRevisit? {
-        guard tour, let latest = channel.turns.last else { return nil }
+        guard tour, let latest = channel.turns.last(where: { !$0.isComposerProposal }) else { return nil }
         let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
@@ -1020,7 +1044,8 @@ final class Store: ObservableObject {
             let origin = state.channels.first(where: { $0.id == window.route.channel }),
             origin.muteResults != true, origin.archived != true,
             let result = window.route.resolve(in: origin), result.generation == window.generation,
-            [.finished, .partial, .blocked].contains(result.phase)
+            [.finished, .partial, .blocked].contains(result.phase),
+            claimExplicitResultAlert(in: origin, turnID: window.route.turn)
         else { return }
         windowAlert = nil
         do {

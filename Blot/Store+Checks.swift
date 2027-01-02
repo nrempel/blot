@@ -37,7 +37,8 @@ extension Store {
             channel.archived != true, channel.target == nil, channel.reference == nil,
             channel.additionalReferences?.isEmpty != false, channel.passage == nil,
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
-            let latest = channel.turns.last, let sample = revisit(latest.id)
+            let latest = channel.turns.last(where: { !$0.isComposerProposal }),
+            let sample = revisit(latest.id)
         else { return nil }
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
@@ -190,6 +191,7 @@ extension Store {
             clear(item.reminderID)
             throw Problem("The follow-up changed. Check the channel brief.")
         }
+        scheduleProactiveReconcile()
     }
 
     func weeklyStart(now: Date = .now, calendar: Calendar = .current) -> WeeklyStart? {
@@ -1045,18 +1047,16 @@ private struct RoutineLocalState: Codable {
 }
 
 extension Store {
-    private static let quietHoursKey = "Blot.Routines.QuietHours"
-
     var quietHours: QuietHours {
         get {
-            UserDefaults.standard.data(forKey: Self.quietHoursKey)
+            UserDefaults.standard.data(forKey: QuietHours.settingsKey)
                 .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
         }
         set {
             guard !usesFictionalIntentWorkspace,
                 let data = try? JSONEncoder().encode(newValue)
             else { return }
-            UserDefaults.standard.set(data, forKey: Self.quietHoursKey)
+            UserDefaults.standard.set(data, forKey: QuietHours.settingsKey)
         }
     }
 
@@ -1079,8 +1079,10 @@ extension Store {
 
     func channelAlerts(for channelID: UUID) -> ChannelAlerts {
         guard !locked, !identityMismatch, let origin = state.channels.first(where: { $0.id == channelID }),
-            origin.archived != true, origin.muteResults != true
+            origin.archived != true
         else { return .inBlotOnly }
+        if let saved = origin.alerts { return saved }
+        guard origin.muteResults != true else { return .inBlotOnly }
         if let saved = routineState(in: channelID).alerts { return saved }
         guard let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo else {
             return .inBlotOnly
@@ -1088,38 +1090,47 @@ extension Store {
         return Routine.migrating(returnCheck: rule, channelID: channelID, muted: false).alerts
     }
 
-    func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) {
-        guard !locked, !identityMismatch, !usesFictionalIntentWorkspace,
+    @discardableResult func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) -> Bool {
+        guard !locked, !identityMismatch, !away,
             let index = state.channels.firstIndex(where: { $0.id == channelID }),
             state.channels[index].archived != true,
             alerts == .inBlotOnly || state.channels[index].muteResults != true
-        else { return }
-        let origin = state.channels[index]
-        if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
-            let alert = CheckAlert.forChannel(alerts, preserving: rule.alert)
-            if rule.alert != alert {
-                var next = state
-                next.channels[index].onReturn?.alert = alert
-                guard checkpointState(next) else {
-                    issue = "Couldn’t save your alert preference."
-                    return
-                }
-                state = next
-                clearPublicChange(origin.repositoryCheck?.id)
-            }
+        else { return false }
+        if tour || sourceTour {
+            state.channels[index].alerts = alerts
+            return true
         }
-        var local = routineState(in: channelID)
-        local.alerts = alerts
-        guard saveRoutineState(local, in: channelID) else { return }
+        guard !usesFictionalIntentWorkspace else { return false }
+        let origin = state.channels[index]
+        let previous = origin.alerts ?? .inBlotOnly
+        var next = state
+        next.channels[index].alerts = alerts
+        if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
+            next.channels[index].onReturn?.alert = CheckAlert.forChannel(alerts, preserving: rule.alert)
+        }
+        guard checkpointState(next) else { return false }
+        state = next
+        if origin.onReturn?.alert != next.channels[index].onReturn?.alert {
+            clearPublicChange(origin.repositoryCheck?.id)
+        }
+        if (alerts.alertsForNeedsMe && !previous.alertsForNeedsMe)
+            || (alerts.alertsForChanges && !previous.alertsForChanges)
+        {
+            proactive.scheduler.markExistingWorkSeen(in: state, channelID: channelID)
+        }
         if alerts == .inBlotOnly {
             for alert in resultAlerts.values where alert.channel == channelID {
                 cancelResultAlert(alert.id)
             }
         }
+        return true
     }
 
     private func configuredCheckAlert(in channelID: UUID) -> CheckAlert? {
-        guard let alerts = routineState(in: channelID).alerts else { return nil }
+        guard
+            let alerts = state.channels.first(where: { $0.id == channelID })?.alerts
+                ?? routineState(in: channelID).alerts
+        else { return nil }
         return CheckAlert.forChannel(alerts)
     }
 

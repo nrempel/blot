@@ -28,7 +28,8 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         let tap = ReminderTap(
             identifier: Self.tapIdentifier(request.identifier),
             attempt: request.content.userInfo["attempt"] as? String,
-            version: request.content.userInfo["version"].map { $0 as? String ?? "" })
+            version: request.content.userInfo["version"].map { $0 as? String ?? "" },
+            proactiveKind: request.content.userInfo["kind"] as? String)
         DispatchQueue.main.async {
             if let tap { self.navigation.receive(tap) }
             completionHandler()
@@ -95,9 +96,14 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
                 assignmentID: notice.turn)
         else { return }
         let center = UNUserNotificationCenter.current()
+        let content = Self.content(notification, attempt: notice.attempt)
+        content.userInfo["kind"] =
+            notice.needsReview
+            ? ScheduledProactiveNotification.Kind.needsDecision.rawValue
+            : ScheduledProactiveNotification.Kind.workFinished.rawValue
         try await center.add(
             UNNotificationRequest(
-                identifier: notification.identifier, content: content(notification, attempt: notice.attempt),
+                identifier: notification.identifier, content: content,
                 trigger: nil))
         center.removePendingNotificationRequests(withIdentifiers: [notice.identifier])
         center.removeDeliveredNotifications(withIdentifiers: [notice.identifier])
@@ -120,15 +126,12 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 
     static var quietHours: QuietHours {
-        UserDefaults.standard.data(forKey: "Blot.Routines.QuietHours")
+        UserDefaults.standard.data(forKey: QuietHours.settingsKey)
             .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
     }
 
     private static func tapIdentifier(_ identifier: String) -> String {
         if let id = reminderID(identifier) { return id.uuidString }
-        if identifier.hasPrefix("assignment.") {
-            return "result." + String(identifier.dropFirst("assignment.".count))
-        }
         return identifier
     }
 
@@ -143,6 +146,7 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
         if let version { content.userInfo["version"] = version }
         return content
     }
+
 }
 
 /// Dialogs owned by a row or a pushed screen are invisible to the root

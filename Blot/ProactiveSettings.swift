@@ -1,6 +1,12 @@
 import SwiftUI
 import UserNotifications
 
+struct ProactiveUpdatesSettings: View {
+    let channelID: UUID
+
+    var body: some View { ProactiveSettingsView(channel: channelID) }
+}
+
 struct ProactiveSettingsView: View {
     let channel: UUID
 
@@ -13,21 +19,35 @@ struct ProactiveSettingsView: View {
 struct ChannelAlertsSection: View {
     @EnvironmentObject private var store: Store
     let channel: UUID
-    @State private var alerts = ChannelAlerts.inBlotOnly
+    @State private var requesting = false
     @State private var hours = QuietHours()
     @State private var notice: String?
 
+    private var alerts: ChannelAlerts { store.channelAlerts(for: channel) }
+
     var body: some View {
         Section {
-            Picker("Alerts", selection: Binding(get: { alerts }, set: changeAlerts)) {
-                ForEach(ChannelAlerts.allCases, id: \.self) { choice in
-                    Text(choice.label).tag(choice)
+            ForEach(ChannelAlerts.allCases, id: \.self) { choice in
+                Button {
+                    changeAlerts(choice)
+                } label: {
+                    HStack {
+                        Text(choice.label)
+                        Spacer()
+                        if choice == alerts { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    }
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier(identifier(for: choice))
+                .accessibilityAddTraits(choice == alerts ? [.isSelected] : [])
             }
+        } header: {
+            Text("Alerts")
         } footer: {
             Text(notice ?? "Updates and receipts stay in Blot even when notifications are off.")
         }
-        .disabled(store.identityMismatch || store.locked)
+        .disabled(requesting || store.identityMismatch || store.locked)
+        .deferReminderNavigation(while: requesting)
         Section {
             Toggle(
                 "Quiet hours",
@@ -50,29 +70,41 @@ struct ChannelAlertsSection: View {
         }
         .disabled(store.identityMismatch || store.locked)
         .onAppear {
-            alerts = store.channelAlerts(for: channel)
             hours = store.quietHours
         }
     }
 
     private func changeAlerts(_ selection: ChannelAlerts) {
-        store.setChannelAlerts(selection, for: channel)
-        alerts = store.channelAlerts(for: channel)
+        guard !requesting, selection != alerts else { return }
+        requesting = true
         notice = nil
-        guard alerts == selection, selection != .inBlotOnly, !store.usesFictionalIntentWorkspace else {
-            return
-        }
         Task {
-            let allowed = (try? await ReminderDelegate.requestDueAccess()) == true
-            guard alerts == selection, !allowed else { return }
-            notice = "Notifications are off. Your updates still appear in Blot."
+            defer { requesting = false }
+            do {
+                try await store.setChannelAlerts(selection, in: channel) {
+                    try await ReminderDelegate.requestDueAccess()
+                }
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
+
+    private func identifier(for choice: ChannelAlerts) -> String {
+        switch choice {
+        case .inBlotOnly: "alerts-in-blot-only"
+        case .whenItNeedsMe: "alerts-when-needs-me"
+        case .whenSomethingChanges: "alerts-when-changes"
         }
     }
 
     private func saveQuietHours() {
         store.quietHours = hours
         guard !store.usesFictionalIntentWorkspace else { return }
-        Task { await ReminderDelegate.enforceQuietHours() }
+        Task {
+            await ReminderDelegate.enforceQuietHours()
+            await store.reconcileProactiveUpdates()
+        }
     }
 
     private func time(start: Bool) -> Binding<Date> {
@@ -118,6 +150,68 @@ struct RoutineReceiptsSection: View {
 }
 
 extension ReminderDelegate {
+    static func postProactive(_ notice: ScheduledProactiveNotification, owner: UUID? = nil) async throws {
+        let content = Self.content(notice.payload)
+        var info = notice.userInfo
+        if let owner { info["owner"] = owner.uuidString }
+        content.userInfo = info
+        let trigger: UNNotificationTrigger?
+        if let parts = notice.calendarComponents() {
+            let calendarTrigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            guard calendarTrigger.nextTriggerDate() != nil else { return }
+            trigger = calendarTrigger
+        } else {
+            trigger = nil
+        }
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: notice.identifier, content: content, trigger: trigger))
+    }
+
+    static func cancelProactive(_ identifiers: [String]) {
+        guard !identifiers.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(
+            withIdentifiers: identifiers.filter { !$0.hasPrefix("assignment.") })
+    }
+
+    static func pendingProactiveIdentifiers(
+        for owner: UUID?, channels: Set<UUID>
+    ) async -> Set<String> {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let expectedOwner = owner?.uuidString
+        return Set(
+            requests.compactMap { request -> String? in
+                guard
+                    request.identifier.hasPrefix("proactive.")
+                        || (request.identifier.hasPrefix("assignment.")
+                            && request.content.userInfo["channel"] != nil)
+                else { return nil }
+                let requestOwner = request.content.userInfo["owner"] as? String
+                if requestOwner == expectedOwner { return request.identifier }
+                if requestOwner == nil,
+                    let channelRaw = request.content.userInfo["channel"] as? String,
+                    let channelID = UUID(uuidString: channelRaw),
+                    channels.contains(channelID)
+                {
+                    return request.identifier
+                }
+                return nil
+            }
+        )
+    }
+
+    static func pendingManualReminderIDs() async -> Set<UUID> {
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().compactMap {
+            reminderID($0.identifier)
+        }
+        let delivered = await center.deliveredNotifications().compactMap {
+            reminderID($0.request.identifier)
+        }
+        return Set(pending).union(delivered)
+    }
+
     private static let originalScheduleKey = "originalSchedule"
     private static let deferredRemindersKey = "Blot.Reminders.Deferred"
     @MainActor private static var reconcilingReminders = false

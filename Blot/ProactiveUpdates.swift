@@ -1,7 +1,11 @@
 import Foundation
 
-enum ChannelAlerts: String, Codable, CaseIterable, Equatable, Sendable {
+enum ChannelAlerts: String, Codable, CaseIterable, Equatable, Hashable, Sendable {
     case inBlotOnly, whenItNeedsMe, whenSomethingChanges
+
+    var isEnabled: Bool { self != .inBlotOnly }
+    var alertsForNeedsMe: Bool { allows(kind: .needsYou) }
+    var alertsForChanges: Bool { allows(kind: .resultReady) }
 
     var label: String {
         switch self {
@@ -27,6 +31,8 @@ enum ChannelAlerts: String, Codable, CaseIterable, Equatable, Sendable {
 }
 
 struct QuietHours: Codable, Equatable, Sendable {
+    static let settingsKey = "Blot.Routines.QuietHours"
+
     var enabled = false
     var startHour = 22
     var startMinute = 0
@@ -113,7 +119,7 @@ struct ProactiveNotification: Equatable, Sendable {
         return notification(kind: .reminderDue, id: id)
     }
 
-    private static func notification(kind: ProactiveAlertKind, id: UUID) -> Self {
+    fileprivate static func notification(kind: ProactiveAlertKind, id: UUID) -> Self {
         let prefix: String
         let body: String
         let level: InterruptionLevel
@@ -138,7 +144,402 @@ enum ProactiveRoute: Equatable, Sendable {
         case followUp(channelID: UUID, itemID: UUID)
     }
 
+    case workerThread(WorkerRoute)
     case open(Destination)
     case resolved(title: String, detail: String)
     case unavailable
+}
+
+/// A privacy-preserving local notification payload for a proactive update.
+/// Identifiers and userInfo contain only opaque UUIDs; notification text is fixed
+/// and never includes secrets, prompts, answers, or channel names.
+struct ScheduledProactiveNotification: Equatable, Hashable, Codable {
+    enum Kind: String, Codable, Equatable, Hashable, Sendable {
+        case workFinished = "work"
+        case needsDecision = "decision"
+        case dueReminder = "due"
+    }
+
+    let kind: Kind
+    let channelID: UUID
+    let itemID: UUID
+    let attemptID: UUID?
+    /// Nil means deliver immediately; non-nil schedules for that future due date.
+    let deliverAt: Date?
+    let deduplicationKey: String
+
+    var identifier: String {
+        kind == .dueReminder ? "proactive.due.\(itemID.uuidString)" : payload.identifier
+    }
+
+    var payload: ProactiveNotification {
+        ProactiveNotification.notification(kind: kind == .workFinished ? .resultReady : .needsYou, id: itemID)
+    }
+
+    var body: String { payload.body }
+    var isPassive: Bool { payload.interruptionLevel == .passive }
+
+    var userInfo: [String: String] {
+        var info = ["channel": channelID.uuidString, "kind": kind.rawValue]
+        if let attemptID { info["attempt"] = attemptID.uuidString }
+        return info
+    }
+
+    func calendarComponents(in timeZone: TimeZone = .current) -> DateComponents? {
+        guard let deliverAt else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        var parts = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: deliverAt)
+        parts.timeZone = timeZone
+        return parts
+    }
+
+    func tap() -> ReminderTap? {
+        ReminderTap(identifier: identifier, attempt: attemptID?.uuidString, proactiveKind: kind.rawValue)
+    }
+
+    static func parse(identifier: String) -> (kind: Kind, id: UUID)? {
+        guard identifier.hasPrefix("proactive.") else { return nil }
+        let rest = identifier.dropFirst("proactive.".count)
+        guard let dot = rest.firstIndex(of: ".") else { return nil }
+        let kindRaw = String(rest[..<dot])
+        let idRaw = String(rest[rest.index(after: dot)...])
+        guard let kind = Kind(rawValue: kindRaw), let id = UUID(uuidString: idRaw) else {
+            return nil
+        }
+        return (kind, id)
+    }
+}
+
+extension Workspace {
+    func proactiveRoute(for tap: ReminderTap) -> ProactiveRoute {
+        guard let kind = tap.proactiveKind else { return .unavailable }
+        switch kind {
+        case .workFinished:
+            for channel in channels {
+                guard let turn = channel.turns.first(where: { $0.id == tap.id }) else { continue }
+                if let attempt = tap.attempt,
+                    let worker = turn.workers.first(where: { $0.generation == attempt })
+                {
+                    return .workerThread(WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id))
+                }
+                return .open(.assignment(channelID: channel.id, turnID: turn.id))
+            }
+            return .unavailable
+
+        case .needsDecision:
+            for channel in channels {
+                guard let turn = channel.turns.first(where: { $0.id == tap.id }) else { continue }
+                if let attempt = tap.attempt,
+                    let worker = turn.workers.first(where: {
+                        $0.generation == attempt && [.blocked, .paused, .partial].contains($0.phase)
+                    })
+                {
+                    return .workerThread(WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id))
+                }
+                if let blocking = turn.workers.first(where: {
+                    [.blocked, .paused, .partial].contains($0.phase)
+                }) {
+                    return .workerThread(WorkerRoute(channel: channel.id, turn: turn.id, worker: blocking.id))
+                }
+                return .resolved(
+                    title: "Decision resolved", detail: "This assignment no longer needs a decision.")
+            }
+            return .unavailable
+
+        case .dueReminder:
+            for channel in channels {
+                if let item = channel.brief.first(where: { $0.reminderID == tap.id || $0.id == tap.id }) {
+                    guard item.kind == .commitment else { return .unavailable }
+                    if item.done {
+                        return .resolved(title: "Completed", detail: "That follow-up is already complete.")
+                    }
+                    return .open(.followUp(channelID: channel.id, itemID: item.id))
+                }
+                if let rule = channel.onReturn, rule.id == tap.id {
+                    return .open(.routine(channelID: channel.id, routineID: rule.id))
+                }
+            }
+            return .unavailable
+        }
+    }
+}
+
+/// Deterministic, portable planner for proactive local notifications.
+/// Handles per-channel alert levels, turn-level bundling, deduplication,
+/// and cancellation of resolved or disabled items without loading deferred history.
+struct ProactiveScheduler {
+    struct Plan: Equatable {
+        var schedule: [ScheduledProactiveNotification] = []
+        var cancel: [String] = []
+    }
+
+    private(set) var deliveredKeys = Set<String>()
+    private(set) var scheduled = [String: ScheduledProactiveNotification]()
+    private var suppressedManualDue = [String: Date]()
+
+    mutating func reset() {
+        deliveredKeys.removeAll()
+        scheduled.removeAll()
+        suppressedManualDue.removeAll()
+    }
+
+    mutating func claimAssignmentAlert(channelID: UUID, turn: Turn, now: Date) -> Bool {
+        let key = Self.assignmentKey(channelID: channelID, turn: turn)
+        if let notice = scheduled["assignment.\(turn.id.uuidString)"],
+            notice.deduplicationKey == key, let delivery = notice.deliverAt, delivery <= now
+        {
+            deliveredKeys.insert(key)
+        }
+        return deliveredKeys.insert(key).inserted
+    }
+
+    /// Record existing live turns as already seen so turning on alerts
+    /// or reopening the app never replays stale work.
+    mutating func markExistingWorkSeen(in workspace: Workspace, channelID: UUID? = nil) {
+        for channel in workspace.channels {
+            if let channelID, channel.id != channelID { continue }
+            for turn in channel.liveTurns {
+                if let decisionKey = Self.decisionKey(channelID: channel.id, turn: turn) {
+                    deliveredKeys.insert(decisionKey.key)
+                }
+                if let workKey = Self.workFinishedKey(channelID: channel.id, turn: turn) {
+                    deliveredKeys.insert(workKey.key)
+                }
+            }
+        }
+    }
+
+    mutating func evaluate(
+        workspace: Workspace,
+        now: Date,
+        inBackground: Bool = false,
+        suppressedTurns: Set<UUID> = [],
+        suppressedReminders: Set<UUID> = [],
+        existingPendingIdentifiers: Set<String> = [],
+        quietHours: QuietHours = QuietHours(),
+        calendar: Calendar = .current
+    ) -> Plan {
+        func delivery(_ due: Date) -> Date? {
+            quietHours.reminderDelivery(after: max(due, now), calendar: calendar).flatMap {
+                $0 > now ? $0 : nil
+            }
+        }
+
+        // Any previously scheduled timed notification whose delivery time has passed
+        // has already been delivered by the OS; record it so it never fires again.
+        for (identifier, previous) in scheduled {
+            if let deliverAt = previous.deliverAt, deliverAt <= now {
+                deliveredKeys.insert(previous.deduplicationKey)
+                scheduled.removeValue(forKey: identifier)
+            }
+        }
+        for (key, dueDate) in suppressedManualDue where dueDate <= now {
+            deliveredKeys.insert(key)
+            suppressedManualDue.removeValue(forKey: key)
+        }
+
+        var desired = [String: ScheduledProactiveNotification]()
+
+        for channel in workspace.channels where channel.archived != true {
+            let alerts = channel.alerts ?? .inBlotOnly
+            guard alerts.isEnabled else { continue }
+
+            // 1. Due reminders and routines (part of "Needs you" items).
+            if alerts.alertsForNeedsMe {
+                for item in channel.upcoming {
+                    guard let dueDate = item.due else { continue }
+                    let key =
+                        "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
+                    if suppressedReminders.contains(item.reminderID) {
+                        if dueDate <= now {
+                            deliveredKeys.insert(key)
+                            suppressedManualDue.removeValue(forKey: key)
+                        } else {
+                            suppressedManualDue[key] = dueDate
+                        }
+                        continue
+                    }
+                    suppressedManualDue.removeValue(forKey: key)
+                    if dueDate <= now, !inBackground, workspace.selected == channel.id {
+                        deliveredKeys.insert(key)
+                        continue
+                    }
+                    let notice = ScheduledProactiveNotification(
+                        kind: .dueReminder,
+                        channelID: channel.id,
+                        itemID: item.reminderID,
+                        attemptID: nil,
+                        deliverAt: delivery(dueDate),
+                        deduplicationKey: key
+                    )
+                    desired[notice.identifier] = notice
+                }
+
+                if let rule = channel.onReturn, let nextRun = rule.next {
+                    let effectiveDue = max(nextRun, rule.pausedUntil ?? .distantPast)
+                    let key =
+                        "due.routine.\(channel.id.uuidString).\(rule.id.uuidString).\(Int(effectiveDue.timeIntervalSince1970))"
+                    if effectiveDue <= now, !inBackground, workspace.selected == channel.id {
+                        deliveredKeys.insert(key)
+                    } else {
+                        let notice = ScheduledProactiveNotification(
+                            kind: .dueReminder,
+                            channelID: channel.id,
+                            itemID: rule.id,
+                            attemptID: nil,
+                            deliverAt: delivery(effectiveDue),
+                            deduplicationKey: key
+                        )
+                        desired[notice.identifier] = notice
+                    }
+                }
+            }
+
+            // 2. Assigned work finished & needs decision.
+            // Scan only liveTurns so lazy history is never loaded from disk.
+            let viewingInForeground = !inBackground && workspace.selected == channel.id
+            if viewingInForeground {
+                for turn in channel.liveTurns {
+                    if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    if let info = Self.workFinishedKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                }
+                continue
+            }
+
+            for turn in channel.liveTurns {
+                if suppressedTurns.contains(turn.id) {
+                    if let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    if let info = Self.workFinishedKey(channelID: channel.id, turn: turn) {
+                        deliveredKeys.insert(info.key)
+                    }
+                    continue
+                }
+
+                if alerts.alertsForNeedsMe, let info = Self.decisionKey(channelID: channel.id, turn: turn) {
+                    let notice = ScheduledProactiveNotification(
+                        kind: .needsDecision,
+                        channelID: channel.id,
+                        itemID: turn.id,
+                        attemptID: info.attempt,
+                        deliverAt: delivery(now),
+                        deduplicationKey: info.key
+                    )
+                    desired[notice.identifier] = notice
+                }
+
+                if alerts.alertsForChanges, channel.muteResults != true,
+                    let info = Self.workFinishedKey(channelID: channel.id, turn: turn)
+                {
+                    let notice = ScheduledProactiveNotification(
+                        kind: .workFinished,
+                        channelID: channel.id,
+                        itemID: turn.id,
+                        attemptID: info.attempt,
+                        deliverAt: delivery(now),
+                        deduplicationKey: info.key
+                    )
+                    desired[notice.identifier] = notice
+                }
+            }
+        }
+
+        var plan = Plan()
+
+        // Cancel previously scheduled (or persisted across relaunch) notifications
+        // that are no longer desired.
+        let tracked = Set(scheduled.keys).union(existingPendingIdentifiers)
+        for identifier in tracked.sorted()
+        where desired[identifier].map({ deliveredKeys.contains($0.deduplicationKey) }) ?? true {
+            plan.cancel.append(identifier)
+            scheduled.removeValue(forKey: identifier)
+        }
+
+        // Schedule new or updated notifications, skipping duplicates.
+        for identifier in desired.keys.sorted() {
+            guard let notice = desired[identifier] else { continue }
+            if deliveredKeys.contains(notice.deduplicationKey) { continue }
+            if scheduled[identifier] == notice { continue }
+            plan.schedule.append(notice)
+            if notice.deliverAt == nil {
+                deliveredKeys.insert(notice.deduplicationKey)
+                scheduled.removeValue(forKey: identifier)
+            } else {
+                scheduled[identifier] = notice
+            }
+        }
+
+        return plan
+    }
+
+    private static func decisionKey(channelID: UUID, turn: Turn) -> (attempt: UUID, key: String)? {
+        guard
+            let lead = turn.workers.first(where: { $0.phase == .blocked })
+                ?? turn.workers.first(where: { $0.phase == .paused })
+                ?? turn.workers.first(where: { $0.phase == .partial })
+        else { return nil }
+        return (
+            attempt: lead.generation,
+            key: assignmentKey(channelID: channelID, turn: turn)
+        )
+    }
+
+    private static func workFinishedKey(channelID: UUID, turn: Turn) -> (attempt: UUID, key: String)? {
+        guard !turn.workers.isEmpty, turn.workers.allSatisfy({ $0.phase == .finished }),
+            let lead = turn.workers.first
+        else { return nil }
+        return (
+            attempt: lead.generation,
+            key: assignmentKey(channelID: channelID, turn: turn)
+        )
+    }
+
+    private static func assignmentKey(channelID: UUID, turn: Turn) -> String {
+        let generations = turn.workers.map(\.generation.uuidString).sorted().joined(separator: ",")
+        return "assignment.\(channelID.uuidString).\(turn.id.uuidString).\(generations)"
+    }
+}
+
+/// The notification hooks proactive updates use. Checks replace them.
+struct ProactiveDesk {
+    var scheduler = ProactiveScheduler()
+    var reconcile: Task<Void, Never>?
+    var post: (ScheduledProactiveNotification, UUID?) async throws -> Void = { notice, owner in
+        #if os(iOS)
+            try await ReminderDelegate.postProactive(notice, owner: owner)
+        #endif
+    }
+    var cancel: ([String]) -> Void = { identifiers in
+        #if os(iOS)
+            ReminderDelegate.cancelProactive(identifiers)
+        #endif
+    }
+    var pending: (UUID?, Set<UUID>) async -> Set<String> = { owner, channels in
+        #if os(iOS)
+            await ReminderDelegate.pendingProactiveIdentifiers(for: owner, channels: channels)
+        #else
+            []
+        #endif
+    }
+    var manualReminders: () async -> Set<UUID> = {
+        #if os(iOS)
+            await ReminderDelegate.pendingManualReminderIDs()
+        #else
+            []
+        #endif
+    }
+    var authorized: () async -> Bool = {
+        #if os(iOS)
+            await ReminderDelegate.canPostCheck()
+        #else
+            true
+        #endif
+    }
+    var now: () -> Date = { Date() }
 }
