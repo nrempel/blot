@@ -260,13 +260,6 @@ struct CameraImage: Codable, Equatable, Sendable {
 #if os(iOS)
     import SwiftUI
 
-    struct DocumentChoice: Identifiable {
-        let id: UUID
-        let url: URL
-        let channel: UUID
-        let owner: UUID?
-    }
-
     struct DocumentImport: View {
         let choice: DocumentChoice
         @EnvironmentObject private var store: Store
@@ -486,12 +479,6 @@ struct CameraImage: Codable, Equatable, Sendable {
                 return SelectedPhoto(bytes: bytes)
             }
         }
-    }
-
-    struct PhotoChoice: Identifiable {
-        let id: UUID
-        let channel: UUID
-        let owner: UUID?
     }
 
     struct PhotoReview: View {

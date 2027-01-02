@@ -53,128 +53,18 @@ enum GmailOffer {
 
 /// Mail bodies as bounded plain text.
 enum MailText {
-    private static let skipped: Set<String> = [
-        "script", "style", "head", "title", "template", "noscript", "svg", "math", "object", "iframe",
-        "select", "textarea",
-    ]
-    private static let breaking: Set<String> = [
-        "br", "p", "div", "tr", "li", "ul", "ol", "table", "blockquote", "hr", "pre", "section", "article",
-        "header", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
-    ]
-    private static let named: [String: String] = [
-        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "ndash": "–",
-        "mdash": "—", "hellip": "…", "copy": "©", "rsquo": "’", "lsquo": "‘", "rdquo": "”", "ldquo": "“",
-    ]
-
     /// True when a body that claims to be plain text is an HTML document.
     static func marked(_ text: String) -> Bool {
         let start = text.prefix(512).lowercased().drop { $0.isWhitespace }
         return start.hasPrefix("<!doctype html") || start.hasPrefix("<html")
     }
 
-    /// The text a reader would see. Markup, comments, scripts, styles,
-    /// embedded objects and every attribute, including link targets and
-    /// image addresses, are dropped. One pass: decoded text is never read
-    /// as markup again.
+    /// The text a reader would see, by the same rules as a web page Blot
+    /// opens: markup, comments, scripts, styles, embedded objects, hidden
+    /// elements and every attribute, including link targets and image
+    /// addresses, are dropped.
     static func plain(_ html: String) -> String {
-        let source = Array(html.unicodeScalars.prefix(1_000_000))
-        var out = String.UnicodeScalarView()
-        var index = 0
-        func starts(_ text: String, at start: Int) -> Bool {
-            let wanted = Array(text.unicodeScalars)
-            guard start + wanted.count <= source.count else { return false }
-            return zip(source[start...], wanted).allSatisfy { $0.properties.lowercaseMapping == String($1) }
-        }
-        func find(_ text: String, from start: Int) -> Int? {
-            guard let first = text.unicodeScalars.first else { return nil }
-            var at = start
-            while at < source.count {
-                if source[at].properties.lowercaseMapping == String(first), starts(text, at: at) { return at }
-                at += 1
-            }
-            return nil
-        }
-        /// The index after the `>` that ends a tag, honouring quoted attributes.
-        func close(from start: Int) -> Int? {
-            var at = start
-            var quote: Unicode.Scalar?
-            while at < source.count {
-                let scalar = source[at]
-                if let open = quote {
-                    if scalar == open { quote = nil }
-                } else if scalar == "\"" || scalar == "'" {
-                    quote = scalar
-                } else if scalar == ">" {
-                    return at + 1
-                }
-                at += 1
-            }
-            return nil
-        }
-        while index < source.count {
-            let scalar = source[index]
-            if scalar == "<" {
-                if starts("<!--", at: index) {
-                    // An unfinished comment hides the rest, as a mail reader would.
-                    index = find("-->", from: index + 4).map { $0 + 3 } ?? source.count
-                    continue
-                }
-                var at = index + 1
-                let closing = at < source.count && source[at] == "/"
-                if closing { at += 1 }
-                var name = ""
-                while at < source.count, source[at].isASCII,
-                    source[at].properties.isAlphabetic || (!name.isEmpty && ("0"..."9").contains(source[at])),
-                    name.count < 16
-                {
-                    name.append(Character(source[at]))
-                    at += 1
-                }
-                name = name.lowercased()
-                let declaration =
-                    at == index + 1 && at < source.count && (source[at] == "!" || source[at] == "?")
-                guard !name.isEmpty || declaration else {
-                    out.append(scalar)
-                    index += 1
-                    continue
-                }
-                guard let end = close(from: at) else {
-                    index = source.count
-                    continue
-                }
-                index = end
-                if !closing, skipped.contains(name) {
-                    let after = find("</" + name, from: index).flatMap { close(from: $0) }
-                    index = after ?? source.count
-                    out.append(" ")
-                } else if breaking.contains(name) {
-                    // Rows and list items break once, where they open.
-                    if !closing || !["li", "tr", "br", "hr"].contains(name) { out.append("\n") }
-                } else if name == "td" || name == "th" {
-                    out.append(" ")
-                }
-                continue
-            }
-            if scalar == "&", let end = source[index...].prefix(12).firstIndex(of: ";") {
-                let entity = String(String.UnicodeScalarView(source[(index + 1)..<end]))
-                var decoded = named[entity]
-                if entity.hasPrefix("#") {
-                    let digits = entity.dropFirst()
-                    let value =
-                        digits.lowercased().hasPrefix("x")
-                        ? UInt32(digits.dropFirst(), radix: 16) : UInt32(digits, radix: 10)
-                    decoded = value.flatMap(Unicode.Scalar.init).map { String(Character($0)) }
-                }
-                if let decoded {
-                    out.append(contentsOf: decoded.unicodeScalars)
-                    index = end + 1
-                    continue
-                }
-            }
-            out.append(scalar)
-            index += 1
-        }
-        return tidy(String(out))
+        tidy(PageText.readable(html: String(String.UnicodeScalarView(html.unicodeScalars.prefix(1_000_000)))))
     }
 
     /// Single spaces, trimmed lines and at most one blank line in a row.

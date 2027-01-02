@@ -4,7 +4,6 @@ import SwiftUI
 /// only in a build whose own Google client turned Gmail on.
 struct GmailConnection: View {
     @EnvironmentObject private var store: Store
-    @State private var consent = false
 
     var body: some View {
         Section {
@@ -28,8 +27,12 @@ struct GmailConnection: View {
                     )
                     .accessibilityIdentifier("gmail-account")
                 }
-                Button("Connect Gmail…", systemImage: "envelope") { consent = true }
-                    .disabled(store.googleBusy).accessibilityIdentifier("gmail-connect")
+                NavigationLink {
+                    GmailConsent(channel: store.channel.id, pushed: true)
+                } label: {
+                    Label("Connect Gmail…", systemImage: "envelope")
+                }
+                .disabled(store.googleBusy).accessibilityIdentifier("gmail-connect")
             }
         } header: {
             Text("Connections · Gmail")
@@ -38,19 +41,18 @@ struct GmailConnection: View {
                 "Read-only mail through your own Google client. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Disconnect the account under Google Calendar above. Real Gmail sign-in is not yet verified on a physical iPhone."
             )
         }
-        .sheet(isPresented: $consent) { GmailConsent(channel: store.channel.id) }
     }
 }
 
 /// Shown above the draft only while it names Gmail and this channel reads none.
 struct GmailOfferBar: View {
     @EnvironmentObject private var store: Store
-    @State private var consent = false
+    let review: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Button("Read your Gmail…", systemImage: "envelope") { consent = true }
-                .font(.subheadline.weight(.medium)).buttonStyle(.bordered)
+            Button("Read your Gmail…", systemImage: "envelope") { review() }
+                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("gmail-offer")
                 .accessibilityHint("Review what Blot would read. Your draft stays unsent.")
             Spacer(minLength: 0)
@@ -61,7 +63,6 @@ struct GmailOfferBar: View {
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("Not for this channel")
         }
-        .sheet(isPresented: $consent) { GmailConsent(channel: store.channel.id) }
     }
 }
 
@@ -71,11 +72,21 @@ struct GmailConsent: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let channel: UUID
+    /// Shown inside channel settings’ own navigation instead of as a sheet.
+    var pushed = false
     @State private var problem: String?
     @State private var signIn = MicrosoftSignIn()
 
     var body: some View {
-        NavigationStack {
+        if pushed {
+            page
+        } else {
+            NavigationStack { page.toolbar { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    private var page: some View {
+        Group {
             List {
                 Section {
                     Label("Messages that match a search", systemImage: "magnifyingglass")
@@ -128,7 +139,6 @@ struct GmailConsent: View {
                 }
             }
             .navigationTitle("Gmail").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel") { dismiss() } }
         }
     }
 

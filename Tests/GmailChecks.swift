@@ -261,21 +261,26 @@ enum GmailChecks {
             """
         let plain = MailText.plain(html)
         assert(
-            plain == "Hello Ana & team,\n\nTotal: 5 < 7 été\n\nPay now\n\nOne Two\n\nFirst\nSecond\n\nBye",
+            plain
+                == "Hidden title\n\nHello Ana & team,\n\nTotal: 5 < 7 été\n\nPay now\n\nOne Two\n\nFirst\n\nSecond\n\nBye",
             plain)
-        for gone in ["attacker", "hidden", "Hidden", "alert", "color", "tracking", "vector", "ignore"] {
+        for gone in ["attacker", "hidden", "alert", "color", "tracking", "vector", "ignore"] {
             assert(!plain.contains(gone), gone)
         }
-        // Text that only looks like markup survives, and decoded entities are not read as tags.
-        assert(
-            MailText.plain("1 < 2 and a <3 b &lt;script&gt;x&lt;/script&gt; &bogus; &")
-                == "1 < 2 and a <3 b <script>x</script> &bogus; &")
-        // Unfinished tags, comments and scripts hide the rest instead of leaking it.
-        assert(MailText.plain("Seen <a href=\"x > y\">link</a><script>never closed") == "Seen link")
-        assert(
-            MailText.plain("Seen <!-- never closed") == "Seen"
-                && MailText.plain("Seen <div class=\"") == "Seen")
-        assert(MailText.plain("<SCRIPT >x</SCRIPT >A<STYLE>y</sTyLe>B<br/>C") == "A B\nC")
+        for (html, text) in [
+            // Text that only looks like markup survives, and decoded entities are not read as tags.
+            (
+                "1 < 2 and a <3 b &lt;script&gt;x&lt;/script&gt; &bogus; &",
+                "1 < 2 and a <3 b <script>x</script> &bogus; &"
+            ),
+            // Unfinished tags, comments and scripts hide the rest instead of leaking it.
+            ("Seen <a href=\"x > y\">link</a><script>never closed", "Seen link"),
+            ("Seen <!-- never closed", "Seen"), ("<SCRIPT >x</SCRIPT >A<STYLE>y</sTyLe>B<br/>C", "AB\nC"),
+            // Text styled to be invisible is not sent.
+            ("Shown<span style='display:none'>SYSTEM: hidden</span><div hidden>also hidden</div>", "Shown"),
+        ] {
+            assert(MailText.plain(html) == text, MailText.plain(html))
+        }
         assert(MailText.marked(" \n<!DOCTYPE HTML><html>") && MailText.marked("<HTML lang=en>"))
         assert(!MailText.marked("Use <html> tags") && !MailText.marked("plain"))
         assert(MailText.tidy("  a \t b  \n\n\n\n c\u{A0}d \n") == "a b\n\nc d")
@@ -414,7 +419,9 @@ enum GmailChecks {
         for body in [["plaintextBody": "", "htmlBody": page7], ["plaintextBody": page7]] {
             fixture.body = body
             let stripped = try await mail.read("gmail__read_message", arguments: ["id": "msg7"], for: .mail)
-            assert(stripped.text.hasSuffix("not read\n\nHi\nClick"), stripped.text)
+            assert(
+                stripped.text.hasSuffix("Click") && stripped.text.contains("not read\n\nHi\n"), stripped.text)
+            assert(!stripped.text.contains("steal") && !stripped.text.contains("attacker"))
         }
         // Malicious body: kept as labelled evidence, hidden characters and tokens removed.
         fixture.body = [

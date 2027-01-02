@@ -19,6 +19,11 @@ BLOT_BUNDLE_ID = com.example.blot
 // above. Follow docs/gmail.md first: the client must allow gmail.readonly.
 // BLOT_GOOGLE_GMAIL_ENABLED = YES
 
+// Optional: enable read-only private GitHub with your own GitHub App
+// registration (see docs/providers.md). The client ID is public, not a secret.
+// BLOT_GITHUB_CLIENT_ID = Iv23liYourClientID
+// BLOT_GITHUB_APP_SLUG = your-app-slug
+
 // Uncomment to build optional iCloud sync. It needs a paid team and an iCloud
 // container for this bundle ID. See docs/sync.md.
 // BLOT_ICLOUD_SYNC = YES
