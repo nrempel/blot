@@ -1440,24 +1440,26 @@ struct Worker: Codable, Identifiable, Equatable {
     mutating func citePages() {
         guard !answer.isEmpty, webAnswer?.plain != answer else { return }
         var links = [WebAnswer.Part]()
-        var addresses = Set<String>()
+        var addresses = [String]()
         for reading in readings ?? [] where reading.instruction == instructions.count - 1 {
             guard let page = reading.page, page.failure == nil, page.status == 200, let address = page.url,
                 let (url, host) = PageReader.destination(address), url.absoluteString == address,
-                host == page.host, addresses.insert(address).inserted
+                host == page.host, !addresses.contains(address)
             else { continue }
+            addresses.append(address)
             let title = page.pageTitle ?? Self.pageName(url, number: links.count + 1)
             links.append(.init(text: host, link: url, pageTitle: title))
         }
         guard !links.isEmpty else { return }
         // A channel preference may add another line after a cited sentence.
         let prose = answer.components(separatedBy: "\n").compactMap {
-            Self.removingPageSuffix(from: $0, addresses: addresses)
+            Self.citingPageSuffix(in: $0, addresses: addresses)
         }.joined(separator: "\n")
         var parts = [WebAnswer.Part]()
         if !prose.isEmpty { parts.append(.init(text: prose + "\n\n", link: nil)) }
         for (index, link) in links.enumerated() {
             if index > 0 { parts.append(.init(text: "\n", link: nil)) }
+            if links.count > 1 { parts.append(.init(text: "[\(index + 1)] ", link: nil)) }
             parts.append(link)
         }
         let cited = WebAnswer(parts: parts)
@@ -1477,19 +1479,26 @@ struct Worker: Codable, Identifiable, Equatable {
 
     /// Only a standalone parenthesized receipt address at the end of a line is redundant.
     /// Leave Markdown, inline URLs and even slightly different addresses as inert prose.
-    private static func removingPageSuffix(from line: String, addresses: Set<String>) -> String? {
+    private static func citingPageSuffix(in line: String, addresses: [String]) -> String? {
         guard let last = line.lastIndex(where: { !$0.isWhitespace }) else { return line }
         let end = ".!?".contains(line[last]) ? last : line.index(after: last)
         var body = line[..<end]
-        while let address = addresses.first(where: { body.hasSuffix("(" + $0 + ")") }) {
-            let prefix = body.dropLast(address.count + 2)
+        var references = [Int]()
+        while let index = addresses.firstIndex(where: { body.hasSuffix("(" + $0 + ")") }) {
+            let prefix = body.dropLast(addresses[index].count + 2)
             guard prefix.isEmpty || prefix.last?.isWhitespace == true else { break }
+            if !references.contains(index) { references.append(index) }
             body = prefix
             while body.last?.isWhitespace == true { body = body.dropLast() }
         }
-        guard body.endIndex != end else { return line }
-        if body.isEmpty { return nil }
-        return String(body) + line[end...]
+        guard !references.isEmpty else { return line }
+        // Keep each claim tied to its source even if pages were opened in a different order.
+        var text = String(body)
+        if addresses.count > 1 {
+            if !text.isEmpty { text += " " }
+            text += references.reversed().map { "[\($0 + 1)]" }.joined(separator: " ")
+        }
+        return text.isEmpty ? nil : text + line[end...]
     }
 
     mutating func recordRead(_ receipt: ConnectorReceipt) {

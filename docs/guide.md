@@ -240,7 +240,7 @@ The first time ChatGPT asks, nothing is opened. The thread shows **Let Blot open
 
 When it’s on, your iPhone fetches the page itself. It only opens addresses you wrote or attached, over HTTPS, on public sites. It sends no cookies or sign-in, doesn’t run scripts and can’t fill in forms. Pages over 2 MB, downloads and anything on your local network are refused. ChatGPT can read up to five pages for each request, and each one is another request on your plan.
 
-The answer ends with one link for each page Blot read. Tap a label like **Opening hours · museum.example.org ↗** to check the source. The site’s address appears alongside the page title or a short label. Page text can be wrong or written to mislead, so check anything important against the page.
+The answer ends with one link for each page Blot read. Tap a label like **Opening hours · museum.example.org ↗** to check the source. The site’s address appears alongside the page title or a short label. When there are several pages, match a number like **[2]** in the answer to the numbered link. Page text can be wrong or written to mislead, so check anything important against the page.
 
 Expand the assignment to see a receipt for every attempt, including the address, status and size, or why it couldn’t be opened. If the page redirected, or wasn’t read, the receipt also lists every site that was contacted. Blot opens the address exactly as you wrote it.
 

@@ -932,19 +932,27 @@ struct WebPageChecks {
         var worker = Worker(title: "Main", instructions: ["Check the museum hours."], phase: .finished)
         worker.recordTool(now, page: page)
         worker.recordTool(now, page: page)
+        // A separate line after the source (for example a channel preference) survives.
+        var single = worker
+        single.answer = "It opens at 10 (\(address)).\n[short answer]"
+        single.citePages()
+        assert(single.webAnswer?.parts.first?.text == "It opens at 10.\n[short answer]\n\n")
+        assert(single.webAnswer?.parts.compactMap(\.link).count == 1)
+
+        // Cite Sunday first even though its receipt came last.
         worker.recordTool(now, page: sunday)
         let evidence = worker.readings
-        worker.answer = "It opens at 10 (\(address))."
+        worker.answer = "Sunday at noon (\(other)).\nSaturday at 10 (\(address))."
         worker.citePages()
         let web = worker.webAnswer!
         let links = web.parts.compactMap(\.link)
         assert(links.map(\.absoluteString) == [address, other])
+        let prose = "Sunday at noon [2].\nSaturday at 10 [1].\n\n"
         assert(
-            worker.answer
-                == "It opens at 10.\n\nmuseum.example.org (\(address))\nmuseum.example.org (\(other))")
+            worker.answer == prose + "[1] museum.example.org (\(address))\n[2] museum.example.org (\(other))")
         assert(worker.readings == evidence && web.plain == worker.answer)
         let visible =
-            "It opens at 10.\n\nHours & tickets · museum.example.org ↗\nOpening hours · museum.example.org ↗"
+            prose + "[1] Hours & tickets · museum.example.org ↗\n[2] Opening hours · museum.example.org ↗"
         assert(String(web.cited.characters) == visible)
         let claims = EvidenceClaim.inAnswer(worker.answer, worker: worker)
         assert(claims.map(\.text).joined() == visible && claims.compactMap(\.url) == links)
@@ -955,11 +963,6 @@ struct WebPageChecks {
         assert(saved.webAnswer == web && saved.readings == evidence)
         worker.citePages()
         assert(worker.webAnswer == web && worker.answer == web.plain)
-
-        // A separate line after the source (for example a channel preference) survives.
-        worker.answer = "It opens at 10 (\(address)).\n[short answer]"
-        worker.citePages()
-        assert(worker.webAnswer?.parts.first?.text == "It opens at 10.\n[short answer]\n\n")
 
         // Model text never supplies a destination, even when the host looks familiar.
         for prose in [
@@ -976,9 +979,9 @@ struct WebPageChecks {
             assert(result.parts.first == .init(text: prose + "\n\n", link: nil))
             assert(result.cited.runs.compactMap(\.link) == links)
         }
-        worker.answer = "Hours vary.\n(\(other)) (\(address))"
+        worker.answer = "Hours vary (\(other)) (\(address))"
         worker.citePages()
-        assert(worker.webAnswer?.parts.first?.text == "Hours vary.\n\n")
+        assert(worker.webAnswer?.parts.first?.text == "Hours vary [2] [1]\n\n")
 
         // A previous read, a failed read and an untrusted receipt cannot authorize a link.
         var retry = Worker(title: "Main", instructions: ["Check the museum hours."])
