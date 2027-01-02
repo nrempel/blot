@@ -5,16 +5,15 @@ import Foundation
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try await checkComposerSend(in: folder.appendingPathComponent("Send"))
-        try await checkInterruptAnswer(
-            in: folder.appendingPathComponent("Interrupt"), partial: "Friday evening")
-        try await checkInterruptAnswer(in: folder.appendingPathComponent("Waiting"), partial: "")
+        try await checkOverlappingAnswers(in: folder.appendingPathComponent("Writing"), partial: "Friday")
+        try await checkOverlappingAnswers(in: folder.appendingPathComponent("Waiting"), partial: "")
         checkDraftContinuity(in: folder.appendingPathComponent("Drafts"))
         try checkLabels()
         checkExplicitRouting(in: folder.appendingPathComponent("Routing"))
         print("Composer target, draft continuity, independent sends and explicit routing passed")
     }
 
-    private static func checkInterruptAnswer(in folder: URL, partial: String) async throws {
+    private static func checkOverlappingAnswers(in folder: URL, partial: String) async throws {
         let store = Store(localFolder: folder)
         store.accountStatus = .enabled("Fixture")
         store.model = "Current"
@@ -23,30 +22,55 @@ import Foundation
         store.channel.draft = first
         store.submit()
         try await Responses.waitFor { Responses.calls[first] != nil }
-        assert(store.channel.answerToInterrupt?.instructions == [first])
+        let original = store.channel.workers[0]
         if !partial.isEmpty {
             Responses.calls[first]?.deliver(partial)
             try await Responses.waitFor { store.channel.composerStopAnswer != nil }
         }
         store.channel.draft = second
         assert(store.channel.composerStopAnswer == nil)
-        store.submit()
-        store.submit()
+        store.state.planPause = .limit
+        store.sendFromComposer()
+        assert(store.channel.draft == second && store.channel.runningCount == 1)
+        store.state.planPause = nil
+        store.sendFromComposer()
+        store.sendFromComposer()
         try await Responses.waitFor { Responses.calls[second] != nil }
         let context = [first, partial, second].filter { !$0.isEmpty }
         assert(Responses.calls[second]?.input.suffix(context.count).compactMap { $0["content"] } == context)
-        var privateChannel = store.channel
-        privateChannel.recentMessages = false
-        assert(privateChannel.automaticHistory(for: privateChannel.turns[1].workers[0]).isEmpty)
         assert(store.channel.turns.map(\.prompt) == [first, second] && store.channel.draft.isEmpty)
-        let turn = store.channel.turns[0]
-        assert(turn.workers[0].stoppedOnRequest && turn.workers[0].isConversationContext)
-        assert(WorkStatus(turn: turn).statusLine == "Stopped · just now")
-        assert(WorkStatus.missingCoverageSummary(for: turn) == nil)
-        Responses.finish(first, "Stale")
+        assert(store.channel.runningCount == 2 && store.channel.workers[0].generation == original.generation)
+        let snapshot = store.channel
+        let next = snapshot.workers[1]
+        let history = snapshot.automaticHistory(for: next, includeWriting: true)
+        assert(history.map(\.answer) == [partial])
+        var privateState = store.state
+        privateState.channels[0].recentMessages = false
+        assert(privateState.channels[0].automaticHistory(for: next, includeWriting: true).isEmpty)
+        assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)
+        privateState = store.state
+        privateState.channels[0].turns[0].omitFromContext = true
+        assert(privateState.channels[0].automaticHistory(for: next, includeWriting: true).isEmpty)
+        assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)
+        privateState = store.state
+        privateState.channels[0].turns[0].workers[0].generation = UUID()
+        assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)
+        if !partial.isEmpty {
+            privateState = store.state
+            privateState.channels[0].turns[0].workers[0].answer = "Replaced answer"
+            assert((try? privateState.checkContext(for: next, from: snapshot, history: history)) == nil)
+        }
+
+        store.channel.draft = "My next question"
+        Responses.finish(first, " evening")
+        try await Responses.waitFor { store.channel.runningCount == 1 }
+        // A later tool call revalidates the snapshot after the first reply grew.
+        try Responses.calls[second]!.readClock(Date())
         Responses.finish(second, "Train at six")
         try await Responses.waitFor { store.channel.runningCount == 0 }
-        assert(store.channel.turns.flatMap(\.workers).map(\.answer) == [partial, "Train at six"])
+        assert(store.channel.workers.allSatisfy { $0.phase == .finished })
+        assert(store.channel.workers.map(\.answer) == [partial + " evening", "Train at six"])
+        assert(store.channel.draft == "My next question")
     }
 
     private static func checkComposerSend(in folder: URL) async throws {

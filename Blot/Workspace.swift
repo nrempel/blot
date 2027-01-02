@@ -819,7 +819,14 @@ struct Channel: Codable, Identifiable {
             turns[..<end].reversed().lazy.filter { !$0.isComposerProposal }.prefix(6).reversed())
     }
 
-    func recentExchanges(before worker: UUID? = nil, excludingSources links: [ResultLink] = []) -> [Worker] {
+    func contextWorkers(in turn: Turn, includeWriting: Bool) -> [Worker] {
+        if includeWriting, let writing = writingAnswer(in: turn) { return [writing] }
+        return turn.workers.filter(\.isConversationContext)
+    }
+
+    func recentExchanges(
+        before worker: UUID? = nil, excludingSources links: [ResultLink] = [], includeWriting: Bool = false
+    ) -> [Worker] {
         guard usesRecentMessages else { return [] }
         // A format example replaces its entire source. With a paired review,
         // quoting either answer must not pull the other back in through history.
@@ -829,22 +836,24 @@ struct Channel: Codable, Identifiable {
                     $0.channel == id && $0.turn == turn.id
                         && ($0.formatSample == true || $0.ending == true || turn.workers.count == 2)
                 }
-        }.flatMap(\.workers).filter(\.isConversationContext)
+        }.flatMap { contextWorkers(in: $0, includeWriting: includeWriting) }
     }
 
     /// Submitting a new question appends a turn after the preview. Revising
     /// or retrying edits a turn in place, so use the current preview as a
     /// second bound. Never introduce later conversations to an older task.
-    func automaticHistory(for worker: Worker) -> [Worker] {
+    func automaticHistory(for worker: Worker, includeWriting: Bool = false) -> [Worker] {
         guard !worker.isolatesContext, worker.passage?.textComparison != true else { return [] }
-        let earlier = recentExchanges(before: worker.id, excludingSources: worker.references)
+        let earlier = recentExchanges(
+            before: worker.id, excludingSources: worker.references, includeWriting: includeWriting)
         guard worker.instructions.count > 1 || worker.attempts?.isEmpty == false else { return earlier }
         let visible = Set(contextWindow().flatMap(\.workers).map(\.id))
         return earlier.filter { visible.contains($0.id) }
     }
 
     func context(
-        for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false
+        for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false,
+        history: [Worker]? = nil
     ) -> [[String: String]] {
         if let retry = worker.activeDeviceRetry, let coverage = DeviceCoverage(worker) {
             return [
@@ -856,7 +865,7 @@ struct Channel: Codable, Identifiable {
             ]
         }
         var input = [[String: String]]()
-        for prior in automaticHistory(for: worker) {
+        for prior in history ?? automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
             if !prior.answer.isEmpty { input.append(["role": "assistant", "content": prior.contextAnswer]) }
         }
@@ -2217,17 +2226,20 @@ struct ResultSummary: Identifiable, Equatable {
 }
 
 extension Workspace {
-    func checkContext(for worker: Worker, from snapshot: Channel) throws {
+    func checkContext(for worker: Worker, from snapshot: Channel, history: [Worker]? = nil) throws {
         guard let current = channels.first(where: { $0.id == snapshot.id }) else { throw CancellationError() }
-        let sent = snapshot.automaticHistory(for: worker)
+        let sent = history ?? snapshot.automaticHistory(for: worker)
         // A concurrent new question can move the preview. Only withdrawal,
         // deletion or a replaced answer should invalidate the sent snapshot.
-        let allowed = current.recentExchanges(before: worker.id)
+        let allowed = current.contextWindow(before: worker.id).filter { $0.omitFromContext != true }
+            .flatMap(\.workers)
         let stillIncluded = sent.allSatisfy { prior in
-            allowed.contains {
-                $0.id == prior.id && $0.generation == prior.generation
-                    && $0.contextRequest == prior.contextRequest && $0.contextAnswer == prior.contextAnswer
-            }
+            guard current.usesRecentMessages, let live = allowed.first(where: { $0.id == prior.id }),
+                live.generation == prior.generation, live.contextRequest == prior.contextRequest
+            else { return false }
+            // The first answer may grow, finish or be stopped while this request is in flight.
+            if prior.phase == .running { return live.answer.utf8.starts(with: prior.contextAnswer.utf8) }
+            return live.isConversationContext && live.contextAnswer == prior.contextAnswer
         }
         guard stillIncluded, snapshot.sharedBrief.allSatisfy(current.sharedBrief.contains),
             snapshot.preference.isEmpty || snapshot.preference == current.preference
@@ -2237,10 +2249,10 @@ extension Workspace {
         _ = try quotes(for: worker, in: snapshot.id)
     }
 
-    func input(for worker: Worker, in channel: Channel, reselected: [ResultSummary] = []) throws -> [[String:
-        String]]
-    {
-        var input = channel.context(for: worker)
+    func input(
+        for worker: Worker, in channel: Channel, reselected: [ResultSummary] = [], history: [Worker]? = nil
+    ) throws -> [[String: String]] {
+        var input = channel.context(for: worker, history: history)
         if !worker.isolatesContext && !channel.sharedBrief.isEmpty {
             let background = try BriefItem.encodeBackground(channel.sharedBrief)
             input.insert(

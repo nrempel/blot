@@ -77,7 +77,15 @@ struct Assignment: View {
             }
             if let worker = turn.ordinaryAnswer {
                 answer(worker)
-                actionsMenu
+                HStack(spacing: 8) {
+                    actionsMenu
+                    NavigationLink(value: Route.worker(route(for: worker))) {
+                        Label("Open on its own page", systemImage: "arrow.up.right.square")
+                            .labelStyle(.iconOnly)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityIdentifier("open-answer")
+                }
                 LivingDocumentLinks(turn: turn)
             } else {
                 taskCard
@@ -463,9 +471,7 @@ struct Assignment: View {
                     keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
                 }
             }
-            if !store.tour || turn.ordinaryAnswer != nil {
-                moreMenu
-            }
+            if !store.tour { moreMenu }
         } label: {
             Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -476,11 +482,6 @@ struct Assignment: View {
 
     private var moreMenu: some View {
         Menu("More", systemImage: "ellipsis.circle") {
-            if let worker = turn.ordinaryAnswer {
-                NavigationLink(value: Route.worker(route(for: worker))) {
-                    Label("Open on its own page", systemImage: "arrow.turn.down.right")
-                }
-            }
             ForEach(turn.workers) { worker in
                 if turn.workers.count > 1 {
                     Section(worker.title) { moreWorkerActions(worker) }
@@ -488,18 +489,16 @@ struct Assignment: View {
                     moreWorkerActions(worker)
                 }
             }
-            if !store.tour {
-                if !store.sourceTour, turn.ordinaryAnswer != nil {
-                    Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
-                        moving = ConversationMove(store.state, startingAt: turn.id)
-                        if moving == nil {
-                            store.issue =
-                                "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
-                        }
-                    }.accessibilityIdentifier("move-conversation")
-                }
-                Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+            if !store.sourceTour, turn.ordinaryAnswer != nil {
+                Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
+                    moving = ConversationMove(store.state, startingAt: turn.id)
+                    if moving == nil {
+                        store.issue =
+                            "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                    }
+                }.accessibilityIdentifier("move-conversation")
             }
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
         }
     }
 

@@ -262,7 +262,7 @@ struct LivingDocumentChecks {
             state.channels[0].documentStatus(state.channels[0].document(id)!, now: start).status == .working)
         let running = state.channels[0].turns.count - 1
         state.channels[0].turns[running].workers[0].appendStreamText("## Plan")
-        assert(state.channels[0].answerToInterrupt == nil)
+        assert(state.channels[0].writingAnswer(in: state.channels[0].turns[running]) == nil)
         state.channels[0].turns[running].workers[0].answer = "## Plan\nLeave at 10"
         state.channels[0].turns[running].workers[0].phase = .finished
         assert(state.settleDocuments(now: start.addingTimeInterval(60)))
