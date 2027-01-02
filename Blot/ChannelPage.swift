@@ -253,6 +253,7 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
+            GitHubWriteSection()
         }
     }
 
