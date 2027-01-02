@@ -1232,7 +1232,9 @@ struct Conversation: View {
             if phase == .tracking || (phase == .interacting && dragStart == nil) {
                 dragStart = offset
             } else if phase == .idle {
-                if let dragStart, offset < dragStart - 1 {
+                if dragStart != nil && endIsVisible {
+                    pausedFollowing.remove(channelID)
+                } else if let dragStart, offset < dragStart - 1 {
                     followNewTurn = nil
                     followingLatest = false
                     if running || hasDecision { pausedFollowing.insert(channelID) }
