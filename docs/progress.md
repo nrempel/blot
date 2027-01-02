@@ -2352,6 +2352,8 @@ Worked through every row of [Stress cases before expanding the product](experien
 
 ## Live Activity and Needs you widget
 
+Privacy follow-up: Live Activities now carry only route identifiers, worker count and update time, not channel names, requests or worker notes. The one-minute deadline follows the last worker update. Widget snapshots omit the unused last-answer prompt on the next write. Portable state, routing and old snapshot round-trip checks passed. Recheck the Lock Screen and all Island layouts before and after expiry, including a relaunch with old work, on a signed device.
+
 Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
 
 With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.

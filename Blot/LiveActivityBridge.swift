@@ -54,13 +54,14 @@
             }
             guard let assignment, assignment == lastActivityState else { return }
             let state = BlotAssignmentAttributes.ContentState(
-                channelName: assignment.channelName, title: assignment.title, status: assignment.status,
                 workerCount: assignment.workerCount, deepLink: assignment.deepLink,
                 updatedAt: assignment.updatedAt)
-            let content = ActivityContent(state: state, staleDate: .now.addingTimeInterval(60))
+            let content = ActivityContent(state: state, staleDate: assignment.staleDate)
             if let current {
-                if current.content.state != state { await current.update(content) }
-            } else if UIApplication.shared.applicationState == .active,
+                if current.content.state != state || current.content.staleDate != content.staleDate {
+                    await current.update(content)
+                }
+            } else if assignment.staleDate > .now, UIApplication.shared.applicationState == .active,
                 ActivityAuthorizationInfo().areActivitiesEnabled
             {
                 let attributes = BlotAssignmentAttributes(
