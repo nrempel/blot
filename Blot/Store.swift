@@ -1515,12 +1515,16 @@ final class Store: ObservableObject {
         }
         guard !cancelled.isEmpty else { return }
         state = next
+        cancelReceiving(cancelled)
+        save()
+    }
+
+    private func cancelReceiving(_ cancelled: [UUID]) {
         cancelAttemptOptions(for: Set(cancelled))
         for id in cancelled {
             jobs.removeValue(forKey: id)?.cancel()
             computers?.stopHandoff(for: id)
         }
-        save()
     }
 
     @Published var docsChecks = [UUID: Task<Void, Never>]()
@@ -1835,7 +1839,8 @@ final class Store: ObservableObject {
         } else if let current = try? state.quotes(for: worker, in: route.channel) {
             excerpts = current
         } else {
-            issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
+            issue =
+                "An earlier answer changed or is no longer shared. Use Edit a copy to choose answers again."
             return
         }
         var preview = channel
@@ -1986,12 +1991,22 @@ final class Store: ObservableObject {
                 return
             }
         }
+        // Commit the partial answer and new message together. Don't interrupt
+        // parallel work, targeted replies or a request with reviewed context.
+        let interrupted = review == nil && channel.target == nil ? channel.answerToInterrupt : nil
+        if let interrupted {
+            let index = channel.turns.count - 1
+            next.turns[index].workers[0].phase = .stopped
+            next.turns[index].workers[0].note = interrupted.stoppedNotice
+            next.turns[index].workers[0].updated = .now
+            next.turns[index].workers[0].voiceInterruptedContext = true
+        }
         #if os(iOS)
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
         dispatch(
             assignment.workers, in: next, draftScope: scope,
-            allowSecondTool: review != nil && choices.allowSecondTool)
+            allowSecondTool: review != nil && choices.allowSecondTool, interrupting: interrupted?.id)
     }
 
     /// Update or clear the current channel's writing preference from channel details.
@@ -2134,7 +2149,7 @@ final class Store: ObservableObject {
 
     func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
-        allowSecondTool: Bool = false
+        allowSecondTool: Bool = false, interrupting: UUID? = nil
     ) {
         let before = channel
         var committed = next
@@ -2152,6 +2167,7 @@ final class Store: ObservableObject {
             channel = before
             return
         }
+        if let interrupting { cancelReceiving([interrupting]) }
         cancelFileSelection()
         #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--verify-session"), workers.count == 1,
@@ -2602,6 +2618,7 @@ final class Store: ObservableObject {
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
+                    if recovery == .login || recovery == .consent { $0.lostAccess = "ChatGPT" }
                     if recovery == .pause(.limit) || recovery == .pause(.unavailable) {
                         $0.phase = .paused
                         $0.planPaused = true
@@ -2990,7 +3007,11 @@ final class Store: ObservableObject {
                                 )
                             })
                     else { return }
-                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    // Start with a burst, then leave idle frames for the
+                    // tour to navigate and inspect results during the stream.
+                    do {
+                        try await Task.sleep(for: .milliseconds(line < 10 ? 350 : 1500))
+                    } catch { return }
                 }
                 state.update(worker.id, generation: worker.generation) {
                     $0.phase = .finished
@@ -3017,6 +3038,7 @@ final class Store: ObservableObject {
                 state.update(funnel.id, generation: funnel.generation) {
                     $0.phase = .blocked
                     $0.note = "Analytics access expired"
+                    $0.lostAccess = "Analytics"
                 }
             }
         }

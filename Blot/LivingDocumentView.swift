@@ -92,10 +92,13 @@ struct KeepUpdatedButton: View {
 struct DocumentRoutine: ViewModifier {
     @EnvironmentObject private var store: Store
     @Environment(\.scenePhase) private var phase
+    let visible: Bool
 
     func body(content: Content) -> some View {
         content
-            .task(id: store.channel.id) { check() }
+            .task(id: visible ? store.channel.id : nil) {
+                if visible { check() }
+            }
             .onChange(of: phase) { _, _ in check() }
             .onChange(of: store.canRequest) { _, _ in check() }
     }

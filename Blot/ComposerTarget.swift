@@ -51,8 +51,26 @@ extension Channel {
         recipientLabel.map { "Send to " + $0 } ?? "Send"
     }
 
+    /// A follow-up can arrive before the first word of an ordinary answer.
+    var answerToInterrupt: Worker? {
+        guard let turn = turns.last, turn.workers.count == 1, let worker = turn.workers.first,
+            worker.phase == .running, worker.role == nil, worker.specialist == nil,
+            worker.repo == nil, worker.passage == nil, worker.references.isEmpty,
+            worker.instructions.count == 1, worker.handoffTask == nil, !worker.isolatesContext,
+            worker.currentReading == nil, worker.investigation == nil, worker.evidence.isEmpty,
+            worker.connectorReads?.isEmpty != false, worker.attempts?.isEmpty != false,
+            !livingDocuments.contains(where: { $0.refresh?.worker == worker.id }),
+            worker.isWriting || worker.responseStarted != nil || worker.requestModel != nil
+        else { return nil }
+        return worker
+    }
+
+    /// The composer key stops a writing answer only while the draft is empty.
+    /// With text in the draft it sends, and Stop stays on the Working row.
     var composerStopAnswer: Worker? {
-        guard target == nil else { return nil }
+        guard target == nil, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
         return turns.reversed().lazy.compactMap { $0.workers.first }.first {
             $0.specialist == nil && $0.isWriting
         }

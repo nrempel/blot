@@ -1,6 +1,38 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testSettingsAfterReturningFromAChannel() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        XCTAssertTrue(details.label.contains("Finance"))
+        details.tap()
+        XCTAssertTrue(app.buttons["Add to channel"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        for channel in ["Studio", "General"] {
+            app.buttons["channels"].tap()
+            app.buttons["channel-" + channel].tap()
+            app.buttons["channels"].tap()
+            app.buttons["settings"].tap()
+            XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+            let connections = app.staticTexts["Connections"]
+            XCTAssertTrue(connections.waitForExistence(timeout: 5))
+            XCTAssertTrue(connections.isHittable)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "SettingsAfterReturn"
+            shot.lifetime = .keepAlways
+            add(shot)
+            connections.tap()
+            XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+            app.navigationBars["Connections"].buttons.firstMatch.tap()
+            app.navigationBars["Settings"].buttons.firstMatch.tap()
+            app.buttons["channel-General"].tap()
+        }
+    }
+
     /// The custom and reviewed sign-in sheets share the same availability notice.
     /// Opening the custom sheet stops before discovery or any request to a provider.
     @MainActor private func checkServerSetup(_ app: XCUIApplication, savedKey: Bool) {

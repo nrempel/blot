@@ -11,6 +11,10 @@
           "gate": "finish"
         }
       ]
+    },
+    {
+      "match": "Prepare the table",
+      "steps": [{"chunks": ["Ready to start."]}]
     }
   ]
 }

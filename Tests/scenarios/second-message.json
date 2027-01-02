@@ -1,0 +1,27 @@
+{
+  "rules": [
+    {
+      "match_all": ["Describe the tide table", "Also keep it to one line"],
+      "assistant_match": "First answer started.",
+      "steps": [
+        {
+          "chunks": [
+            "Second answer used both messages."
+          ]
+        }
+      ]
+    },
+    {
+      "match": "Describe the tide table",
+      "steps": [
+        {
+          "chunks": [
+            "First answer started. ",
+            "First answer was not stopped."
+          ],
+          "gate": "finish"
+        }
+      ]
+    }
+  ]
+}
