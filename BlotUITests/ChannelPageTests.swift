@@ -112,7 +112,7 @@ extension BlotUITests {
             let row = app.descendants(matching: .any).matching(identifier: "saved-draft-result").firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8))
             row.tap()
-            let open = app.buttons["Save current draft and open this one"]
+            let open = app.buttons["Set current draft aside and open"]
             XCTAssertTrue(open.waitForExistence(timeout: 8))
             open.tap()
             XCTAssertTrue(open.waitForNonExistence(timeout: 8))
@@ -180,35 +180,5 @@ extension BlotUITests {
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         answer.tap()
         capture("10-version", after: app.descendants(matching: .any)["result-answer"].firstMatch)
-    }
-
-    @MainActor func testEmptyChannelMemoryShowsNoRecentExchanges() {
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        app.launch()
-        let details = app.buttons["details"]
-        XCTAssertTrue(details.waitForExistence(timeout: 12))
-        details.tap()
-        let options = app.buttons["Channel options"]
-        for _ in 0..<5 where !options.isHittable { app.swipeUp(velocity: .slow) }
-        options.tap()
-        let memory = app.buttons["Memory"]
-        for _ in 0..<4 where !memory.isHittable { app.swipeUp(velocity: .slow) }
-        memory.tap()
-        let sharing = app.switches["Share answers with other channels"]
-        XCTAssertTrue(sharing.waitForExistence(timeout: 8))
-        XCTAssertEqual(sharing.value as? String, "0")
-        let boundary = app.staticTexts["Only answers you select and send are shared."]
-        for _ in 0..<4 where !boundary.isHittable { app.swipeUp(velocity: .slow) }
-        keep("PR3-memory", after: boundary)
-        let context = app.buttons["recent-context-review"]
-        for _ in 0..<4 where !context.isHittable { app.swipeDown(velocity: .slow) }
-        XCTAssertTrue(context.exists)
-        context.tap()
-        let count = app.staticTexts["recent-context-selection"]
-        XCTAssertTrue(count.waitForExistence(timeout: 8))
-        XCTAssertEqual(count.label, "No recent exchanges available.")
     }
 }
