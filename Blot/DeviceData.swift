@@ -78,8 +78,12 @@ struct DeviceCoverage {
         }
         let question = worker.instructions[original].lowercased()
         guard Self.combined(question) else { return nil }
-        let days = question.matches(of: #/\b(today|tomorrow|yesterday|week|month|overdue)\b/#)
-        dayOffset = days.count == 1 ? ["today": 0, "tomorrow": 1][String(days[0].1)] : nil
+        let days = question.matches(of: #/\b(today|tomorrow)\b/#)
+        let range =
+            #/\b(yesterday|days|weeks?|weekends?|months?|years?|overdue|starting|through|until|next|since|onward|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/#
+        dayOffset =
+            days.count == 1 && question.firstMatch(of: range) == nil
+            ? ["today": 0, "tomorrow": 1][String(days[0].1)] : nil
         let start = original
         firstRead = worker.readings?.first(where: { $0.instruction >= start })?.date
         var complete = Set<DeviceDataKind>()

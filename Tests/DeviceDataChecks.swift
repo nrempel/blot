@@ -352,6 +352,16 @@ enum DeviceDataChecks {
             assert(DeviceCoverage(Worker(title: "Calendar and Reminders", instructions: [other])) == nil)
         }
         var worker = Worker(title: "Today", instructions: [prompt], phase: .finished, answer: "Nothing due.")
+        let span = "Check my calendar and reminders for the next seven days starting today."
+        let range = DeviceCoverage(Worker(title: "Week", instructions: [span]))!
+        let week = start + 7 * 86400
+        for query in [
+            DeviceDataQuery.events(start: start, end: week, capped: false, calendars: nil),
+            .reminders(list: nil, dueBefore: week, includeCompleted: false, dueFrom: start),
+        ] {
+            let scoped = try range.scoped(query, now: start)
+            assert(scoped == query)
+        }
         assert(worker.deviceGaps == [.calendar, .reminders])
         assert(Turn(prompt: prompt, workers: [worker]).ordinaryAnswer == nil)
         let calendar = DeviceDataReceipt(kind: .calendar, containers: ["Work"], count: 1, truncated: false)
