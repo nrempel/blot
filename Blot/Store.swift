@@ -540,7 +540,7 @@ final class Store: ObservableObject {
         #if DEBUG
             capability = .tour(tour)
         #endif
-        capability = capability ?? .github(demo: tour)
+        capability = capability ?? .github(demo: tour) { [weak self] in self?.state.owner }
         return WriteDesk(
             capability: capability, read: { [weak self] in self?.state ?? Workspace() },
             change: { [weak self] id, change in self?.state.changeWrite(id, change) },

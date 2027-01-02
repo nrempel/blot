@@ -9,7 +9,25 @@ private func ok(_ pass: Bool, _ note: String = "", line: UInt = #line) {
     precondition(pass, "GitHubWriteChecks line \(line) \(note)")
 }
 
+/// The workspace most checks run in. `security` adds a second one.
+extension GitHubWriteAccess {
+    fileprivate func begin(repo: String) async throws -> GitHubWriteCode {
+        try await begin(repo: repo, owner: GitHubWriteChecks.owner)
+    }
+    fileprivate func accounts() -> [GitHubWriteAccount] { accounts(owner: GitHubWriteChecks.owner) }
+    fileprivate func status(_ id: UUID) async -> GitHubWriteStatus {
+        await status(id, owner: GitHubWriteChecks.owner)
+    }
+    fileprivate func lease(for identity: WriteProposal.Identity, destination: String) async -> WriteLease? {
+        await lease(for: identity, destination: destination, owner: GitHubWriteChecks.owner)
+    }
+    @discardableResult fileprivate func disconnect(_ id: UUID) async throws -> Bool {
+        try await disconnect(id, owner: GitHubWriteChecks.owner)
+    }
+}
+
 enum GitHubWriteChecks {
+    static let owner = UUID()
     final class World: WriteTransport, @unchecked Sendable {
         struct Install {
             var id: Int
@@ -212,6 +230,7 @@ enum GitHubWriteChecks {
         try await refresh()
         try await disconnect()
         try await endToEnd()
+        try await security()
         print("GitHub write access checks passed")
     }
 
@@ -224,7 +243,7 @@ enum GitHubWriteChecks {
         ok(config.clientID == clientID)
         ok(config.installPage?.absoluteString == "https://github.com/apps/blot-example/installations/new")
         ok(GitHubWriteConfig(clientID: clientID, slug: "../evil")!.installPage == nil)
-        ok(WriteCapability.github(nil, demo: false) == nil)
+        ok(WriteCapability.github(nil, demo: false, owner: { owner }) == nil)
         ok(GitHubWriteAccess.device == nil, "A test binary has no registration")
         for name in ["owner", "owner/", "/x", "a/b/c", "a b/c", "a/..", "a/b?x=1", "a/b#c", "a%2F/b"] {
             ok(!GitHubWrite.names(name))
@@ -535,9 +554,140 @@ enum GitHubWriteChecks {
         ok(await access.lease(for: rowan.identity, destination: repo) != nil)
         // GitHub unreachable: still removed here, and reported as unconfirmed.
         world.down = true
+        world.revoked = []
         ok(try await access.disconnect(rowan.id) == false)
-        ok(try vault.keys().isEmpty)
+        // Nothing usable is left. What GitHub still owes a revocation for waits in its own record.
+        var left = try vault.keys()
+        let none = await access.accounts().isEmpty
+        ok(left.count == 1 && left[0].hasPrefix("github-revoke ") && none)
+        ok(await access.lease(for: rowan.identity, destination: repo) == nil)
         ok(try await access.disconnect(rowan.id) == false)
+        ok(await access.settle() == 1 && world.revoked.isEmpty)
+        // Back online, the next launch or sign-in asks GitHub again and then forgets the tokens.
+        world.down = false
+        ok(await access.settle() == 0)
+        ok(world.revoked == ["ghu_synthetic2", "ghr_synthetic2"])
+        left = try vault.keys()
+        ok(left.isEmpty && world.live.isEmpty && world.refreshTokens.isEmpty)
+        // A new sign-in settles what is owed first.
+        let third = try await connect(access)
+        world.down = true
+        _ = try await access.disconnect(third.id)
+        world.down = false
+        world.revoked = []
+        _ = try await access.begin(repo: repo)
+        ok(world.revoked == ["ghu_synthetic3", "ghr_synthetic3"])
+    }
+
+    /// One check for each finding of the independent security review.
+    @MainActor static func security() async throws {
+        // Another ChatGPT workspace on the same iPhone never sees or uses a grant.
+        let world = World()
+        let vault = MemoryVault()
+        let access = Self.access(world, vault)
+        let mine = try await connect(access)
+        let other = UUID()
+        let (hidden, shown) = (await access.accounts(owner: other), await access.accounts(owner: owner))
+        ok(hidden.isEmpty && shown.count == 1)
+        let quiet = world.requests.count
+        ok(await access.lease(for: mine.identity, destination: repo, owner: other) == nil)
+        ok(await access.status(mine.id, owner: other) == .reconnect && world.requests.count == quiet)
+        ok(try await access.disconnect(mine.id, owner: other) == false)
+        ok(try vault.keys().count == 1 && world.revoked.isEmpty)
+        // Signed out, the authorizer leases nothing.
+        final class Seat { var owner: UUID? }
+        let seat = Seat()
+        let gate = GitHubWriteAuthorizer(access) { seat.owner }
+        ok(await gate.writeLease(for: mine.identity, destination: repo) == nil)
+        seat.owner = other
+        ok(await gate.writeLease(for: mine.identity, destination: repo) == nil)
+        seat.owner = owner
+        ok(await gate.writeLease(for: mine.identity, destination: repo) != nil)
+        // The same GitHub account and repository in the other workspace is a second grant.
+        let code = try await access.begin(repo: repo, owner: other)
+        let theirs = try await access.finish(code.id, sleep: { _ in })
+        ok(theirs.id != mine.id && theirs.login == mine.login)
+        ok(try vault.keys().count == 2 && world.revoked.isEmpty)
+        ok(await access.lease(for: theirs.identity, destination: repo, owner: owner) == nil)
+        ok(try await access.disconnect(theirs.id, owner: other))
+        ok(await access.accounts(owner: owner).map(\.id) == [mine.id])
+        ok(await access.lease(for: mine.identity, destination: repo) != nil)
+
+        // A refused review does not outlive disconnect, and a channel that stopped publishing sends nothing.
+        let box = WriteChecks.Box()
+        let channel = box.state.channels[0].id
+        box.state.channels[0].writeAccess = .init(account: mine.id, login: mine.login, repo: mine.repo)
+        let desk = WriteDesk(
+            capability: WriteCapability.github(access, demo: false, transport: world, owner: { owner })!,
+            read: { box.state }, change: { box.state.changeWrite($0, $1) }, persist: { true })
+        let refused = try box.state.proposeWrite(
+            in: channel, adapter: "github.issue-comment", target: ["number": "12"], content: ["body": "One."])
+        let repos = world.installs[0].repos
+        world.installs[0].repos = []
+        await desk.approve(refused, revision: desk.proposal(refused)!.revision)
+        ok(desk.proposal(refused)!.phase == .notSent)
+        world.installs[0].repos = repos
+        _ = try await access.disconnect(mine.id)
+        box.state.removeWriteAccess(mine.id)
+        ok(box.state.channels[0].writeAccess == nil && desk.proposal(refused)!.phase == .declined)
+        let back = try await connect(access)
+        ok(back.id == mine.id)
+        desk.reviewAgain(refused)
+        await desk.approve(refused, revision: desk.proposal(refused)!.revision)
+        ok(desk.proposal(refused)!.phase == .declined && world.posts.isEmpty)
+        // Even a review left pending by some other path needs its channel to publish there still.
+        var loose = WriteProposal(
+            channel: channel, adapter: "github.issue-comment", identity: back.identity,
+            target: ["repo": repo, "number": "12"], content: ["body": "Two."])
+        loose.phase = .pending
+        box.state.channels[0].writes?.append(loose)
+        for binding in [
+            nil, GitHubWriteBinding(account: UUID(), login: back.login, repo: repo),
+            GitHubWriteBinding(account: back.id, login: back.login, repo: "example-studio/other"),
+        ] {
+            box.state.channels[0].writeAccess = binding
+            await desk.approve(loose.id, revision: loose.revision)
+            ok(desk.proposal(loose.id)!.phase == .pending && world.posts.isEmpty)
+            ok(desk.proposal(loose.id)!.note?.contains("no longer publishes") == true)
+        }
+        box.state.channels[0].writeAccess = .init(account: back.id, login: back.login, repo: repo)
+        await desk.approve(loose.id, revision: loose.revision)
+        ok(desk.proposal(loose.id)!.phase == .completed && world.posts.count == 1)
+
+        // An app given more than Issues and Pull requests is refused at sign-in and at every lease.
+        for extra in ["contents", "administration", "workflows", "secrets"] {
+            let world = World()
+            let vault = MemoryVault()
+            world.installs[0].permissions[extra] = "write"
+            let problem = await failure { _ = try await connect(Self.access(world, vault)) }
+            ok(problem == .excess && (try? vault.keys()) == [] && world.revoked.count == 2)
+        }
+        world.installs[0].permissions["contents"] = "read"
+        ok(await access.lease(for: back.identity, destination: repo) == nil)
+        ok(await access.status(back.id) == .excess)
+        ok(try vault.keys().count == 1, "The grant is kept so removing the permission restores it")
+        world.installs[0].permissions["contents"] = nil
+        ok(await access.lease(for: back.identity, destination: repo) != nil)
+        // The consent screen is told when GitHub could not limit the sign-in to one repository.
+        world.installs[0].repos.append(("example-studio/private", 77))
+        ok(try await access.begin(repo: repo).narrowed)
+        ok(try await access.begin(repo: "example-studio/private").narrowed == false)
+
+        // A sign-in that never expires is refused and revoked, at connect and at refresh.
+        let forever = World()
+        let safe = MemoryVault()
+        forever.expiring = false
+        let problem = await failure { _ = try await connect(Self.access(forever, safe)) }
+        ok(problem == .permanent && (try? safe.keys()) == [] && forever.revoked == ["ghu_synthetic1"])
+        ok(problem?.errorDescription?.contains("Expire user authorization tokens") == true)
+        let clock = Clock()
+        let turning = World()
+        let turned = Self.access(turning, safe, clock: clock)
+        let short = try await connect(turned)
+        turning.expiring = false
+        clock.time = start.addingTimeInterval(28800)
+        ok(await turned.lease(for: short.identity, destination: repo) == nil)
+        ok(try safe.keys().isEmpty && turning.live.isEmpty)
     }
 
     /// The real authorizer behind the existing desk: approval, recheck, one POST with that grant's token.
@@ -548,10 +698,12 @@ enum GitHubWriteChecks {
         let box = WriteChecks.Box()
         box.state.channels[0].writeAccess = .init(
             account: account.id, login: account.login, repo: account.repo)
-        let capability = WriteCapability.github(access, demo: false)!
-        ok(WriteCapability.github(access, demo: true) == nil, "The demo never gets real access")
+        let capability = WriteCapability.github(access, demo: false, transport: world, owner: { owner })!
+        ok(
+            WriteCapability.github(access, demo: true, owner: { owner }) == nil,
+            "The demo never gets real access")
         let desk = WriteDesk(
-            capability: WriteCapability(authorizer: capability.authorizer, transport: world),
+            capability: capability,
             read: { box.state }, change: { box.state.changeWrite($0, $1) }, persist: { true })
         let id = try box.state.proposeWrite(
             in: box.state.channels[0].id, adapter: "github.issue-comment", target: ["number": "12"],

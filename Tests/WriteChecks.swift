@@ -14,6 +14,17 @@ import Foundation
         var requests = [URLRequest]()
         var replies = [Reply]()
         var before: (@MainActor () async -> Void)?
+        /// GitHub's own clock, sent as the Date header. Follows the desk unless a check sets it apart.
+        var clock: @MainActor () -> Date = { WriteChecks.start }
+        var dated = true
+
+        static func http(_ date: Date) -> String {
+            let format = DateFormatter()
+            format.locale = Locale(identifier: "en_US_POSIX")
+            format.timeZone = TimeZone(identifier: "GMT")
+            format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+            return format.string(from: date)
+        }
 
         var posts: [URLRequest] { requests.filter { $0.httpMethod == "POST" } }
 
@@ -23,13 +34,15 @@ import Foundation
             let reply = await MainActor.run {
                 replies.isEmpty ? Reply.fail(.timedOut) : replies.removeFirst()
             }
+            let date = await MainActor.run { dated ? Self.http(clock()) : nil }
             switch reply {
             case .fail(let code): throw URLError(code)
             case .status(let status, let body):
                 return (
                     Data(body.utf8),
                     HTTPURLResponse(
-                        url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                        url: request.url!, statusCode: status, httpVersion: nil,
+                        headerFields: date.map { ["Date": $0] })!
                 )
             }
         }
@@ -88,6 +101,7 @@ import Foundation
                 return true
             })
         desk.now = { start }
+        wire.clock = { [weak desk] in desk?.now() ?? start }
         return desk
     }
 
@@ -109,6 +123,7 @@ import Foundation
         try await editThenApprove()
         await revoked()
         await timeout()
+        await fastClock()
         await duplicateTaps()
         try await relaunch()
         await refusals()
@@ -354,15 +369,120 @@ import Foundation
         let mine =
             #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-8","created_at":""#
             + created + #"","user":{"login":"finn-example"},"body":"Confirmed on iOS.\r\nThanks.\n"}"#
+        // The first read only asks GitHub what time it is.
         wire.replies = [
+            .status(200, "[]"),
             .status(200, "[" + Array(repeating: other, count: 100).joined(separator: ",") + "]"),
             .status(200, "[" + mine + "]"),
         ]
         let before = wire.requests.count
         await desk.reconcile(note)
-        assert(desk.proposal(note)!.phase == .completed && wire.requests.count == before + 2)
+        assert(desk.proposal(note)!.phase == .completed && wire.requests.count == before + 3)
+        assert(wire.requests[before].url!.query == "per_page=1")
         assert(desk.proposal(note)!.receipt?.url.fragment == "issuecomment-8")
         assert(wire.requests.last!.url!.query!.contains("page=2"))
+    }
+
+    /// A phone set ten minutes fast, or slow, neither hides a delivered comment nor allows a second one.
+    static func fastClock() async {
+        let row = { (id: Int, date: String, body: String) in
+            #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-"#
+                + String(id) + #"","created_at":""# + date
+                + #"","user":{"login":"finn-example"},"body":""# + body + #""}"#
+        }
+        for wrong in [600.0, -600.0, 86_400.0] {
+            let box = Box()
+            let wire = Wire()
+            let desk = desk(box, wire, granted())
+            // GitHub's clock reads `start` when the phone's reads `start + wrong`.
+            desk.now = { start.addingTimeInterval(wrong) }
+            wire.clock = { [weak desk] in (desk?.now() ?? start).addingTimeInterval(-wrong) }
+            let id = comment(in: box)
+            wire.replies = [.fail(.timedOut)]
+            await desk.approve(id, revision: desk.proposal(id)!.revision)
+            assert(desk.proposal(id)!.phase == .unconfirmed && wire.posts.count == 1)
+            // Long after the attempt, GitHub lists the comment it created one second in.
+            desk.now = { start.addingTimeInterval(wrong + 3600) }
+            let delivered = row(8, "2030-01-01T00:00:01Z", "Confirmed on iOS.\\nThanks.")
+            wire.replies = [.status(200, "[]"), .status(200, "[" + delivered + "]")]
+            await desk.reconcile(id)
+            let item = desk.proposal(id)!
+            assert(item.phase == .completed && item.receipt?.url.fragment == "issuecomment-8")
+            // The query's lower bound is GitHub's time of the attempt, not the phone's.
+            assert(wire.requests.last!.url!.query!.contains("since=2029-12-31T23:59:50Z"))
+            assert(wire.posts.count == 1)
+        }
+
+        // No match is never “nothing was created”, however long ago: the card stays unconfirmed,
+        // links the issue, and no path sends it again.
+        let box = Box()
+        let wire = Wire()
+        let desk = desk(box, wire, granted())
+        let id = comment(in: box)
+        wire.replies = [.fail(.timedOut)]
+        await desk.approve(id, revision: desk.proposal(id)!.revision)
+        desk.now = { start.addingTimeInterval(7 * 86_400) }
+        let same = "Confirmed on iOS.\\nThanks."
+        for (body, words) in [
+            ("", "no matching comment"),
+            // The same text from before the attempt is an older comment.
+            (row(3, "2029-12-31T23:59:49Z", same), "no matching comment"),
+            (row(3, "2030-01-01T00:00:01Z", "Different"), "no matching comment"),
+            (
+                row(8, "2030-01-01T00:00:01Z", same) + "," + row(9, "2030-01-01T00:00:02Z", same),
+                "More than one"
+            ),
+        ] {
+            wire.replies = [.status(200, "[]"), .status(200, "[" + body + "]")]
+            await desk.reconcile(id)
+            let item = desk.proposal(id)!
+            assert(item.phase == .unconfirmed && item.receipt == nil && item.note?.contains(words) == true)
+            assert(item.note?.hasSuffix("Check GitHub before trying again.") == true)
+            assert(item.lookup?.absoluteString == "https://github.com/example-studio/checkout/issues/12")
+            await desk.approve(id, revision: item.revision)
+            desk.reviewAgain(id)
+            assert(desk.proposal(id)!.phase == .unconfirmed && wire.posts.count == 1)
+        }
+        // An answer without GitHub's clock cannot place the attempt. It settles nothing.
+        wire.dated = false
+        wire.replies = [.status(200, "[]"), .status(200, "[" + row(8, "2030-01-01T00:00:01Z", same) + "]")]
+        await desk.reconcile(id)
+        assert(desk.proposal(id)!.phase == .unconfirmed && wire.posts.count == 1)
+        // A generic adapter that reports nothing found is treated the same way.
+        struct Blind: WriteAdapter {
+            let inner = GitHubWrite.IssueComment()
+            var id: String { inner.id }
+            var title: String { inner.title }
+            var action: String { inner.action }
+            var done: String { inner.done }
+            var targetFields: [WriteField] { inner.targetFields }
+            var contentFields: [WriteField] { inner.contentFields }
+            func validate(target: [String: String], content: [String: String]) throws {}
+            func destination(_ target: [String: String]) -> String { inner.destination(target) }
+            func effect(target: [String: String], identity: WriteProposal.Identity) -> String { "" }
+            func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest {
+                try inner.request(sealed, lease: lease)
+            }
+            func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome {
+                inner.outcome(sealed, status: status, body: body)
+            }
+            func find(
+                _ sealed: WriteProposal.Sealed, since: Date, now: Date, lease: WriteLease,
+                transport: WriteTransport
+            ) async throws -> WriteSearch { .absent }
+        }
+        let blindBox = Box()
+        let blindWire = Wire()
+        let blind = WriteDesk(
+            capability: WriteCapability(authorizer: granted(), transport: blindWire, adapters: [Blind()]),
+            read: { blindBox.state }, change: { blindBox.state.changeWrite($0, $1) }, persist: { true })
+        let lost = comment(in: blindBox)
+        blindWire.replies = [.fail(.timedOut)]
+        await blind.approve(lost, revision: blind.proposal(lost)!.revision)
+        blind.now = { Date.distantFuture }
+        await blind.reconcile(lost)
+        blind.reviewAgain(lost)
+        assert(blind.proposal(lost)!.phase == .unconfirmed && blindWire.posts.count == 1)
     }
 
     static func duplicateTaps() async {
@@ -550,5 +670,39 @@ import Foundation
             fatalError("Expected rejection")
         } catch {}
         try! pull.validate(target: ["repo": "a/b", "base": "main", "head": "fix/label"], content: content)
+
+        // Text that would be sent but not shown is refused: bidirectional overrides, zero-width
+        // and tag characters, stray controls. Emoji keep their joiners and selectors.
+        let branches = ["repo": "a/b", "base": "main", "head": "fix/label"]
+        let place = ["repo": "a/b", "number": "3"]
+        for text in [
+            "safe\u{202E}txt.exe", "zero\u{200B}width", "tag\u{E0041}", "bell\u{7}", "mark\u{200F}",
+            "isolate\u{2066}x\u{2069}", "\u{FEFF}start", "join\u{200D}er", "soft\u{AD}hyphen",
+        ] {
+            for attempt in [
+                { try note.validate(target: place, content: ["body": text]) },
+                { try pull.validate(target: branches, content: ["title": text, "body": "Fine"]) },
+                { try pull.validate(target: branches, content: ["title": "Fine", "body": text]) },
+            ] {
+                do {
+                    try attempt()
+                    fatalError("Expected rejection of hidden characters")
+                } catch let problem as WriteProblem {
+                    assert(problem.message.contains("hidden characters"))
+                } catch { fatalError() }
+            }
+        }
+        for text in ["Thanks 👩‍💻 ❤️ 🇨🇦", "Línea\n\tcódigo — “ok”", "日本語のコメント"] {
+            try! note.validate(target: place, content: ["body": text])
+            try! pull.validate(target: branches, content: ["title": "Fine", "body": text])
+        }
+        // A look-alike letter from another alphabet is refused in a branch name.
+        for head in ["ma\u{456}n", "fix/\u{430}bc", "fix\u{200B}/label"] {
+            do {
+                try pull.validate(target: ["repo": "a/b", "base": "main", "head": head], content: content)
+                fatalError("Expected rejection")
+            } catch {}
+        }
+        try! pull.validate(target: ["repo": "a/b", "base": "main", "head": "ветка/один"], content: content)
     }
 }

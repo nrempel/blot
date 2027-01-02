@@ -76,8 +76,15 @@ struct GitHubWriteSettings: View {
                     .accessibilityIdentifier("github-write-disconnect")
                 } footer: {
                     Text(
-                        "Stopping withdraws this channel’s undecided reviews and keeps the sign-in. Disconnect deletes the sign-in from this iPhone’s Keychain, asks GitHub to revoke it and withdraws undecided reviews in every channel. Finished reviews stay in the conversation. To remove the GitHub App itself, use GitHub’s Applications settings."
+                        "Stopping withdraws this channel’s undecided reviews and keeps the sign-in. Disconnect deletes the sign-in from this iPhone’s Keychain, asks GitHub to revoke it and withdraws reviews that could still be sent in every channel. Finished reviews stay in the conversation. To remove the GitHub App itself, use GitHub’s Applications settings."
                     )
+                }
+            } else if store.state.owner == nil {
+                Section {
+                    Text(
+                        "Sign in with ChatGPT first. A GitHub sign-in for publishing belongs to one workspace."
+                    )
+                    .foregroundStyle(.secondary).accessibilityIdentifier("github-write-signed-out")
                 }
             } else {
                 if !accounts.isEmpty {
@@ -113,10 +120,15 @@ struct GitHubWriteSettings: View {
             }
         }
         .navigationTitle("Publish to GitHub").navigationBarTitleDisplayMode(.inline)
-        .task(id: binding) { await reload() }
+        .task(id: [binding?.account, store.state.owner]) { await reload() }
         .sheet(isPresented: $connecting) {
-            GitHubWriteConnect(access: access, suggested: store.channel.repo ?? "") { account in
-                choose(account)
+            if let owner = store.state.owner {
+                GitHubWriteConnect(access: access, owner: owner, suggested: store.channel.repo ?? "") {
+                    account in
+                    // The workspace changed while GitHub was asked: this sign-in is not chosen here.
+                    guard store.state.owner == owner else { return }
+                    choose(account)
+                }
             }
         }
         .sheet(item: $draft) { kind in
@@ -127,9 +139,13 @@ struct GitHubWriteSettings: View {
     }
 
     private func reload() async {
-        accounts = await access.accounts()
         status = nil
-        if let binding { status = await access.status(binding.account) }
+        guard let owner = store.state.owner else {
+            accounts = []
+            return
+        }
+        accounts = await access.accounts(owner: owner)
+        if let binding { status = await access.status(binding.account, owner: owner) }
     }
 
     private func choose(_ account: GitHubWriteAccount?) {
@@ -140,15 +156,17 @@ struct GitHubWriteSettings: View {
     }
 
     private func disconnect(_ id: UUID) {
+        guard let owner = store.state.owner else { return }
         Task {
             do {
-                let accepted = try await access.disconnect(id)
+                let accepted = try await access.disconnect(id, owner: owner)
+                guard store.state.owner == owner else { return }
                 store.state.removeWriteAccess(id)
                 store.save()
                 notice =
                     accepted
                     ? "Disconnected. GitHub accepted the request to revoke this sign-in."
-                    : "Removed from this iPhone. GitHub didn’t confirm revoking it, so also revoke it in GitHub’s Applications settings."
+                    : "Removed from this iPhone. GitHub didn’t confirm revoking it. Blot asks again when it next opens. To be sure now, revoke it in GitHub’s Applications settings."
             } catch {
                 notice = error.localizedDescription
             }
@@ -160,6 +178,7 @@ struct GitHubWriteSettings: View {
 /// Consent first, then a code to enter on github.com. No token is typed or shown.
 private struct GitHubWriteConnect: View {
     let access: GitHubWriteAccess
+    let owner: UUID
     let suggested: String
     let connected: (GitHubWriteAccount) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -187,6 +206,14 @@ private struct GitHubWriteConnect: View {
                         Text(
                             "GitHub asks you to sign in and confirm. Come back here afterwards. Blot is waiting for \(code.repo)."
                         )
+                    }
+                    if !code.narrowed {
+                        Section {
+                            Text(
+                                "Blot couldn’t look up \(code.repo) before sign-in, as with any private repository. GitHub’s sign-in will cover every repository this GitHub App is installed on for you. Blot still publishes only to \(code.repo)."
+                            )
+                            .accessibilityIdentifier("github-write-broad")
+                        }
                     }
                     Section { ProgressView("Waiting for GitHub") }
                 } else {
@@ -236,7 +263,7 @@ private struct GitHubWriteConnect: View {
         waiting = Task {
             defer { starting = false }
             do {
-                let issued = try await access.begin(repo: trimmed)
+                let issued = try await access.begin(repo: trimmed, owner: owner)
                 code = issued
                 let account = try await access.finish(issued.id)
                 // Cancelled while GitHub answered: the sign-in is kept but this channel doesn't choose it.

@@ -43,6 +43,8 @@ enum GitHubWriteFailure: LocalizedError, Equatable {
     case expired
     case notInstalled(URL?)
     case permissions
+    case excess
+    case permanent
     case suspended
     case tooMany
     case storage
@@ -61,6 +63,12 @@ enum GitHubWriteFailure: LocalizedError, Equatable {
                 + " then connect again."
         case .permissions:
             "The GitHub App needs Issues and Pull requests set to Read and write. Nothing was connected."
+        case .excess:
+            "This build’s GitHub App has permissions beyond Issues and Pull requests. Blot only connects an"
+                + " app limited to those two. Nothing was connected."
+        case .permanent:
+            "This build’s GitHub App issues sign-ins that never expire. Turn on “Expire user authorization"
+                + " tokens” in the app’s settings, then connect again. Nothing was connected."
         case .suspended: "The GitHub App is suspended for that repository’s owner."
         case .tooMany: "Too many repositories to check here. Limit the GitHub App to selected repositories."
         case .storage: "Unlock Keychain and try again."
@@ -73,6 +81,8 @@ enum GitHubWriteFailure: LocalizedError, Equatable {
 /// apart from any read connection, and never placed in a workspace, log or model request.
 struct GitHubWriteGrant: Codable {
     let id: UUID
+    /// The ChatGPT workspace that connected it. No other workspace on this iPhone sees or uses it.
+    let owner: UUID
     let clientID: String
     let login: String
     let userID: Int
@@ -109,6 +119,8 @@ struct GitHubWriteCode: Equatable, Identifiable {
     let userCode: String
     let page: URL
     let expires: Date
+    /// False when GitHub could not be asked to limit the sign-in to this one repository.
+    let narrowed: Bool
 }
 
 enum GitHubWriteStatus: Equatable {
@@ -117,6 +129,7 @@ enum GitHubWriteStatus: Equatable {
     case reconnect
     case notInstalled
     case permissions
+    case excess
     case suspended
     case tooMany
     case unavailable
@@ -127,6 +140,8 @@ enum GitHubWriteStatus: Equatable {
         case .reconnect: "GitHub ended this sign-in. Connect again to publish."
         case .notInstalled: "The GitHub App is no longer installed on this repository."
         case .permissions: "The GitHub App no longer has Issues and Pull requests write permission."
+        case .excess:
+            "The GitHub App now has permissions beyond Issues and Pull requests. Blot won’t publish with it."
         case .suspended: "The GitHub App is suspended for this repository’s owner."
         case .tooMany: "Too many repositories to check. Limit the GitHub App to selected repositories."
         case .unavailable: "GitHub couldn’t be checked right now."
@@ -143,9 +158,13 @@ actor GitHubWriteAccess {
     private static let api = "https://api.github.com"
     private static let deviceGrant = "urn:ietf:params:oauth:grant-type:device_code"
     private static let prefix = "github-write "
+    private static let owed = "github-revoke "
+    /// Everything a publishing app may hold. Metadata read comes with every GitHub App.
+    private static let allowed = ["metadata": "read", "issues": "write", "pull_requests": "write"]
     private static let pages = 10
 
     private struct Attempt {
+        let owner: UUID
         let repo: String
         let repoID: Int?
         let device: String
@@ -172,6 +191,7 @@ actor GitHubWriteAccess {
     private let now: @Sendable () -> Date
     private var attempts = [UUID: Attempt]()
     private var refreshing = [UUID: Task<GitHubWriteGrant?, Never>]()
+    private var settling: Task<Int, Never>?
 
     init(
         config: GitHubWriteConfig, vault: OAuthVault, transport: WriteTransport,
@@ -214,10 +234,13 @@ actor GitHubWriteAccess {
 
     /// The same account and repository always get the same local ID, so reviews made before a sign-in
     /// ended can be checked after connecting again.
-    private static func identifier(userID: Int, repoID: Int) -> UUID {
-        let bytes =
+    /// The workspace is part of it: the same GitHub account in two workspaces is two grants.
+    private static func identifier(owner: UUID, userID: Int, repoID: Int) -> UUID {
+        let mix = withUnsafeBytes(of: owner.uuid, Array.init)
+        let plain =
             withUnsafeBytes(of: UInt64(truncatingIfNeeded: userID).bigEndian, Array.init)
             + withUnsafeBytes(of: UInt64(truncatingIfNeeded: repoID).bigEndian, Array.init)
+        let bytes = zip(plain, mix).map { $0 ^ $1 }
         return UUID(
             uuid: (
                 bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
@@ -236,7 +259,8 @@ actor GitHubWriteAccess {
 
     /// Ask GitHub for a code to show. Nothing is stored until the person enters it and the
     /// repository is confirmed.
-    func begin(repo name: String) async throws -> GitHubWriteCode {
+    func begin(repo name: String, owner: UUID) async throws -> GitHubWriteCode {
+        await settle()
         let repo = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard GitHubWrite.names(repo) else { throw GitHubWriteFailure.repository }
         // A public repository's ID lets GitHub limit the token itself to that repository.
@@ -258,14 +282,15 @@ actor GitHubWriteAccess {
         else { throw GitHubWriteFailure.unavailable }
         let life = min(max(Self.number(body["expires_in"]) ?? 900, 60), 1800)
         let attempt = Attempt(
-            repo: repo, repoID: repoID, device: device,
+            owner: owner, repo: repo, repoID: repoID, device: device,
             interval: min(max(Self.number(body["interval"]) ?? 5, 5), 60),
             expires: now().addingTimeInterval(life))
         let id = UUID()
         attempts = attempts.filter { $0.value.expires > now() }
         attempts[id] = attempt
         return GitHubWriteCode(
-            id: id, repo: repo, userCode: user, page: Self.devicePage, expires: attempt.expires)
+            id: id, repo: repo, userCode: user, page: Self.devicePage, expires: attempt.expires,
+            narrowed: repoID != nil)
     }
 
     func cancel(_ code: UUID) { attempts[code] = nil }
@@ -328,8 +353,14 @@ actor GitHubWriteAccess {
                 if let stray = body["access_token"] as? String { await revoke([stray]) }
                 throw status == 200 ? GitHubWriteFailure.registration : GitHubWriteFailure.unavailable
             }
+            // A sign-in that never expires would sit in Keychain for good.
+            guard tokens.refresh != nil, tokens.expires != nil else {
+                await revoke([tokens.access, tokens.refresh])
+                throw GitHubWriteFailure.permanent
+            }
             do {
-                return try await store(tokens, repo: attempt.repo, narrowed: attempt.repoID)
+                return try await store(
+                    tokens, owner: attempt.owner, repo: attempt.repo, narrowed: attempt.repoID)
             } catch {
                 await revoke([tokens.access, tokens.refresh])
                 throw error
@@ -353,7 +384,9 @@ actor GitHubWriteAccess {
         )
     }
 
-    private func store(_ tokens: Tokens, repo: String, narrowed: Int?) async throws -> GitHubWriteAccount {
+    private func store(
+        _ tokens: Tokens, owner: UUID, repo: String, narrowed: Int?
+    ) async throws -> GitHubWriteAccount {
         guard let (status, me) = await send(read("/user", token: tokens.access)), status == 200,
             let login = me["login"] as? String, GitHubWrite.names(login + "/x"), let userID = me["id"] as? Int
         else { throw GitHubWriteFailure.unavailable }
@@ -365,15 +398,17 @@ actor GitHubWriteAccess {
             (name, repoID) = (found, id)
         case .status(.notInstalled): throw GitHubWriteFailure.notInstalled(config.installPage)
         case .status(.permissions): throw GitHubWriteFailure.permissions
+        case .status(.excess): throw GitHubWriteFailure.excess
         case .status(.suspended): throw GitHubWriteFailure.suspended
         case .status(.tooMany): throw GitHubWriteFailure.tooMany
         case .unauthorized: throw GitHubWriteFailure.registration
         case .status: throw GitHubWriteFailure.unavailable
         }
         // Connecting the same account and repository again replaces the earlier grant.
-        let earlier = grants().first { $0.userID == userID && $0.repoID == repoID }
+        let earlier = grants().first { $0.owner == owner && $0.userID == userID && $0.repoID == repoID }
         let grant = GitHubWriteGrant(
-            id: earlier?.id ?? Self.identifier(userID: userID, repoID: repoID), clientID: config.clientID,
+            id: earlier?.id ?? Self.identifier(owner: owner, userID: userID, repoID: repoID), owner: owner,
+            clientID: config.clientID,
             login: login, userID: userID, repo: name,
             repoID: repoID, narrowed: narrowed != nil, access: tokens.access, refresh: tokens.refresh,
             expires: tokens.expires, refreshExpires: tokens.refreshExpires, created: now())
@@ -391,6 +426,7 @@ actor GitHubWriteAccess {
         let owner = String(repo.split(separator: "/")[0])
         var candidates = [Int]()
         var weak = false
+        var excess = false
         var suspended = false
         pages: for page in 1...Self.pages {
             guard
@@ -414,6 +450,11 @@ actor GitHubWriteAccess {
                     permissions["pull_requests"] as? String == "write"
                 else {
                     weak = true
+                    continue
+                }
+                // A token carries everything the app was given, so an app given more is refused.
+                guard permissions.allSatisfy({ Self.allowed[$0.key] == $0.value as? String }) else {
+                    excess = true
                     continue
                 }
                 candidates.append(id)
@@ -442,7 +483,7 @@ actor GitHubWriteAccess {
                 if page == Self.pages { return .status(.tooMany) }
             }
         }
-        return .status(suspended ? .suspended : weak ? .permissions : .notInstalled)
+        return .status(suspended ? .suspended : excess ? .excess : weak ? .permissions : .notInstalled)
     }
 
     // MARK: Storage
@@ -472,8 +513,9 @@ actor GitHubWriteAccess {
             stale: grant.clientID != config.clientID || (ended && !renewable))
     }
 
-    func accounts() -> [GitHubWriteAccount] {
-        grants().sorted {
+    /// Only what this workspace connected.
+    func accounts(owner: UUID) -> [GitHubWriteAccount] {
+        grants().filter { $0.owner == owner }.sorted {
             ($0.repo.lowercased(), $0.login.lowercased()) < ($1.repo.lowercased(), $1.login.lowercased())
         }
         .map(account)
@@ -497,6 +539,12 @@ actor GitHubWriteAccess {
                 return nil
             }
             guard status == 200, let tokens = Self.tokens(body, now: now()) else { return nil }
+            guard tokens.refresh != nil, tokens.expires != nil else {
+                // The app stopped expiring its sign-ins. This one ends here.
+                try? vault.remove(key(id))
+                await revoke([tokens.access, tokens.refresh])
+                return nil
+            }
             grant.access = tokens.access
             grant.refresh = tokens.refresh
             grant.expires = tokens.expires
@@ -570,13 +618,17 @@ actor GitHubWriteAccess {
         }
     }
 
-    func status(_ id: UUID) async -> GitHubWriteStatus { await verified(id).0 }
+    func status(_ id: UUID, owner: UUID) async -> GitHubWriteStatus {
+        guard grant(id)?.owner == owner else { return .reconnect }
+        return await verified(id).0
+    }
 
     /// Ask again for every request. Nothing is cached between a decision and its execution.
-    func lease(for identity: WriteProposal.Identity, destination: String) async -> WriteLease? {
+    func lease(for identity: WriteProposal.Identity, destination: String, owner: UUID) async -> WriteLease? {
         guard identity.provider == GitHubWrite.provider, let stored = grant(identity.account),
+            stored.owner == owner,
             Self.same(stored.login, identity.login), Self.same(stored.repo, destination),
-            case (.ready, let grant?) = await verified(identity.account)
+            case (.ready, let grant?) = await verified(identity.account), grant.owner == owner
         else { return nil }
         return WriteLease(
             identity: WriteProposal.Identity(
@@ -587,24 +639,36 @@ actor GitHubWriteAccess {
     // MARK: Disconnect
 
     /// Clears this iPhone first, then asks GitHub to revoke both tokens.
-    /// Returns whether GitHub accepted the request.
+    /// Returns whether GitHub accepted the request. Another workspace's grant is left alone.
     @discardableResult
-    func disconnect(_ id: UUID) async throws -> Bool {
+    func disconnect(_ id: UUID, owner: UUID) async throws -> Bool {
         while let running = refreshing[id] { _ = await running.value }
         guard let grant = grant(id) else {
             do { try vault.remove(key(id)) } catch { throw GitHubWriteFailure.storage }
             return false
         }
+        guard grant.owner == owner else { return false }
         do { try vault.remove(key(id)) } catch { throw GitHubWriteFailure.storage }
         return await revoke([grant.access, grant.refresh])
     }
 
     /// GitHub's credential revocation endpoint takes no authentication and no client secret.
-    /// 202 means accepted, not confirmed.
+    /// 202 means accepted, not confirmed. Anything else leaves the tokens in a Keychain record that
+    /// nothing reads for access, so `settle` can ask again later.
     @discardableResult
     private func revoke(_ secrets: [String?]) async -> Bool {
         let list = secrets.compactMap { $0 }
         guard !list.isEmpty else { return false }
+        guard await revocation(list) else {
+            if let data = try? JSONEncoder().encode(list) {
+                try? vault.write(Self.owed + UUID().uuidString.lowercased(), data)
+            }
+            return false
+        }
+        return true
+    }
+
+    private func revocation(_ list: [String]) async -> Bool {
         var request = URLRequest(url: URL(string: Self.api + "/credentials/revoke")!, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -614,15 +678,45 @@ actor GitHubWriteAccess {
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["credentials": list])
         return await send(request)?.0 == 202
     }
+
+    /// Ask GitHub again to revoke sign-ins it did not confirm revoking. Called at launch and before
+    /// a new sign-in. Returns how many are still owed.
+    @discardableResult
+    func settle() async -> Int {
+        if let settling { return await settling.value }
+        let task = Task { () -> Int in
+            var left = 0
+            for name in ((try? vault.keys()) ?? []).filter({ $0.hasPrefix(Self.owed) }) {
+                guard let data = (try? vault.read(name)).flatMap({ $0 }),
+                    let list = try? JSONDecoder().decode([String].self, from: data), !list.isEmpty
+                else {
+                    try? vault.remove(name)
+                    continue
+                }
+                if await revocation(list) { try? vault.remove(name) } else { left += 1 }
+            }
+            return left
+        }
+        settling = task
+        let left = await task.value
+        settling = nil
+        return left
+    }
 }
 
 /// The only `WriteAuthorizer` a real build has. It holds no credential between requests.
 @MainActor final class GitHubWriteAuthorizer: WriteAuthorizer {
     private let access: GitHubWriteAccess
-    init(_ access: GitHubWriteAccess) { self.access = access }
+    /// The ChatGPT workspace in use right now. Signed out, nothing can be published.
+    private let owner: () -> UUID?
+    init(_ access: GitHubWriteAccess, owner: @escaping () -> UUID?) {
+        self.access = access
+        self.owner = owner
+    }
 
     func writeLease(for identity: WriteProposal.Identity, destination: String) async -> WriteLease? {
-        await access.lease(for: identity, destination: destination)
+        guard let owner = owner() else { return nil }
+        return await access.lease(for: identity, destination: destination, owner: owner)
     }
 }
 
@@ -703,12 +797,31 @@ extension Workspace {
         }
     }
 
-    /// Disconnecting a grant removes the choice from every channel and clears its undecided approvals.
+    /// Disconnecting a grant removes the choice from every channel and closes every review that
+    /// could still be sent, including one GitHub refused earlier.
     mutating func removeWriteAccess(_ account: UUID, now: Date = .now) {
         for index in channels.indices where channels[index].writeAccess?.account == account {
             channels[index].writeAccess = nil
         }
         withdrawWrites(account: account, now: now)
+        for i in channels.indices {
+            for j in channels[i].writes?.indices ?? 0..<0
+            where channels[i].writes?[j].identity.account == account
+                && channels[i].writes?[j].phase == .notSent
+            {
+                channels[i].writes?[j].decline(now: now)
+            }
+        }
+    }
+
+    /// Whether the review's own channel still publishes to the account and repository it names.
+    func publishes(_ item: WriteProposal) -> Bool {
+        guard let binding = channels.first(where: { $0.id == item.channel })?.writeAccess else {
+            return false
+        }
+        return binding.account == item.identity.account
+            && binding.login.caseInsensitiveCompare(item.identity.login) == .orderedSame
+            && binding.repo.caseInsensitiveCompare(item.target["repo"] ?? "") == .orderedSame
     }
 }
 
@@ -789,8 +902,16 @@ extension GitHubWriteAccess {
 
 extension WriteCapability {
     /// Real publishing exists only in a build with its own registration, and never in the demo.
-    @MainActor static func github(_ access: GitHubWriteAccess? = .device, demo: Bool) -> WriteCapability? {
+    @MainActor static func github(
+        _ access: GitHubWriteAccess? = .device, demo: Bool, transport: WriteTransport = GitHubWriteWire(),
+        owner: @escaping () -> UUID?
+    ) -> WriteCapability? {
         guard !demo, let access else { return nil }
-        return WriteCapability(authorizer: GitHubWriteAuthorizer(access), transport: GitHubWriteWire())
+        // Sign-ins GitHub did not confirm revoking are tried again at launch.
+        Task { await access.settle() }
+        let capability = WriteCapability(
+            authorizer: GitHubWriteAuthorizer(access, owner: owner), transport: transport)
+        capability.permits = { $0.publishes($1) }
+        return capability
     }
 }
