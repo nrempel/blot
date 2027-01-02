@@ -32,7 +32,7 @@
 - **[Read a public page](docs/guide.md#read-a-public-web-page).** Paste an address and ChatGPT can ask Blot to read it. You allow this per channel the first time it’s needed. Your iPhone fetches the page without cookies or sign-in, and every page shows a receipt and a source link (Simulator/device unverified).
 - **“Needs you” approvals before anything consequential.** Decisions and blocked tasks surface in one place so nothing acts behind your back.
 - **Corrections that stick, routines that wait for you.** Keep a correction as a [writing format](docs/guide.md#send-and-steer) for one channel (it never grants permission to act), or turn a finished answer into a [reminder routine](docs/guide.md#return-to-a-decision) that still needs your tap. Saved checks tell “Checked, no changes” apart from “Couldn’t check”.
-- **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
+- **Siri and Shortcuts.** Jump into a channel, start a new task in the last channel (also from the Action Button), prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
 - **Connectors via MCP.** Public GitHub commit and pull request reads work today. Builds with their own [GitHub App registration](docs/providers.md#private-github-groundwork) can read private ones, read-only, with an account chosen per channel (live sign-in unverified); phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
 

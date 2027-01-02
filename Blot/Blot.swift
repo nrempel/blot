@@ -692,6 +692,11 @@ struct Conversation: View {
                 dismissChannelPresentations()
                 channels = false
                 path = []
+                if intents.composing {
+                    intents.composing = false
+                    voiceChannel = nil
+                    focused = true
+                }
             }
             .sheet(
                 isPresented: $details,
