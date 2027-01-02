@@ -204,6 +204,7 @@ struct PreferenceReview: Identifiable, Equatable {
     // requires reviewing the actual text and the destination channel.
     var suggestsStyle: Bool {
         guard correction.count <= 400, !correction.contains("?"),
+            WritingPreference.action(in: correction) == nil,
             !correction.contains("://"), !correction.contains("@")
         else { return false }
         let lines = correction.lowercased().split { ".!;\n".contains($0) }
@@ -372,6 +373,46 @@ final class Store: ObservableObject {
         #else
             true
         #endif
+    }
+
+    /// Set by the app from the channel's GitHub binding. Store reads are anonymous only.
+    var usesPrivateGitHub: (UUID) -> Bool = { _ in false }
+
+    /// Why a saved or scheduled check can't run in this channel, or nil when it can.
+    /// Views ask this before offering an action, so no button leads to a refusal.
+    func anonymousCheckRefusal(in id: UUID) -> String? {
+        usesPrivateGitHub(id)
+            ? "This channel reads GitHub with a connected account, and saved checks run without one. Preview the commits again from the + menu, or choose None under Private GitHub in channel settings to check without an account."
+            : nil
+    }
+
+    /// What the composer does with a recognized check command. It is always
+    /// handled locally: a command that can't run here is explained, never sent as chat.
+    enum TimingOffer: Equatable {
+        case review(CheckTiming)
+        case unavailable(CheckTiming, reason: String)
+
+        /// The repository to preview instead. Opening the commit review with it continues
+        /// from the same reviewed boundary the refused check would have used.
+        var proposal: CheckTiming {
+            switch self {
+            case .review(let proposal), .unavailable(let proposal, _): return proposal
+            }
+        }
+
+        var continuing: String? {
+            if case .unavailable(let proposal, _) = self { return proposal.permission.repo }
+            return nil
+        }
+    }
+
+    /// A one-time check typed in the composer is anonymous too.
+    func timingOffer(_ proposal: CheckTiming?) -> TimingOffer? {
+        guard let proposal else { return nil }
+        if case .once = proposal.action, let reason = anonymousCheckRefusal(in: proposal.channel) {
+            return .unavailable(proposal, reason: reason)
+        }
+        return .review(proposal)
     }
 
     var postPublicChange: (CheckAlert.Notice) async throws -> Void = { notice in
@@ -860,6 +901,13 @@ final class Store: ObservableObject {
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
             let latest = channel.turns.last, let sample = revisit(latest.id)
         else { return nil }
+        return RecurringRevisit(sample: sample, draft: channel.draft)
+    }
+
+    /// The fictional tour shows the routine proposal without scheduling anything.
+    var tourRoutine: RecurringRevisit? {
+        guard tour, let latest = channel.turns.last else { return nil }
+        let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
@@ -2607,7 +2655,9 @@ final class Store: ObservableObject {
             guard let permission = origin.onReturn, permission.background == true,
                 permission.onAppReturn == true, permission.owner == state.owner,
                 permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
-                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true,
+                // A bound channel is never read anonymously. Skip it so the others keep their turn.
+                !usesPrivateGitHub(origin.id)
             else { return false }
             return origin.nextReview(for: permission.repo, now: now) != nil
         }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
@@ -2979,6 +3029,8 @@ final class Store: ObservableObject {
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
+        // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
+        if let refusal = anonymousCheckRefusal(in: destination) { throw Problem(refusal) }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),
@@ -4218,7 +4270,7 @@ final class Store: ObservableObject {
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
-        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+        guard !locked, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
             let correction = worker.latestCorrection,
@@ -4238,6 +4290,7 @@ final class Store: ObservableObject {
             let current = preferenceReview(review.route),
             let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
         else { throw Problem("Check the correction and reopen the channel.") }
+        if !undo, WritingPreference.action(in: value) != nil { throw Problem(WritingPreference.rejected) }
         let expected = PreferenceReview(
             route: review.route, generation: review.generation, owner: review.owner,
             identity: review.identity, name: review.name, correction: review.correction,
@@ -4248,6 +4301,27 @@ final class Store: ObservableObject {
         var next = state
         next.channels[index].setPreference(
             undo ? review.previous : value, from: undo ? review.source : review.route.turn)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
+    }
+
+    /// Update or clear the current channel's writing preference from channel details.
+    /// Applies the same action-request guard as `changePreference(_:text:undo:)`.
+    func setChannelPreference(_ text: String) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !away, !sourceTour, !identityMismatch,
+            value.isEmpty || channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Reopen the channel to update its writing preference.") }
+        if !value.isEmpty, WritingPreference.action(in: value) != nil {
+            throw Problem(WritingPreference.rejected)
+        }
+        guard value != channel.preference else { return }
+        var next = state
+        next.channels[index].setPreference(value)
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the preference. Check available storage.")
@@ -4817,6 +4891,32 @@ final class Store: ObservableObject {
                             ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
                     }
                 }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--routine-tour") {
+                let ask = "What changed in Studio this week?"
+                let worker = Worker(
+                    title: "Weekly changes",
+                    instructions: [ask, "Only show changes customers can see. Put the screenshots first."],
+                    phase: .finished,
+                    answer: "Screenshots: the new checkout sheet and the calmer empty state.\n\n"
+                        + "• Checkout confirms the plan before payment.\n• Empty channels suggest a first question."
+                )
+                var routine = Channel(name: "Studio")
+                routine.turns = [Turn(prompt: ask, workers: [worker])]
+                routine.draft = "Do this every Friday. Only bother me if something changed."
+                let now = Date.now
+                let week = DateInterval(start: now.addingTimeInterval(-14 * 86_400), duration: 7 * 86_400)
+                routine.commitChecks = [
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: DateInterval(start: week.end, end: now),
+                        result: .failed, date: now),
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: week, result: .unchanged, date: week.end),
+                ]
+                var plan = Workspace()
+                plan.channels.append(routine)
+                plan.open(routine.id)
                 return plan
             }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {

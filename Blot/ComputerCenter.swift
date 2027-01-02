@@ -184,18 +184,19 @@ struct ComputerSetup: Identifiable, Equatable {
     /// and stopped only when the user chooses that.
     func disconnect(stopping: Bool) async -> String? {
         if stopping {
+            // A schedule left on OpenAI keeps starting paid runs. Deleting it first
+            // also turns its accepted runs into tasks, which are stopped below.
+            for job in jobs { await deleteJob(job.id) }
+            if !jobs.isEmpty {
+                return
+                    "OpenAI didn’t confirm every scheduled job was deleted, so the key was kept. Try again, or delete the key only."
+            }
             let ids = openTasks.map(\.id)
             for id in ids { await stop(id) }
             // Without the key the person could not retry an unconfirmed stop.
             if ids.contains(where: { task($0)?.remote == .uncertain }) {
                 return
                     "OpenAI didn’t confirm every stop, so the key was kept. Stop again, or delete the key only."
-            }
-            // A schedule left on OpenAI keeps starting paid runs.
-            for job in jobs { await deleteJob(job.id) }
-            if !jobs.isEmpty {
-                return
-                    "OpenAI didn’t confirm every scheduled job was deleted, so the key was kept. Try again, or delete the key only."
             }
         }
         do { try services.keys.delete() } catch {
