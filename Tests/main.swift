@@ -19,6 +19,11 @@ if CommandLine.arguments.contains("--storage") {
     exit(EXIT_SUCCESS)
 }
 
+if CommandLine.arguments.contains("--archive-compatibility") {
+    try ArchiveCompatibilityChecks.run()
+    exit(EXIT_SUCCESS)
+}
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -588,6 +593,7 @@ assert(decisionRoom.turns[1].ordinaryAnswer == nil)
 print("Conversation presentation, blocked priority and generation-safe resolution passed")
 
 // Registered suites — one call per line, sorted alphabetically by symbol.
+try ArchiveCompatibilityChecks.run()
 try await ChannelPageChecks.run()
 try await ComposerChecks.run()
 try await ConnectorChecks.run()
@@ -696,6 +702,7 @@ try checkCalendarDraft()
 try checkCatchUp()
 try checkChannelPlan()
 await checkChannelSuggestions()
+try await checkComputer()
 try checkConflictMove()
 try checkDayPlan()
 await checkDictation()

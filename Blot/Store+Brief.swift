@@ -357,6 +357,15 @@ extension Store {
             let index = state.channels.firstIndex(where: { $0.id == channelID })
         else { return false }
         let original = state.channels[index]
+        if case .request = scope {
+        } else if let tasks = original.computerTasks {
+            // Erasing the card would drop the only control for a session that may still bill.
+            guard !tasks.contains(where: { !$0.settled || ($0.session != nil && $0.remote != .deleted) })
+            else {
+                issue = "Stop this channel’s computer tasks and delete them from OpenAI first."
+                return false
+            }
+        }
         var next = state
         let removed: [Turn]
         switch scope {
@@ -425,6 +434,10 @@ extension Store {
                 Array(deleted) + original.brief.map(\.reminderID).filter { !retained.contains($0) },
                 includingResults: true)
         #endif
+        if case .request = scope {
+        } else {
+            for task in original.computerTasks ?? [] { computerServices?.files.remove(task: task.id) }
+        }
         return true
     }
 

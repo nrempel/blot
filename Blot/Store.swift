@@ -892,6 +892,13 @@ final class Store: ObservableObject {
     }
 
     @discardableResult func save() -> Bool { checkpointState(state) }
+    func saveSoon() { scheduleSave() }
+
+    /// Replaced before first use by the app and by tests.
+    var computerServices: ComputerCenter.Services?
+    private(set) lazy var computers: ComputerCenter? = computerServices.map {
+        ComputerCenter(store: self, services: $0)
+    }
 
     #if targetEnvironment(simulator) || !os(iOS)
         /// The private launcher sees only a fixed flag. Verify the same active
@@ -2300,7 +2307,15 @@ final class Store: ObservableObject {
                     $0.phase = .blocked
                     $0.note = "Trial figures are missing. Keep the partial findings?"
                 }
-                result.open(studio.id)
+                let later = "What was the original survey plan?"
+                let answer = (1...24).map { "Field note \($0): Check the tide before counting shorebirds." }
+                    .joined(separator: "\n\n")
+                result.channels[1].turns.append(
+                    Turn(
+                        prompt: later,
+                        workers: [
+                            Worker(title: later, instructions: [later], phase: .finished, answer: answer)
+                        ]))
                 return result
             }
             if ProcessInfo.processInfo.arguments.contains("--write-tour") { return .writeExample }

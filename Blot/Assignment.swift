@@ -13,13 +13,15 @@ struct Assignment: View {
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
+    let showAnswer: (AttentionItem.Target, Bool) -> Void
     let reply: (Worker) -> Void
     @State private var example = false
     @State private var copying: Worker?
     @State private var deleting = false
     @State private var moving: ConversationMove?
-    @State private var pair: AnswerPair?
+    @State private var presentation: Presentation?
     @State private var stopping: AssignmentStop?
+    @State private var stoppingWorkers: Set<UUID> = []
     @Environment(\.colorSchemeContrast) private var contrast
     private var running: Bool { turn.workers.contains { $0.phase == .running } }
     private var blocked: Bool { turn.needsDecision != nil }
@@ -39,29 +41,7 @@ struct Assignment: View {
             if !expanded {
                 ForEach(turn.workers) { worker in
                     if worker.instructions.count > 1 {
-                        let latest = worker.latestCorrection ?? "Continue from here"
-                        NavigationLink(
-                            value: Route.worker(
-                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-                        ) {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    if turn.workers.count > 1 {
-                                        Text(worker.title).font(.caption.weight(.semibold))
-                                    }
-                                    Text(verbatim: latest).lineLimit(2)
-                                }
-                            }
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .multilineTextAlignment(.leading)
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
-                        .accessibilityHint("Open worker thread")
-                        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
-                        .padding(.top, -12)
+                        latestReplyLink(worker)
                     }
                 }
             }
@@ -86,23 +66,19 @@ struct Assignment: View {
                 if let file = primary.passage {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }.font(.subheadline)
                 }
-                if !primary.answer.isEmpty {
-                    answer(primary)
-                }
             }
-            if let worker = turn.ordinaryAnswer, !expanded {
-                quickActions(worker)
+            if let worker = turn.ordinaryAnswer {
+                answer(worker)
+                actionsMenu
+                LivingDocumentLinks(turn: turn)
             } else {
                 taskCard
             }
-            if turn.workers.count == 1, let worker = turn.workers.first,
-                worker.instructions.count > 1, turn.omitFromContext != true
+            if let worker = turn.workers.first(where: { preferenceOffered(for: $0) }) {
+                KeepPreference(route: route(for: worker), expanded: expanded)
+            } else if let date = turn.suggestedDate, date > .now, !blocked, !running,
+                turn.omitFromContext != true
             {
-                KeepPreference(
-                    route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id),
-                    expanded: expanded)
-            }
-            if let date = turn.suggestedDate, date > .now, !blocked, !running, turn.omitFromContext != true {
                 HStack {
                     Button(
                         "Track for " + date.formatted(date: .abbreviated, time: .shortened) + "?",
@@ -115,26 +91,19 @@ struct Assignment: View {
                         .labelStyle(.iconOnly).frame(width: 44, height: 44).foregroundStyle(.secondary)
                 }.font(.subheadline.weight(.medium))
             }
-            if let attention = turn.needsDecision {
-                if !expanded {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if let updated = attention.updated {
-                            Text(updated, format: .dateTime.month().day().hour().minute())
-                                .font(.caption).monospacedDigit()
-                        }
-                        Text(attention.note).font(.subheadline)
-                    }.foregroundStyle(.secondary)
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack { recoveryActions(attention) }
-                    VStack(alignment: .leading) { recoveryActions(attention) }
-                }.buttonStyle(.bordered)
-            }
         }
         .deferReminderNavigation(
-            while: stopping != nil || deleting || copying != nil || moving != nil || pair != nil
+            while: stopping != nil || deleting || copying != nil || moving != nil || presentation != nil
         )
-        .sheet(item: $pair) { DecisionDraft(pair: $0) }
+        .sheet(item: $presentation) { choice in
+            switch choice {
+            case .compare(let pair): DecisionDraft(pair: pair)
+            case .read(let answer): ReadingSheet(answer: answer)
+            }
+        }
+        .onChange(of: turn.workers.filter { $0.phase == .running }.map(\.generation)) { _, active in
+            stoppingWorkers.formIntersection(active)
+        }
         .sheet(item: $moving) { preview in
             MoveConversation(preview: preview)
         }
@@ -143,7 +112,12 @@ struct Assignment: View {
             isPresented: Binding(get: { stopping != nil }, set: { if !$0 { stopping = nil } }),
             titleVisibility: .visible, presenting: stopping
         ) { scope in
-            Button("Stop remaining tasks", role: .destructive) { store.stop(scope) }
+            Button("Stop remaining tasks", role: .destructive) {
+                if let workers = scope.remaining(in: store.channel) {
+                    stoppingWorkers.formUnion(workers.map(\.generation))
+                }
+                store.stop(scope)
+            }
             Button("Cancel", role: .cancel) {}
         } message: { scope in
             Text(
@@ -164,6 +138,16 @@ struct Assignment: View {
                     + " Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
         }
+        .confirmationDialog("Delete this request?", isPresented: $deleting, titleVisibility: .visible) {
+            Button("Delete request", role: .destructive) {
+                _ = store.erase(.request(turn.id), in: store.channel.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved brief entries, preferences and data already sent to services remain."
+            )
+        }
         .alert("Fictional evidence", isPresented: $example) {
             Button("Done") {}
         } message: {
@@ -171,26 +155,59 @@ struct Assignment: View {
         }
     }
 
-    @ViewBuilder private func recoveryActions(_ worker: Worker) -> some View {
-        if !expanded, worker.phase == .blocked, let query = worker.pendingTool?.query,
-            store.channel.archived != true, !store.identityMismatch
-        {
-            DeviceDataConsentCard(
-                route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id),
-                worker: worker, query: query)
-        } else if !expanded, worker.pendingTool != nil, store.channel.archived != true,
-            !store.identityMismatch
-        {
-            NavigationLink(
-                value: Route.worker(WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-            ) {
-                Label("Open thread", systemImage: "arrow.turn.down.right")
-            }.accessibilityHint("Review the device request from " + worker.title)
-        } else if !expanded && !store.tour && worker.canRetry && store.canRequest {
-            Button("Review retry", systemImage: "arrow.clockwise") {
-                store.reviewRetry(worker, in: turn.id)
-            }.accessibilityHint("Review a new request for " + worker.title)
+    private func latestReplyLink(_ worker: Worker) -> some View {
+        let latest = worker.latestCorrection ?? "Continue from here"
+        return NavigationLink(value: Route.worker(route(for: worker))) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if turn.workers.count > 1 {
+                        Text(worker.title).font(.caption.weight(.semibold))
+                    }
+                    Text(verbatim: latest).lineLimit(2)
+                }
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(minHeight: 44).contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Latest reply to " + worker.title + ". " + latest)
+        .accessibilityHint("Open worker thread")
+        .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 34)
+        .padding(.top, -12)
+    }
+
+    private enum Presentation: Identifiable {
+        case compare(AnswerPair)
+        case read(SpokenAnswer)
+
+        var id: UUID {
+            switch self {
+            case .compare(let pair): pair.id
+            case .read(let answer): answer.id
+            }
+        }
+    }
+
+    private func route(for worker: Worker) -> WorkerRoute {
+        WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+    }
+
+    private func preferenceOffered(for worker: Worker) -> Bool {
+        guard turn.omitFromContext != true, worker.instructions.count > 1,
+            let review = store.preferenceReview(route(for: worker))
+        else { return false }
+        return review.source == turn.id
+            || review.correction != review.previous
+                && (expanded || review.suggestsStyle)
+    }
+
+    private func canRetry(_ worker: Worker) -> Bool {
+        worker.canRetry && store.canRequest && !store.tour
+    }
+
+    private func resolveButton(_ worker: Worker) -> some View {
         Button(
             store.tour
                 ? "Use current findings" : (worker.answer.isEmpty ? "Close request" : "Keep partial work")
@@ -198,6 +215,14 @@ struct Assignment: View {
             store.resolve(worker, in: turn.id)
         }
         .accessibilityHint("Resolve " + worker.title + " without sending another request")
+    }
+
+    private func trackedAnswer<Content: View>(_ worker: Worker, content: () -> Content) -> some View {
+        let target = AttentionItem.Target.active(route(for: worker), generation: worker.generation)
+        return content()
+            .onScrollVisibilityChange(threshold: 0.01) { showAnswer(target, $0) }
+            .onDisappear { showAnswer(target, false) }
+            .id(target)
     }
 
     private func answer(_ worker: Worker) -> some View {
@@ -211,286 +236,231 @@ struct Assignment: View {
                     Text(worker.role == nil ? "Blot" : worker.title).bold()
                 }
             }.font(.subheadline).accessibilityAddTraits(.isHeader)
-            ResultText(worker: worker, text: worker.answer)
+            trackedAnswer(worker) { ResultText(worker: worker, text: worker.answer) }
             if !worker.coverage.isEmpty {
                 Text(worker.coverage).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
-    private func quickActions(_ worker: Worker) -> some View {
-        HStack(spacing: 10) {
-            replyButton(worker).frame(minHeight: 44)
-            Spacer(minLength: 0)
-            ReadAnswerButton(route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-                .labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
-            CopyAnswer(text: worker.answer)
-            Button {
-                expanded = true
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Answer details and actions").accessibilityIdentifier("assignment")
-        }
-        .font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-        .padding(.top, -12)
-    }
-
     private var taskCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 10) {
-                    if running {
-                        WorkingInk()
-                    } else {
-                        Image(systemName: blocked ? "exclamationmark.circle" : "text.alignleft")
-                            .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    let status = WorkStatus(
+                        turn: turn, now: max(context.date, .now), stoppingWorkers: stoppingWorkers,
+                        canRecover: store.canRequest && !store.tour)
+                    Button {
+                        expanded.toggle()
+                    } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            WorkStatusLine(status: status)
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.down").font(.caption.bold())
+                                .rotationEffect(.degrees(expanded ? 180 : 0))
+                                .accessibilityHidden(true)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }
-                    Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.leading)
-                    Spacer()
-                    Image(systemName: "chevron.down").font(.caption.bold())
-                        .rotationEffect(.degrees(expanded ? 180 : 0)).foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                }.frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityIdentifier("assignment").accessibilityValue(
-                expanded ? "Expanded" : "Collapsed")
-            if !expanded {
-                ForEach(Array(turn.workers.dropFirst())) { worker in
-                    if !worker.answer.isEmpty {
-                        NavigationLink(
-                            value: Route.worker(
-                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-                        ) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(worker.title).font(.subheadline.weight(.semibold))
-                                Text(worker.answer).lineLimit(2).font(.subheadline).foregroundStyle(
-                                    .secondary)
-                            }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.bottom, 10).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityHint("Open full answer")
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("assignment")
+                    .accessibilityLabel(
+                        status.voiceOverLabel(
+                            assignment: turn.prompt, action: expanded ? "Hide evidence" : "Show evidence")
+                    )
+                    .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+                }
+                actionsMenu
+            }
+            ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
+                worker in
+                if !worker.answer.isEmpty {
+                    if expanded && turn.workers.count > 1 {
+                        Text(worker.title).font(.subheadline.weight(.semibold))
+                    }
+                    trackedAnswer(worker) {
+                        EvidenceFinding(
+                            worker: worker, linked: expanded && !store.tour,
+                            compact: !expanded && worker.phase != .running)
                     }
                 }
-            }
-            if turn.canWeighAnswers, !store.tour, !store.sourceTour, store.channel.acceptsShare {
-                Button("Weigh both answers…", systemImage: "arrow.triangle.merge") {
-                    if let current = store.answerPair(turn.id) {
-                        pair = current
-                    } else {
-                        store.issue = "Check your draft and the latest answers before comparing."
-                    }
+                if expanded {
+                    EvidenceSources(worker: worker, tour: store.tour, showExample: { example = true })
                 }
-                .font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                .accessibilityHint("Review both excerpts and prepare a question without sending.")
-                .accessibilityIdentifier("weigh-answers")
             }
+            MissingCoverage(summary: WorkStatus.missingCoverageSummary(for: turn))
+            nextStep
             if expanded {
                 ForEach(turn.workers) { worker in
                     Divider()
-                    VStack(alignment: .leading, spacing: 7) {
-                        NavigationLink(
-                            value: Route.worker(
-                                WorkerRoute(
-                                    channel: store.channel.id, turn: turn.id, worker: worker.id))
-                        ) {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(worker.title).font(.headline)
-                                    Text(
-                                        worker.phase == .running
-                                            ? worker.note : worker.phase.rawValue + " · " + worker.note
-                                    )
-                                    .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(
-                                    .secondary
-                                ).accessibilityHidden(true)
-                            }.multilineTextAlignment(.leading).frame(minHeight: 44).contentShape(
-                                Rectangle())
-                        }.buttonStyle(.plain).accessibilityHint("Open worker thread")
-                            .accessibilityIdentifier("thread-" + worker.title)
-                        if worker.id != turn.workers.first?.id && !worker.answer.isEmpty {
-                            ResultText(worker: worker, text: worker.answer)
-                        }
-                        if worker.instructions.count > 1 {
-                            let text = worker.latestCorrection ?? "Continue from here"
-                            Label(text, systemImage: "arrow.turn.down.right").lineLimit(3)
-                        }
-                        if turn.workers.count > 1, worker.instructions.count > 1, turn.omitFromContext != true
-                        {
-                            KeepPreference(
-                                route: WorkerRoute(
-                                    channel: store.channel.id, turn: turn.id, worker: worker.id),
-                                expanded: true)
-                        }
-                        ToolHistory(worker: worker, instruction: worker.instructions.count - 1)
-                        ForEach(worker.evidence) { item in
-                            if store.tour {
-                                Button(item.title, systemImage: "doc.text") { example = true }
-                            } else {
-                                CommitLinks(item: item)
-                            }
-                        }
-                        ViewThatFits(in: .horizontal) {
-                            HStack { controls(worker) }
-                            VStack(alignment: .leading) { controls(worker) }
-                        }.buttonStyle(.bordered)
-                    }.font(.subheadline)
+                    workerRow(worker)
                 }
                 if running && !store.tour && !store.sourceTour {
                     ResultAlertButton(turn: turn)
                 }
-                if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
-                    Button {
-                        stopping = scope
-                    } label: {
-                        Label("Stop all on this request", systemImage: "stop.circle")
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityHint("Review which tasks will stop")
-                }
                 LivingDocumentLinks(turn: turn)
-                if !store.tour {
-                    Menu("Keep in brief", systemImage: "bookmark") {
-                        Button("Save my request", systemImage: "text.bubble") {
-                            keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
-                        }
-                        ForEach(turn.workers) { worker in
-                            if worker.phase == .finished, let answer = worker.savedAnswers.first,
-                                let selection = AnswerCapture(
-                                    route: WorkerRoute(
-                                        channel: store.channel.id, turn: turn.id, worker: worker.id),
-                                    answer: answer)
-                            {
-                                Button(
-                                    turn.workers.count == 1
-                                        ? "Make a follow-up" : "Follow up on " + worker.title,
-                                    systemImage: "calendar.badge.plus"
-                                ) { followUp(selection) }
-                                KeepUpdatedButton(
-                                    route: selection.route,
-                                    title: turn.workers.count == 1
-                                        ? "Keep this updated" : "Keep " + worker.title + " updated")
-                            }
-                        }
+                DisclosureGroup("How this was made") {
+                    ForEach(turn.workers) { worker in
+                        if turn.workers.count > 1 { Text(worker.title).font(.subheadline.bold()) }
+                        WorkProvenance(worker: worker, includePast: true)
                     }
+                }.font(.subheadline)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(Color.primary.opacity(contrast == .increased ? 0.55 : 0.17))
+                .frame(width: 1).accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder private var nextStep: some View {
+        if let worker = turn.needsDecision {
+            Group {
+                if worker.phase == .blocked, let query = worker.pendingTool?.query,
+                    store.channel.archived != true, !store.identityMismatch
+                {
+                    DeviceDataConsentCard(route: route(for: worker), worker: worker, query: query)
+                } else if worker.pendingTool != nil || worker.pageRequest != nil,
+                    store.channel.archived != true, !store.identityMismatch
+                {
+                    NavigationLink(value: Route.worker(route(for: worker))) {
+                        Label("Open thread", systemImage: "arrow.turn.down.right")
+                    }
+                    .accessibilityHint("Review the request from " + worker.title)
+                } else if canRetry(worker) {
+                    retryButton(worker)
+                } else {
+                    resolveButton(worker)
                 }
-                if !store.tour, !store.sourceTour, turn.ordinaryAnswer != nil {
-                    Button {
+            }.buttonStyle(.bordered)
+        } else if turn.canWeighAnswers, !store.tour, !store.sourceTour, store.channel.acceptsShare {
+            Button("Weigh both answers…", systemImage: "arrow.triangle.merge") {
+                if let current = store.answerPair(turn.id) {
+                    presentation = .compare(current)
+                } else {
+                    store.issue = "Check your draft and the latest answers before comparing."
+                }
+            }
+            .font(.subheadline.weight(.medium)).frame(minHeight: 44)
+            .accessibilityHint("Review both excerpts and prepare a question without sending.")
+            .accessibilityIdentifier("weigh-answers")
+        }
+    }
+
+    private func workerRow(_ worker: Worker) -> some View {
+        let waitingForStop = stoppingWorkers.contains(worker.generation)
+        return HStack(spacing: 10) {
+            NavigationLink(value: Route.worker(route(for: worker))) {
+                HStack(spacing: 6) {
+                    Text(worker.title).fontWeight(.medium)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Open worker thread")
+            .accessibilityIdentifier("thread-" + worker.title)
+            if worker.phase == .running {
+                Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
+                    stoppingWorkers.insert(worker.generation)
+                    store.stop(worker)
+                }.disabled(waitingForStop)
+                    .frame(minHeight: 44)
+                    .accessibilityLabel((waitingForStop ? "Stopping " : "Stop ") + worker.title)
+            }
+        }.font(.subheadline)
+    }
+
+    private var actionsMenu: some View {
+        Menu {
+            if let worker = turn.ordinaryAnswer {
+                NavigationLink(value: Route.worker(route(for: worker))) {
+                    Label("Open thread", systemImage: "arrow.turn.down.right")
+                }
+            }
+            ForEach(turn.workers) { worker in
+                if turn.workers.count > 1 {
+                    Section(worker.title) { workerActions(worker) }
+                } else {
+                    workerActions(worker)
+                }
+            }
+            if let worker = turn.needsDecision,
+                canRetry(worker)
+                    || worker.pendingTool != nil || worker.pageRequest != nil
+            {
+                resolveButton(worker)
+            }
+            if let scope = AssignmentStop(channel: store.channel.id, turn: turn) {
+                Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
+                    .accessibilityHint("Review which tasks will stop")
+            }
+            if !store.tour {
+                Button("Keep in brief", systemImage: "bookmark") {
+                    keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
+                }
+                if !store.sourceTour, turn.ordinaryAnswer != nil {
+                    Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
                         moving = ConversationMove(store.state, startingAt: turn.id)
                         if moving == nil {
                             store.issue =
                                 "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
                         }
-                    } label: {
-                        Label("Move to new channel", systemImage: "rectangle.stack.badge.plus")
-                            .frame(minHeight: 44).contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("move-conversation")
-                }
-                if !running && !blocked || !store.tour {
-                    Divider()
-                    HStack {
-                        if !running && !blocked {
-                            Button(action: remind) {
-                                Label("Remind me to revisit", systemImage: "bell")
-                                    .frame(minHeight: 44).contentShape(Rectangle())
-                            }
-                            .accessibilityIdentifier("reminder")
-                        }
-                        if !store.tour {
-                            Spacer()
-                            Button(role: .destructive) {
-                                deleting = true
-                            } label: {
-                                Image(systemName: "trash")
-                                    .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-                            }.accessibilityLabel("Delete request")
-                                .confirmationDialog(
-                                    "Delete this request?", isPresented: $deleting,
-                                    titleVisibility: .visible
-                                ) {
-                                    Button("Delete request", role: .destructive) {
-                                        _ = store.erase(.request(turn.id), in: store.channel.id)
-                                    }
-                                    Button("Cancel", role: .cancel) {}
-                                } message: {
-                                    Text(
-                                        "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved brief entries, preferences and data already sent to services remain."
-                                    )
-                                }
-                        }
-                    }.font(.subheadline)
+                    }.accessibilityIdentifier("move-conversation")
                 }
             }
-        }
-        .padding(.horizontal, 14).padding(.vertical, expanded ? 10 : 2)
-        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16))
-        .overlay {
-            if contrast == .increased {
-                RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.35), lineWidth: 1)
+            if !running && !blocked {
+                Button("Remind me to revisit", systemImage: "bell", action: remind)
+                    .accessibilityIdentifier("reminder")
             }
+            if !store.tour {
+                Button("Delete request", systemImage: "trash", role: .destructive) { deleting = true }
+            }
+        } label: {
+            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
+        .accessibilityLabel(turn.ordinaryAnswer == nil ? "Assignment actions" : "Answer actions")
+        .accessibilityIdentifier(turn.ordinaryAnswer == nil ? "assignment-menu" : "answer-menu")
     }
 
-    private func replyButton(_ worker: Worker) -> some View {
-        Button(
-            store.channel.parkedDrafts?[worker.id] == nil ? "Reply" : "Resume draft",
-            systemImage: "arrowshape.turn.up.left"
-        ) { reply(worker) }
-        .accessibilityLabel(
-            (store.channel.parkedDrafts?[worker.id] == nil ? "Reply to " : "Resume draft for ") + worker.title
-        )
-        .accessibilityIdentifier("reply-" + worker.title)
-    }
-
-    @ViewBuilder private func controls(_ worker: Worker) -> some View {
+    @ViewBuilder private func workerActions(_ worker: Worker) -> some View {
         replyButton(worker)
-        ReadAnswerButton(route: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
-        if worker.canRetry && store.canRequest && !store.tour {
-            Button("Review retry", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
+        if !worker.answer.isEmpty {
+            Button("Copy", systemImage: "doc.on.doc") {
+                UIPasteboard.general.setItems(
+                    [[UTType.utf8PlainText.identifier: worker.answer]], options: [.localOnly: true])
+            }.accessibilityLabel("Copy answer")
         }
+        if !store.tour, !store.identityMismatch,
+            let spoken = SpokenAnswer(route(for: worker), in: store.channel)
+        {
+            Button("Read aloud", systemImage: "speaker.wave.2") { presentation = .read(spoken) }
+                .accessibilityHint("Plays this answer using iPhone speech")
+        }
+        if canRetry(worker), turn.needsDecision?.id != worker.id { retryButton(worker) }
         if worker.phase != .running && !store.tour {
             Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
         }
-        if worker.phase == .running {
-            Button("Stop", systemImage: "stop.fill") { store.stop(worker) }
-                .accessibilityLabel("Stop " + worker.title)
-        }
-    }
-
-    private var summary: String {
-        if blocked { return turn.activity }
-        if let drafts = store.channel.parkedDrafts,
-            let recipient = turn.workers.first(where: { drafts[$0.id] != nil })
+        if !store.tour, worker.phase == .finished, let answer = worker.savedAnswers.first,
+            let selection = AnswerCapture(route: route(for: worker), answer: answer)
         {
-            return "Draft reply · " + recipient.title
+            Button("Make a follow-up", systemImage: "calendar.badge.plus") { followUp(selection) }
+            KeepUpdatedButton(route: selection.route)
         }
-        return turn.activity
     }
-}
 
-private struct CopyAnswer: View {
-    let text: String
-    @State private var copied = false
+    private func retryButton(_ worker: Worker) -> some View {
+        Button("Review retry", systemImage: "arrow.clockwise") { store.reviewRetry(worker, in: turn.id) }
+            .accessibilityHint("Review a new request for " + worker.title)
+    }
 
-    var body: some View {
-        Button {
-            UIPasteboard.general.setItems(
-                [[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true])
-            copied = true
-        } label: {
-            Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                .frame(width: 44, height: 44).contentShape(Rectangle())
-        }
-        .accessibilityLabel(copied ? "Copied to this iPhone" : "Copy answer")
-        .sensoryFeedback(.success, trigger: copied) { _, new in new }
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(2))
-            if !Task.isCancelled { copied = false }
-        }
+    private func replyButton(_ worker: Worker) -> some View {
+        let resume = store.channel.parkedDrafts?[worker.id] != nil
+        let title = (resume ? "Resume draft for " : "Reply to ") + worker.title
+        return Button(title, systemImage: "arrowshape.turn.up.left") { reply(worker) }
+            .accessibilityIdentifier("reply-" + worker.title)
     }
 }
 
