@@ -569,6 +569,7 @@ struct Channel: Codable, Identifiable {
         else { return false }
         let empty = turns[i].workers[j].answer.isEmpty
         turns[i].workers[j].pendingTool = nil
+        turns[i].workers[j].lostAccess = nil
         turns[i].workers[j].phase = empty ? .closed : .partial
         if !empty { turns[i].workers[j].keptPartial = true }
         turns[i].workers[j].updated = Date()
@@ -694,6 +695,7 @@ struct Channel: Codable, Identifiable {
             revised.investigation?.modelRetryDenied = false
         }
         revised.pageRequest = nil
+        revised.lostAccess = nil
         revised.requestModel = nil
         revised.requestEffort = nil
         revised.effortUnsupported = nil
@@ -741,6 +743,7 @@ struct Channel: Codable, Identifiable {
         if !later.isEmpty { prior.laterReadings = later }
         worker.pendingTool = nil
         worker.pageRequest = nil
+        worker.lostAccess = nil
         worker.requestModel = nil
         worker.requestEffort = nil
         worker.effortUnsupported = nil
@@ -1274,6 +1277,8 @@ struct Worker: Codable, Identifiable, Equatable {
     var pendingTool: PendingDeviceTool?
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
+    /// The account or service this task lost access to, when that is why it stopped.
+    var lostAccess: String?
     var readings: [ToolReading]?
     /// Which connected account reads ran, never what they returned.
     var connectorReads: [ConnectorReceipt]?

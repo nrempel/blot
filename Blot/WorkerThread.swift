@@ -10,6 +10,7 @@ struct WorkerThread: View {
     let route: WorkerRoute
     let connect: () -> Void
     @State private var keeping: Worker?
+    @State private var demoReconnect = false
     @FocusState private var focused: Bool
 
     private var draft: Binding<String> {
@@ -390,6 +391,20 @@ struct WorkerThread: View {
                     }
                 }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
             }.controlSize(.large).padding(.top, 6)
+        } else if let source = worker.lostAccess, worker.phase == .blocked, !retry {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(
+                    "Blot lost access to " + source
+                        + ", so this part stopped. Reconnect and you can carry on from here."
+                ).foregroundStyle(.primary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { lostAccessButtons(worker) }
+                    VStack(alignment: .leading, spacing: 8) { lostAccessButtons(worker) }
+                }
+                if demoReconnect {
+                    Text("Demo only. There is nothing to reconnect in the tour.").font(.footnote)
+                }
+            }.padding(.top, 6)
         } else {
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
@@ -402,6 +417,20 @@ struct WorkerThread: View {
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
         }
+    }
+
+    @ViewBuilder private func lostAccessButtons(_ worker: Worker) -> some View {
+        Button {
+            if store.tour { demoReconnect = true } else { connect() }
+        } label: {
+            Text("Reconnect").foregroundStyle(Color(uiColor: .systemBackground))
+        }
+        .buttonStyle(.borderedProminent).tint(.primary)
+        .accessibilityIdentifier("reconnect-access")
+        Button("Skip this part") { store.resolve(worker, in: route.turn) }
+            .buttonStyle(.bordered).tint(.primary)
+            .accessibilityIdentifier("skip-part")
+            .accessibilityHint("Closes this part without sending another request")
     }
 
     private func composer(_ worker: Worker) -> some View {
@@ -776,7 +805,7 @@ struct ReplyReviewSheet: View {
                 )
             } else if review.retry {
                 Text(
-                    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit copy."
+                    "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit a copy."
                 )
             } else {
                 Text(

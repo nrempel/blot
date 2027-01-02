@@ -273,6 +273,17 @@ struct Assignment: View {
                     )
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
+                if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop {
+                    let waiting = stoppingWorkers.contains(worker.generation)
+                    Button(waiting ? "Stopping…" : "Stop", systemImage: "stop.fill") {
+                        stoppingWorkers.insert(worker.generation)
+                        store.stop(worker)
+                    }
+                    .labelStyle(.iconOnly).disabled(waiting)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                    .accessibilityLabel((waiting ? "Stopping " : "Stop ") + worker.title)
+                    .accessibilityIdentifier("working-stop")
+                }
                 actionsMenu
             }
             ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
@@ -341,6 +352,11 @@ struct Assignment: View {
                     .accessibilityHint("Review the request from " + worker.title)
                 } else if canRetry(worker) {
                     retryButton(worker)
+                } else if worker.lostAccess != nil, worker.phase == .blocked {
+                    NavigationLink(value: Route.worker(route(for: worker))) {
+                        Label("Reconnect or skip", systemImage: "arrow.turn.down.right")
+                    }
+                    .accessibilityHint("Open " + worker.title)
                 } else {
                     resolveButton(worker)
                 }
@@ -386,11 +402,6 @@ struct Assignment: View {
 
     private var actionsMenu: some View {
         Menu {
-            if let worker = turn.ordinaryAnswer {
-                NavigationLink(value: Route.worker(route(for: worker))) {
-                    Label("Open thread", systemImage: "arrow.turn.down.right")
-                }
-            }
             ForEach(turn.workers) { worker in
                 if turn.workers.count > 1 {
                     Section(worker.title) { workerActions(worker) }
@@ -408,26 +419,40 @@ struct Assignment: View {
                 Button("Stop all on this request", systemImage: "stop.circle") { stopping = scope }
                     .accessibilityHint("Review which tasks will stop")
             }
-            if !store.tour {
-                Button("Keep in brief", systemImage: "bookmark") {
-                    keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
-                }
-                if !store.sourceTour, turn.ordinaryAnswer != nil {
-                    Button("Move to new channel", systemImage: "rectangle.stack.badge.plus") {
-                        moving = ConversationMove(store.state, startingAt: turn.id)
-                        if moving == nil {
-                            store.issue =
-                                "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
-                        }
-                    }.accessibilityIdentifier("move-conversation")
-                }
-            }
             if !running && !blocked {
-                Button("Remind me to revisit", systemImage: "bell", action: remind)
+                Button("Remind me", systemImage: "bell", action: remind)
                     .accessibilityIdentifier("reminder")
             }
             if !store.tour {
-                Button("Delete request", systemImage: "trash", role: .destructive) { deleting = true }
+                Button("Remember this", systemImage: "bookmark") {
+                    keep(BriefItem(kind: .fact, text: turn.prompt, source: turn.id))
+                }
+            }
+            Menu("More", systemImage: "ellipsis.circle") {
+                if let worker = turn.ordinaryAnswer {
+                    NavigationLink(value: Route.worker(route(for: worker))) {
+                        Label("Open on its own page", systemImage: "arrow.turn.down.right")
+                    }
+                }
+                ForEach(turn.workers) { worker in
+                    if turn.workers.count > 1 {
+                        Section(worker.title) { moreWorkerActions(worker) }
+                    } else {
+                        moreWorkerActions(worker)
+                    }
+                }
+                if !store.tour {
+                    if !store.sourceTour, turn.ordinaryAnswer != nil {
+                        Button("Move to a new channel", systemImage: "rectangle.stack.badge.plus") {
+                            moving = ConversationMove(store.state, startingAt: turn.id)
+                            if moving == nil {
+                                store.issue =
+                                    "This exchange has linked work, sources or a reply draft. Keep it here to preserve those connections."
+                            }
+                        }.accessibilityIdentifier("move-conversation")
+                    }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
+                }
             }
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
@@ -451,14 +476,17 @@ struct Assignment: View {
                 .accessibilityHint("Plays this answer using iPhone speech")
         }
         if canRetry(worker), turn.needsDecision?.id != worker.id { retryButton(worker) }
-        if worker.phase != .running && !store.tour {
-            Button("Edit copy", systemImage: "square.and.pencil") { copying = worker }
-        }
+    }
+
+    @ViewBuilder private func moreWorkerActions(_ worker: Worker) -> some View {
         if !store.tour, worker.phase == .finished, let answer = worker.savedAnswers.first,
             let selection = AnswerCapture(route: route(for: worker), answer: answer)
         {
-            Button("Make a follow-up", systemImage: "calendar.badge.plus") { followUp(selection) }
             KeepUpdatedButton(route: selection.route)
+            Button("Make a follow-up", systemImage: "calendar.badge.plus") { followUp(selection) }
+        }
+        if worker.phase != .running && !store.tour {
+            Button("Edit a copy", systemImage: "square.and.pencil") { copying = worker }
         }
     }
 
@@ -470,7 +498,9 @@ struct Assignment: View {
     private func replyButton(_ worker: Worker) -> some View {
         let resume = store.channel.parkedDrafts?[worker.id] != nil
         let title = (resume ? "Resume draft for " : "Reply to ") + worker.title
-        return Button(title, systemImage: "arrowshape.turn.up.left") { reply(worker) }
+        let short = turn.workers.count > 1 ? title : (resume ? "Resume draft" : "Reply")
+        return Button(short, systemImage: "arrowshape.turn.up.left") { reply(worker) }
+            .accessibilityLabel(title)
             .accessibilityIdentifier("reply-" + worker.title)
     }
 }

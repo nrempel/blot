@@ -3132,16 +3132,19 @@ extension WorkerChecks {
         channel.turns[0].workers[0].appendStreamText("Opening finding")
         assert(channel.composerStopAnswer?.id == main.id)
         channel.draft = "Keep this draft"
-        assert(channel.composerStopAnswer?.id == main.id)
+        assert(channel.composerStopAnswer == nil && channel.writingAnswer?.id == main.id)
+        assert(channel.composerSendLabel == "Send")
         assert(Channel(name: "Travel").composerStopAnswer == nil)
 
         channel.address(independent.id)
         assert(channel.composerStopAnswer == nil && channel.composerSendLabel == "Send to Independent review")
         channel.address(nil)
-        assert(channel.composerStopAnswer?.id == main.id && channel.draft == "Keep this draft")
+        assert(channel.composerStopAnswer == nil && channel.draft == "Keep this draft")
+        channel.draft = "  "
+        assert(channel.composerStopAnswer?.id == main.id)
         channel.turns[0].workers[0].phase = .stopped
         assert(channel.composerStopAnswer == nil && channel.composerSendLabel == "Send")
-        print("Composer Stop selects only the current channel’s writing answer and preserves targeted Send")
+        print("Composer Stop selects the writing answer only with an empty draft and preserves Send")
     }
 
     static func checkReadingPosition() {

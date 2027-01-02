@@ -106,7 +106,8 @@ struct Conversation: View {
 
     private func conversationNavigation(_ attention: Attention) -> some View {
         NavigationStack(path: $router.path) {
-            timeline(attention.inChannel(channel.id))
+            // The ink drop is the one sidebar control. The system chevron repeated it.
+            timeline(attention.inChannel(channel.id)).navigationBarBackButtonHidden()
                 .modifier(DocumentRoutine())
                 .navigationDestination(for: Route.self) { route in
                     switch route {
@@ -172,15 +173,6 @@ struct Conversation: View {
                             }
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Menu {
-                            Button("Channel page", systemImage: "bookmark") {
-                                showChannelPage()
-                            }
-                        } label: {
-                            Label("Options", systemImage: "ellipsis")
-                        }
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
@@ -904,32 +896,38 @@ struct Conversation: View {
                     .font(.system(.largeTitle, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 if store.accountStatus.identity != nil, channel.emptyComposer {
-                    Button("Read a document") { start("Help me read a document. ") }
-                    Button("Think something through") { start("Help me think through ") }
-                    Button("Make a plan") { start("Help me make a plan for ") }
+                    Button("Plan a trip") { start("Help me plan a trip to ") }
+                    Button("Sort out this week") { start("Help me sort out this week. ") }
+                    Button("Read a letter or bill for me") { start("Read this letter or bill for me. ") }
                 }
             } else if let role {
                 Text(role.text).font(.inkRole).accessibilityIdentifier("channel-role")
-                Text(
-                    openingFact(
-                        next,
-                        fallback: role.shared
-                            ? "Nothing scheduled. I’ll use this role when you write here."
-                            : "Nothing scheduled. This role stays on this iPhone.")
-                )
-                .foregroundStyle(.secondary)
+                if let next {
+                    Text(openingFact(next)).foregroundStyle(.secondary)
+                } else if !role.shared {
+                    Text("This role stays on this iPhone.").foregroundStyle(.secondary)
+                }
+                channelStarters
             } else {
                 Text(channel.name).font(.inkRole)
-                Text(openingFact(next, fallback: "Nothing scheduled. Write a message to get started."))
-                    .foregroundStyle(.secondary)
+                if let next { Text(openingFact(next)).foregroundStyle(.secondary) }
+                channelStarters
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 26).padding(.vertical, 32)
     }
 
-    private func openingFact(_ item: BriefItem?, fallback: String) -> String {
-        guard let item, let due = item.due else { return fallback }
+    @ViewBuilder private var channelStarters: some View {
+        if store.accountStatus.identity != nil, channel.emptyComposer, channel.archived != true {
+            Button("What’s due this week?") { start("What’s due this week?") }
+            Button("Remind me about…") { start("Remind me about ") }
+            Button("Help me plan…") { start("Help me plan ") }
+        }
+    }
+
+    private func openingFact(_ item: BriefItem) -> String {
+        guard let due = item.due else { return item.text }
         return due.formatted(.relative(presentation: .named)) + " · " + item.text
     }
 

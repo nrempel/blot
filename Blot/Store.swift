@@ -1835,7 +1835,8 @@ final class Store: ObservableObject {
         } else if let current = try? state.quotes(for: worker, in: route.channel) {
             excerpts = current
         } else {
-            issue = "An earlier answer changed or is no longer shared. Use Edit copy to choose answers again."
+            issue =
+                "An earlier answer changed or is no longer shared. Use Edit a copy to choose answers again."
             return
         }
         var preview = channel
@@ -1984,6 +1985,17 @@ final class Store: ObservableObject {
             } catch {
                 issue = "Context changed. Review your draft again. Nothing was sent."
                 return
+            }
+        }
+        // A second message ends the answer still being written. Its partial text
+        // stays in the channel and goes along as context for the new request.
+        if let writing = channel.writingAnswer {
+            stopReceiving([writing], keepVoiceContext: true)
+            if let stopped = channel.turns.flatMap(\.workers).first(where: { $0.id == writing.id }),
+                let i = next.turns.firstIndex(where: { $0.workers.contains { $0.id == writing.id } }),
+                let j = next.turns[i].workers.firstIndex(where: { $0.id == writing.id })
+            {
+                next.turns[i].workers[j] = stopped
             }
         }
         #if os(iOS)
@@ -2602,6 +2614,7 @@ final class Store: ObservableObject {
                             || recovery == .pause(.limit) || recovery == .pause(.unavailable)
                             || recovery == .pause(.access))
                     $0.note = problem?.message ?? "Connection interrupted. Delivery is uncertain."
+                    if recovery == .login || recovery == .consent { $0.lostAccess = "ChatGPT" }
                     if recovery == .pause(.limit) || recovery == .pause(.unavailable) {
                         $0.phase = .paused
                         $0.planPaused = true
@@ -3009,6 +3022,7 @@ final class Store: ObservableObject {
                 state.update(funnel.id, generation: funnel.generation) {
                     $0.phase = .blocked
                     $0.note = "Analytics access expired"
+                    $0.lostAccess = "Analytics"
                 }
             }
         }

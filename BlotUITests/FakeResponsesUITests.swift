@@ -161,6 +161,67 @@ final class FakeResponsesUITests: XCTestCase {
         capture("steer-worker", in: app)
     }
 
+    @MainActor func testSecondMessageSendsWhileAnswerIsWritten() async throws {
+        try await fixture("second-message", action: "__reset")
+        let app = try launch("second-message")
+        send("Describe the tide table", in: app)
+        XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["composer-stop"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["working-stop"].exists)
+
+        type("Also keep it to one line", in: draft(app))
+        let key = app.buttons["send"]
+        XCTAssertTrue(key.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["composer-stop"].exists)
+        capture("second-message-draft", in: app)
+        key.tap()
+        XCTAssertTrue(key.waitForNonExistence(timeout: 12) || !key.isEnabled)
+        XCTAssertEqual(draft(app).value as? String, "")
+        try await Task.sleep(for: .seconds(4))
+
+        // A relaunch shows what was saved: one copy of each message, the partial
+        // first answer and a second answer that was given both.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(
+            labelled("Second answer used both messages.", in: app.staticTexts).waitForExistence(timeout: 12))
+        XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).exists)
+        XCTAssertFalse(labelled("First answer was not stopped.", in: app.staticTexts).exists)
+        for prompt in ["Describe the tide table", "Also keep it to one line"] {
+            let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", prompt))
+            XCTAssertEqual(sent.count, 1, prompt)
+        }
+        XCTAssertTrue(status(", Stopped,", in: app).exists)
+        XCTAssertFalse(app.buttons["working-stop"].exists)
+        XCTAssertEqual(draft(app).value as? String, "")
+        capture("second-message", in: app)
+    }
+
+    @MainActor func testStartersInGeneralAndANewChannel() throws {
+        let app = try launch("streamed-answer")
+        for title in ["Plan a trip", "Sort out this week", "Read a letter or bill for me"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
+        }
+        XCTAssertFalse(app.buttons["Options"].exists)
+        capture("general-starters", in: app)
+        app.buttons["channels"].tap()
+        app.buttons["New channel"].tap()
+        let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
+        type("Keep track of the house.", in: role)
+        let name = app.textFields["new-channel-name"]
+        name.tap()
+        name.typeText("Home")
+        app.buttons["Create"].tap()
+        XCTAssertEqual(app.staticTexts["channel-role"].label, "Keep track of the house.")
+        for title in ["What’s due this week?", "Remind me about…", "Help me plan…"] {
+            XCTAssertTrue(app.buttons[title].waitForExistence(timeout: 8), title)
+        }
+        capture("channel-starters", in: app)
+        app.buttons["Remind me about…"].tap()
+        XCTAssertEqual(draft(app).value as? String, "Remind me about ")
+        XCTAssertFalse(app.buttons["Help me plan…"].exists)
+    }
+
     @MainActor func testCancelPreservesDraftOnRelaunch() throws {
         let app = try launch("cancel-draft")
         send("Start a slow response", in: app)
