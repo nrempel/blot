@@ -181,6 +181,9 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    /// Nil until the person answers the first request to open a web page.
+    /// Only true lets the model's `open_page` requests run in this channel.
+    var webPages: Bool?
     /// Calendars and reminder lists this channel may read. Nil until allowed inline.
     var deviceData: DeviceDataGrant?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
@@ -623,6 +626,7 @@ struct Channel: Codable, Identifiable {
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
+        revised.pageRequest = nil
         revised.requestModel = nil
         revised.requestEffort = nil
         revised.effortUnsupported = nil
@@ -656,7 +660,7 @@ struct Channel: Codable, Identifiable {
         else { return nil }
         var worker = original
         let instruction = worker.instructions.count - 1
-        let prior = EarlierAttempt(
+        var prior = EarlierAttempt(
             id: worker.generation, instruction: instruction,
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
             reading: worker.readings?.first { $0.instruction == instruction },
@@ -664,7 +668,10 @@ struct Channel: Codable, Identifiable {
             responseStarted: worker.responseStarted, requestModel: worker.requestModel,
             requestEffort: worker.requestEffort, effortUnsupported: worker.effortUnsupported,
             autoModelFallback: worker.autoModelFallback)
+        let later = Array((worker.readings ?? []).filter { $0.instruction == instruction }.dropFirst(2))
+        if !later.isEmpty { prior.laterReadings = later }
         worker.pendingTool = nil
+        worker.pageRequest = nil
         worker.requestModel = nil
         worker.requestEffort = nil
         worker.effortUnsupported = nil
@@ -1308,6 +1315,7 @@ struct ToolReading: Codable, Equatable {
     let instruction: Int
     let date: Date
     var calculation: Calculation?
+    var page: PageReceipt?
     /// Scope and count of a Calendar or Reminders read. Never the text read.
     var data: DeviceDataReceipt?
     var followUpStarted: Date?
@@ -1331,6 +1339,7 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     let updated: Date?
     let reading: ToolReading?
     var secondReading: ToolReading?
+    var laterReadings: [ToolReading]?
     var responseStarted: Date?
     var requestModel: String?
     var requestEffort: ReasoningEffort?
@@ -1360,6 +1369,8 @@ struct Worker: Codable, Identifiable, Equatable {
     var repo: String?
     var updated: Date?
     var pendingTool: PendingDeviceTool?
+    /// The site ChatGPT asked to open while web pages were off in this channel.
+    var pageRequest: String?
     var readings: [ToolReading]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?
@@ -1423,7 +1434,11 @@ struct Worker: Codable, Identifiable, Equatable {
     var deliveryNotice: String {
         if requestWithheld == true { return "Blot didn’t send this request to OpenAI." }
         if currentReading?.followUpWithheld == true {
-            if readings?.filter({ $0.instruction == instructions.count - 1 }).count == 2 {
+            let count = readings?.filter({ $0.instruction == instructions.count - 1 }).count ?? 0
+            if count > 2 {
+                return "Earlier requests may count toward usage. Blot didn’t send the latest result."
+            }
+            if count == 2 {
                 return "Earlier requests may count toward usage. Blot didn’t send the second device result."
             }
             return "The first request may count toward usage. Blot didn’t send the device result."
@@ -1475,22 +1490,52 @@ struct Worker: Codable, Identifiable, Equatable {
         }
     }
 
-    mutating func recordTool(_ date: Date, calculation: Calculation? = nil, data: DeviceDataReceipt? = nil) {
+    mutating func recordTool(
+        _ date: Date, calculation: Calculation? = nil, data: DeviceDataReceipt? = nil,
+        page: PageReceipt? = nil
+    ) {
         // Another validated tool request arrived in a completed follow-up.
         if currentReading?.followUpStarted != nil { completeToolResponse() }
         var records = readings ?? []
         records.append(
-            ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation, data: data)
-        )
+            ToolReading(
+                instruction: instructions.count - 1, date: date, calculation: calculation, page: page,
+                data: data))
         readings = records
         if let data {
             note = "Read " + data.kind.name + " on this iPhone. Waiting for ChatGPT."
             return
         }
-        note =
-            calculation == nil
-            ? "Read the device clock. Waiting for ChatGPT."
-            : "Calculated on this iPhone. Waiting for ChatGPT."
+        if let page {
+            note = page.title + ". Waiting for ChatGPT."
+        } else {
+            note =
+                calculation == nil
+                ? "Read the device clock. Waiting for ChatGPT."
+                : "Calculated on this iPhone. Waiting for ChatGPT."
+        }
+    }
+
+    /// Lists the pages this answer read as validated links, so a source is
+    /// shown even when the model's own citation is missing or altered.
+    mutating func citePages() {
+        var links = [(host: String, url: URL)]()
+        for reading in readings ?? [] where reading.instruction == instructions.count - 1 {
+            guard let page = reading.page, page.failure == nil, let address = page.url,
+                let url = URL(string: address), let host = Untrusted.publicHost(url),
+                !links.contains(where: { $0.url == url })
+            else { continue }
+            links.append((host, url))
+        }
+        guard !links.isEmpty, !answer.isEmpty else { return }
+        var parts = [WebAnswer.Part(text: answer + "\n\nOpened pages: ", link: nil)]
+        for (index, link) in links.enumerated() {
+            if index > 0 { parts.append(.init(text: ", ", link: nil)) }
+            parts.append(.init(text: link.host, link: link.url))
+        }
+        let cited = WebAnswer(parts: parts)
+        webAnswer = cited
+        answer = cited.plain
     }
 
     mutating func completeToolResponse() {

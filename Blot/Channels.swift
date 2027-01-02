@@ -931,6 +931,23 @@ struct Details: View {
         }
     }
 
+    /// Appears only after the first inline request has been answered.
+    @ViewBuilder private var webPages: some View {
+        if store.channel.webPages != nil {
+            Toggle(
+                "Open public web pages",
+                isOn: Binding<Bool>(
+                    get: { store.channel.webPages == true },
+                    set: { store.allowWebPages($0) })
+            )
+            .accessibilityIdentifier("web-pages-toggle")
+            .accessibilityHint("Lets ChatGPT ask Blot to read public pages you mention in this channel.")
+            Text(
+                "Read-only. No cookies, sign-in or forms. Page text goes to ChatGPT as untrusted evidence and each page appears in Review activity."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     @ViewBuilder private var preferenceSettings: some View {
         let trimmed = preferenceDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let blocked = !trimmed.isEmpty && WritingPreference.action(in: trimmed) != nil
@@ -1190,6 +1207,7 @@ struct Details: View {
             Section("Channel") {
                 channelSettings
                 notifications
+                webPages
                 preferenceSettings
             }
             if store.channel.archived != true { DeviceDataSettings() }

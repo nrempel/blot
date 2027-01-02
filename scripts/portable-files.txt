@@ -19,5 +19,6 @@ Blot/Storage.swift
 Blot/Store.swift
 Blot/Sync.swift
 Blot/VoiceConversation.swift
+Blot/WebPage.swift
 Blot/Workspace.swift
 Blot/WriteApproval.swift
