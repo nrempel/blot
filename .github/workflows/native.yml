@@ -11,6 +11,8 @@ on:
       - 'Tests/**'
       - 'scripts/test.sh'
       - 'scripts/portable-files.sh'
+      - 'scripts/release-launch.sh'
+      - 'scripts/sign-in.py'
       - '.swift-format'
       - '.github/workflows/native.yml'
   workflow_dispatch:
@@ -70,3 +72,27 @@ jobs:
           PY
       - name: Exercise PDFKit and portable checks on macOS
         run: scripts/test.sh
+  release-launch:
+    if: inputs.checks_only != true
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record Xcode and SDK versions
+        id: xcode
+        run: |
+          xcodebuild -version
+          xcode=$(xcodebuild -version | tr '\n' '-' | tr -cs 'A-Za-z0-9._-' '-')
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-build-version)
+          echo "key=${xcode}${sdk}" >> "$GITHUB_OUTPUT"
+      - name: Cache Release launch Xcode modules
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/BlotReleaseLaunchModuleCache
+          key: xcode-release-launch-module-cache-${{ runner.os }}-${{ runner.arch }}-${{ steps.xcode.outputs.key }}
+      - name: Check signed-out and populated workspace Release launches
+        env:
+          MODULE_CACHE_DIR: ${{ runner.temp }}/BlotReleaseLaunchModuleCache
+        run: scripts/release-launch.sh

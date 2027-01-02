@@ -2610,3 +2610,8 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - Expanded `InkChecks.swift` for drying boundaries, age labels and status metadata. The standalone checks passed on Linux, including dry beads when the last confirmation is more than a minute old. Strict Swift formatting checks passed. The full `scripts/test.sh` stopped at the existing Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift`.
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
+
+## Release launch smoke check
+
+- The parallel `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` on a fresh iPhone Simulator without credentials.
+- Both signed-out Release and populated workspace Release with `DEBUG` enabled passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator. The pre-D1 revision (`1c700a6~1`) also passed: a larger Simulator main-thread stack may explain why the device overflow did not reproduce, but that was not verified. A temporary fatal error at launch triggered a failed UI test; the crash injection was removed.
