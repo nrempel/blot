@@ -1214,6 +1214,31 @@ private func checkComputerLiveFindings() async {
     demand(store.channel.turns.last?.workers.first?.phase == .paused, "plan pause keeps task Paused locally")
     store.state.planPause = nil
 
+    // 8b. Wired Store.onContinuedProcessingExpiring hook (fired after expireContinuedRun saves .paused):
+    let hookOffWorker = Worker(
+        title: "Blot", instructions: ["Hook off task"], phase: .paused,
+        note: "Paused in background at 10:00")
+    store.channel.turns.append(Turn(prompt: "Hook off task", workers: [hookOffWorker]))
+    store.setAlwaysKeepGoing(false)
+    store.onContinuedProcessingExpiring?(hookOffWorker.generation)
+    try? await Task.sleep(for: .milliseconds(30))
+    demand(
+        autoCreates == 1
+            && store.channel.turns.last?.workers.first?.note == "Paused in background at 10:00",
+        "onContinuedProcessingExpiring with switch off keeps default paused state")
+
+    let hookOnWorker = Worker(
+        title: "Blot", instructions: ["Hook on task"], phase: .paused,
+        note: "Paused in background at 10:01")
+    store.channel.turns.append(Turn(prompt: "Hook on task", workers: [hookOnWorker]))
+    store.setAlwaysKeepGoing(true)
+    store.onContinuedProcessingExpiring?(hookOnWorker.generation)
+    for _ in 0..<20 where autoCreates < 2 { try? await Task.sleep(for: .milliseconds(10)) }
+    demand(autoCreates == 2, "onContinuedProcessingExpiring with switch on hands off once")
+    store.onContinuedProcessingExpiring?(hookOnWorker.generation)
+    try? await Task.sleep(for: .milliseconds(30))
+    demand(autoCreates == 2, "repeated onContinuedProcessingExpiring creates no duplicate")
+
     // 9. Stopping the original worker while handoff creation is in flight stops the remote session too.
     var stoppedRemote = false
     let stopWorker = Worker(

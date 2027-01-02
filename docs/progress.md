@@ -30,6 +30,12 @@ Read AGENTS, README, PRODUCT, ARCHITECTURE, experience review and tours. Inspect
 - Verified [anonymous GitHub commits](https://docs.github.com/en/rest/commits/commits#list-commits) on the public project. Use a narrow direct public read, avoiding an OAuth registration or broader account permissions. Private accounts and MCP remain separate work.
 - Linux workspace. Use Swift for portable tests and the existing GitHub simulator workflow for a batched visual review. Leave distribution and Xcode Cloud disabled.
 
+## Continue a ChatGPT task after leaving Blot
+
+On an iPhone running iOS 26, Send requests immediate continued processing for the same ChatGPT plan. There is no separate setting or finishing consent. iOS can refuse or stop the work; Blot preserves the existing local pause and recovery path.
+
+Simulator only: `testSyntheticContinuedProcessing` sent “Reply with one word” to a fixture, pressed Home and showed the finished answer after returning. The fixture grants continuation in the app without using the OS scheduler or signing in. This does not verify task registration, system progress, expiration, or notification delivery on a physical iPhone; see [device checks](device-checks.md).
+
 ## Implementation through 34f0ef1
 
 - Added local protected archive, channel switching, launch recovery, source evidence and cancellable foreground streams. One actor owns the ChatGPT registration. One reply generation owns each worker. Targeted revisions replace only that generation. Backgrounding cancels local work.
@@ -777,6 +783,18 @@ Checked against Google’s current documentation: the authorization, token and r
 Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered empty and malformed client IDs, PKCE and state, forged, repeated and refused callbacks, a declined calendar permission, two accounts, workspace isolation, wrong-account reconnect, shared renewal, `invalid_grant`, throttled renewal, a failed Keychain write, revocation and unconfirmed revocation, local-day ranges across a clock change with an explicit time zone, the two-page cap, partial against empty, repeated and invalid page tokens, 401, 403, 429 and a failed later page, hostile event text, foreign links, rejected arguments, write tools never offered or called, a read Google relabels as writing, and unbinding during a read. A worker check covered the model round trip with both providers bound, receipts, disconnect mid-read and that no token or code reaches a request, the archive or a receipt.
 
 Unverified: everything against real Google. No Google Cloud client was created, so Google’s sign-in sheet, the redirect, token issuance for the MCP endpoint with this scope, live result shapes, any approval Google may ask for, revocation, Keychain storage on a device and a live read are untested. Also unverified: the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in its states, the consent sheet, the inline offer above the keyboard (alone and with the Microsoft offer) and the disconnect dialog.
+
+## Gmail for self-builders, read-only (in progress)
+
+**Real Gmail sign-in is unverified.** No Google Cloud client was created and no real account signed in, so Google’s sign-in sheet, a token for the Gmail MCP server, the live result shapes and any live read on an iPhone remain unproven. The interface says so in the Gmail section footer.
+
+Gmail shares the Google Calendar sign-in, Keychain storage and revocation, and is built only when `Config/Local.xcconfig` sets both the builder’s own `BLOT_GOOGLE_CLIENT_ID` and `BLOT_GOOGLE_GMAIL_ENABLED = YES`. Any other build has no Gmail section, offer, consent or tool and never requests `gmail.readonly`. Three reads go through Google’s Gmail MCP server: search with Gmail syntax, recent threads under a label, and one message as plain text. Each channel is bound to an account for Gmail apart from Calendar, after a consent screen naming the account, scope, what is sent to OpenAI and the purpose. Setup is in [docs/gmail.md](gmail.md).
+
+Checked against Google’s current documentation on 2027-01-01: `gmail.readonly` is restricted; Personal mode is limited to the project’s creator and has no user cap, 7-day expiry or unverified-app screen; Testing allows 100 listed test users and ends each authorization after 7 days; the Gmail MCP server’s `/mcp/v1self` endpoint offers `search_threads` and `get_message` as read-only tools with the fields used here; AI agents must use the MCP servers from 2027-02-01.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered the build flag, a build without it never asking for Gmail, scopes per consent screen, an unticked Gmail permission, adding Calendar to a Gmail account without losing either, a narrower sign-in refused, the two-page cap, partial against empty, a throttled first and later page, repeated and invalid page tokens, label listing, rejected arguments, write tools never offered or called, a read Google relabels as writing, HTML stripping, a cut body, attachments counted and not named, hostile subjects and bodies, redacted tokens, foreign links, a mismatched message, an expired token renewed once, a revoked grant, two accounts without fallback, workspace isolation, disconnect with revocation and unconfirmed revocation, and the toolbox stopping once the channel is unbound.
+
+Visual checks still to do on a Mac: the Gmail section, offer bar and consent sheet at phone size in light, dark and large type; that none of them appear without the flag.
 
 ## Curated remote MCP directory research
 

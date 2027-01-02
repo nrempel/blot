@@ -190,6 +190,9 @@ struct Channel: Codable, Identifiable {
     /// The Google account whose calendar this channel may read. A local identifier, never a token.
     var google: UUID?
     var googleDeclined: Bool?
+    /// The Google account whose Gmail this channel may read, chosen apart from its calendar.
+    var gmail: UUID?
+    var gmailDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
@@ -511,10 +514,18 @@ struct Channel: Codable, Identifiable {
 
     mutating func pauseRunning(except allowed: Set<UUID> = [], background: Date? = nil) {
         if repositoryCheck?.active == true { repositoryCheck?.stage = .paused }
+        pauseRunning(background: background) { !allowed.contains($0) }
+    }
+
+    mutating func pauseRunning(worker: UUID, background: Date?) {
+        pauseRunning(background: background) { $0 == worker }
+    }
+
+    private mutating func pauseRunning(background: Date?, where shouldPause: (UUID) -> Bool) {
         guard !turnsDeferred else { return }
         for i in turns.indices {
             for j in turns[i].workers.indices
-            where turns[i].workers[j].phase == .running && !allowed.contains(turns[i].workers[j].id) {
+            where turns[i].workers[j].phase == .running && shouldPause(turns[i].workers[j].id) {
                 turns[i].workers[j].phase = .paused
                 turns[i].workers[j].updated = Date()
                 let worker = turns[i].workers[j]
@@ -862,68 +873,6 @@ struct Channel: Codable, Identifiable {
             ])
         }
         return input
-    }
-}
-
-/// A single UIKit allowance, bound to already-open replies in one assignment.
-/// Narrowing the permission keeps the same expiration handler.
-struct ResponseWindow: Identifiable, Equatable {
-    private struct Attempt: Equatable {
-        let route: WorkerRoute
-        let generation: UUID
-
-        init?(route: WorkerRoute, worker: Worker) {
-            guard route.worker == worker.id, worker.phase == .running, worker.responseStarted != nil,
-                worker.readings?.last?.instruction != worker.instructions.count - 1,
-                !worker.isWebSearch, worker.investigation == nil
-            else { return nil }
-            self.route = route
-            generation = worker.generation
-        }
-    }
-
-    let id = UUID()
-    private var attempts: [Attempt]
-    var route: WorkerRoute { attempts[0].route }
-    var generation: UUID { attempts[0].generation }
-    var paired: Bool { attempts.count == 2 }
-    var workers: Set<UUID> { Set(attempts.map { $0.route.worker }) }
-
-    init?(route: WorkerRoute, worker: Worker) {
-        guard let attempt = Attempt(route: route, worker: worker) else { return nil }
-        attempts = [attempt]
-    }
-
-    func includingReview(in channel: Channel) -> Self? {
-        guard !paired, let first = route.resolve(in: channel),
-            Attempt(route: route, worker: first) == attempts.first,
-            let turn = channel.turns.first(where: { $0.id == route.turn }), turn.workers.count == 2,
-            let other = turn.workers.first(where: { $0.id != first.id }),
-            let second = Attempt(
-                route: WorkerRoute(channel: channel.id, turn: turn.id, worker: other.id), worker: other)
-        else { return nil }
-        var copy = self
-        copy.attempts.append(second)
-        return copy
-    }
-
-    func covers(_ worker: Worker) -> Bool {
-        attempts.contains { $0.route.worker == worker.id && $0.generation == worker.generation }
-    }
-
-    func remaining(after worker: Worker) -> Self? {
-        guard paired, covers(worker) else { return nil }
-        var copy = self
-        copy.attempts.removeAll { $0.route.worker == worker.id }
-        return copy
-    }
-
-    func current(in workspace: Workspace) -> Bool {
-        guard let origin = workspace.channels.first(where: { $0.id == route.channel }) else { return false }
-        return attempts.allSatisfy { attempt in
-            guard let worker = attempt.route.resolve(in: origin) else { return false }
-            return Attempt(route: attempt.route, worker: worker) == attempt
-        }
     }
 }
 
@@ -1421,11 +1370,14 @@ struct Worker: Codable, Identifiable, Equatable {
         return phase == .paused || phase == .stopped || (phase == .blocked && retryable == true)
     }
 
-    /// Only plain-text running tasks without local attachments, passages, or repo context can be handed off.
-    var canHandOffToOpenAI: Bool {
-        phase == .running && handoffTask == nil && passage == nil && reference == nil
+    /// Only plain-text tasks without local attachments, passages, or repo context can be handed off.
+    func canHandOffToOpenAI(allowPaused: Bool) -> Bool {
+        let phaseOK = phase == .running || (allowPaused && phase == .paused)
+        return phaseOK && handoffTask == nil && passage == nil && reference == nil
             && (additionalReferences?.isEmpty ?? true) && repo == nil && pendingTool == nil
     }
+
+    var canHandOffToOpenAI: Bool { canHandOffToOpenAI(allowPaused: false) }
 
     mutating func recordResponseStart(_ date: Date) {
         if let reading = currentReading, let index = readings?.indices.last {

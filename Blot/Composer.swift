@@ -463,6 +463,9 @@ extension Conversation {
             }
         } else if let purpose = store.microsoftOffer {
             MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+        } else if store.gmailOffer {
+            // A draft that names Gmail gets Gmail first, even when it also mentions meetings.
+            GmailOfferBar { router.present(.gmail(channel.id)) }
         } else if store.googleOffer {
             GoogleOfferBar { router.present(.google(channel.id)) }
         } else if channel.needsFollowUpReview && !channel.requestsStop {
@@ -610,7 +613,7 @@ extension Conversation {
                 || channel.selection != nil || channel.repositoryCheck != nil
                 || channel.parallelReview == true,
             suggestion: store.incoming != nil || snapshotFailure != nil || store.microsoftOffer != nil
-                || store.googleOffer
+                || store.googleOffer || store.gmailOffer
                 || (channel.needsFollowUpReview && !channel.requestsStop)
                 || role != nil || weekly != nil || (reminder == nil && channel.capture != nil)
                 || docsNotice != nil

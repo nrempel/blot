@@ -380,7 +380,7 @@ struct ComputerSetup: Identifiable, Equatable {
     @discardableResult
     func handoffWorker(
         _ workerID: UUID, in channelID: UUID, prompt: String? = nil, input: String? = nil,
-        sentTranscript: Bool = false
+        sentTranscript: Bool = false, allowPaused: Bool = false
     ) async -> Bool {
         guard let store, let runner = runner(), !store.usesFictionalIntentWorkspace || testServer else {
             return false
@@ -395,7 +395,7 @@ struct ComputerSetup: Identifiable, Equatable {
         var foundPrompt: String?
         for turn in store.state.channels[channelIndex].turns {
             if let worker = turn.workers.first(where: { $0.id == workerID }),
-                worker.canHandOffToOpenAI
+                worker.canHandOffToOpenAI(allowPaused: allowPaused)
             {
                 foundTurn = turn.id
                 let joined = worker.instructions.joined(separator: "\n\n")

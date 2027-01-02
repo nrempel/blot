@@ -483,7 +483,6 @@ final class Store: ObservableObject {
     func muteResults(_ muted: Bool) {
         channel.muteResults = muted
         if muted {
-            if responseWindow?.route.channel == channel.id { windowAlert = nil }
             channel.onReturn?.alert = nil
             clearPublicChange(channel.repositoryCheck?.id)
             resultAlerts = resultAlerts.filter { $0.value.channel != state.selected }
@@ -493,7 +492,7 @@ final class Store: ObservableObject {
     }
 
     func cancelAttemptOptions(for workers: Set<UUID>) {
-        if let window = responseWindow, !workers.isDisjoint(with: window.workers) { cancelWindow() }
+        for id in workers { continuedRuns.removeValue(forKey: id)?.finish(false) }
         guard !resultAlerts.isEmpty else { return }
         resultAlerts = resultAlerts.filter { workers.isDisjoint(with: $0.value.attempts.keys) }
     }
@@ -552,9 +551,17 @@ final class Store: ObservableObject {
     var pages = PageReader.system
     /// Page reads in progress, by worker, so turning pages off can end them.
     private var pageJobs = [UUID: Task<PageOutcome, Error>]()
-    @Published private(set) var responseWindow: ResponseWindow?
-    @Published private(set) var windowAlert: UUID?
-    private var endWindow: (@MainActor () -> Void)?
+    private var continuedRuns = [UUID: ContinuedProcessingRun]()
+    var hasContinuedWork: Bool { !continuedRuns.isEmpty }
+    var onContinuedProcessingExpiring: ((UUID) -> Void)?
+    var continuedBundleID = Bundle.main.bundleIdentifier ?? ""
+    var submitContinuedRun: (ContinuedProcessingRun) -> Bool = { run in
+        #if os(iOS)
+            SystemContinuedProcessing.shared.submit(run)
+        #else
+            false
+        #endif
+    }
     var away = false
     var wasInBackground: Bool { away }
     /// Decisions about actions outside Blot. Off unless this build has its own GitHub registration.
@@ -655,6 +662,11 @@ final class Store: ObservableObject {
                 models = [Model(slug: "synthetic-model", displayName: "Synthetic model", visibility: "list")]
             }
         #endif
+        onContinuedProcessingExpiring = { [weak self] generation in
+            Task { [weak self] in
+                _ = await self?.handleContinuedProcessingExpiration(runID: generation)
+            }
+        }
         Task { await refreshMicrosoft() }
         Task { await refreshGoogle() }
     }
@@ -777,26 +789,18 @@ final class Store: ObservableObject {
             allowed: { gate.isOpen })
         return await ConnectorToolbox.microsoft(
             connector,
-            ready: { [weak self] in
-                guard let self else { throw CancellationError() }
-                guard !self.away else {
-                    throw Problem(
-                        "ChatGPT requested Microsoft 365 while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
-                        recovery: .toolNeedsForeground)
-                }
-                try check()
-            },
+            ready: check,
             bound: { [weak self] in
                 gate.isOpen && self?.state.channels.first { $0.id == channel }?.microsoft == account
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
-                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                 guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
                 else { throw CancellationError() }
                 guard self.save() else {
                     throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
                 }
+                self.continuedRuns[worker.id]?.advance(.tool)
             })
     }
 
@@ -808,6 +812,8 @@ final class Store: ObservableObject {
     private struct GoogleGate {
         let account: UUID
         let channel: UUID
+        /// Gmail and Calendar are bound apart, so each read ends with its own binding.
+        var mail = false
         /// Held by the request’s connector, so it ends with the request.
         weak var gate: ConnectorGate?
     }
@@ -817,7 +823,7 @@ final class Store: ObservableObject {
 
     /// The connected account this channel is bound to, if any.
     func googleAccount(for channel: Channel) -> GoogleAccount? {
-        googleAccounts.first { $0.id == channel.google && $0.connected }
+        googleAccounts.first { $0.id == channel.google && $0.connected && $0.calendar }
     }
 
     /// True while the draft names Google Calendar and this channel reads
@@ -839,7 +845,8 @@ final class Store: ObservableObject {
     /// Signs in through `open`, the system browser sheet, and binds a new
     /// account to `channel`. Returns what to tell the person on failure.
     func connectGoogle(
-        reconnecting: UUID? = nil, channel: UUID?, open: (URL, String) async throws -> String
+        reconnecting: UUID? = nil, channel: UUID?, mail: Bool? = nil,
+        open: (URL, String) async throws -> String
     ) async -> String? {
         guard !googleBusy else { return nil }
         googleBusy = true
@@ -847,7 +854,7 @@ final class Store: ObservableObject {
         // Sign-ins belong to one ChatGPT workspace. Without one there is nowhere to keep them.
         guard let owner = state.owner else { return GoogleFailure.unavailable.localizedDescription }
         do {
-            let attempt = try await google.begin(reconnecting: reconnecting, owner: owner)
+            let attempt = try await google.begin(reconnecting: reconnecting, owner: owner, mail: mail)
             let callback: String
             do { callback = try await open(attempt.url, attempt.client.scheme) } catch {
                 await google.abandon(attempt)
@@ -855,7 +862,13 @@ final class Store: ObservableObject {
             }
             let account = try await google.finish(attempt, callback: callback, owner: owner)
             await refreshGoogle()
-            if reconnecting == nil, let channel, state.owner == owner { bindGoogle(account.id, to: channel) }
+            if let channel, state.owner == owner {
+                if mail == true {
+                    bindGmail(account.id, to: channel)
+                } else {
+                    bindGoogle(account.id, to: channel)
+                }
+            }
             return nil
         } catch {
             await refreshGoogle()
@@ -869,7 +882,7 @@ final class Store: ObservableObject {
         guard let index = state.channels.firstIndex(where: { $0.id == channel }),
             account == nil || googleAccounts.contains(where: { $0.id == account })
         else { return }
-        closeGoogleGates { $0.channel == channel && $0.account != account }
+        closeGoogleGates { $0.channel == channel && $0.account != account && !$0.mail }
         state.channels[index].google = account
         if account != nil { state.channels[index].googleDeclined = nil }
         save()
@@ -879,8 +892,9 @@ final class Store: ObservableObject {
     /// from Keychain and then asks Google to revoke it.
     func disconnectGoogle(_ account: UUID) async -> String? {
         closeGoogleGates { $0.account == account }
-        for index in state.channels.indices where state.channels[index].google == account {
-            state.channels[index].google = nil
+        for index in state.channels.indices {
+            if state.channels[index].google == account { state.channels[index].google = nil }
+            if state.channels[index].gmail == account { state.channels[index].gmail = nil }
         }
         save()
         var failure: String?
@@ -896,8 +910,8 @@ final class Store: ObservableObject {
         return failure
     }
 
-    private func closeGoogleGates(where match: ((account: UUID, channel: UUID)) -> Bool) {
-        for entry in googleGates where match((entry.account, entry.channel)) { entry.gate?.close() }
+    private func closeGoogleGates(where match: (GoogleGate) -> Bool) {
+        for entry in googleGates where match(entry) { entry.gate?.close() }
         googleGates.removeAll { $0.gate?.isOpen != true }
     }
 
@@ -906,7 +920,8 @@ final class Store: ObservableObject {
         for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
     ) async -> ConnectorToolbox? {
         guard let account = state.channels.first(where: { $0.id == channel })?.google,
-            (try? await google.account(account, owner: state.owner))?.connected == true
+            let saved = try? await google.account(account, owner: state.owner), saved.connected,
+            saved.calendar
         else { return nil }
         let gate = ConnectorGate()
         googleGates.removeAll { $0.gate == nil }
@@ -934,12 +949,81 @@ final class Store: ObservableObject {
             },
             record: { [weak self] receipt, _ in
                 guard let self else { throw CancellationError() }
-                if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                 guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
                 else { throw CancellationError() }
                 guard self.save() else {
                     throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
                 }
+                self.continuedRuns[worker.id]?.advance(.tool)
+            })
+    }
+
+    // Gmail, only in a build whose own Google client turned it on. It
+    // shares the Google sign-in and is bound to a channel on its own.
+    var gmailConfigured: Bool { google.client?.mail == true }
+
+    /// The connected account whose Gmail this channel may read, if any.
+    func gmailAccount(for channel: Channel) -> GoogleAccount? {
+        guard gmailConfigured else { return nil }
+        return googleAccounts.first { $0.id == channel.gmail && $0.connected && $0.mail }
+    }
+
+    /// True while the draft names Gmail and this channel reads none.
+    var gmailOffer: Bool {
+        gmailConfigured && !tour && state.owner != nil && channel.gmailDeclined != true
+            && gmailAccount(for: channel) == nil && GmailOffer.matches(channel.draft)
+    }
+
+    func declineGmailOffer() { channel.gmailDeclined = true }
+
+    /// Chooses whose Gmail this channel reads. Nil turns Gmail off here.
+    func bindGmail(_ account: UUID?, to channel: UUID) {
+        guard let index = state.channels.firstIndex(where: { $0.id == channel }),
+            account == nil || googleAccounts.contains(where: { $0.id == account && $0.mail })
+        else { return }
+        closeGoogleGates { $0.channel == channel && $0.account != account && $0.mail }
+        state.channels[index].gmail = account
+        if account != nil { state.channels[index].gmailDeclined = nil }
+        save()
+    }
+
+    /// The Gmail reads one request may use: only the account bound to its channel.
+    private func gmailToolbox(
+        for worker: Worker, in channel: UUID, check: @escaping @MainActor () throws -> Void
+    ) async -> ConnectorToolbox? {
+        guard gmailConfigured, let account = state.channels.first(where: { $0.id == channel })?.gmail,
+            let saved = try? await google.account(account, owner: state.owner), saved.connected, saved.mail
+        else { return nil }
+        let gate = ConnectorGate()
+        googleGates.removeAll { $0.gate == nil }
+        googleGates.append(GoogleGate(account: account, channel: channel, mail: true, gate: gate))
+        let connector = Connector(
+            entry: .gmail,
+            server: Gmail(
+                account: account, accounts: google, send: google.calendar, allowed: { gate.isOpen }),
+            allowed: { gate.isOpen })
+        return await ConnectorToolbox.gmail(
+            connector,
+            ready: { [weak self] in
+                guard let self else { throw CancellationError() }
+                guard !self.away else {
+                    throw Problem(
+                        "ChatGPT requested Gmail while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
+                        recovery: .toolNeedsForeground)
+                }
+                try check()
+            },
+            bound: { [weak self] in
+                gate.isOpen && self?.state.channels.first { $0.id == channel }?.gmail == account
+            },
+            record: { [weak self] receipt, _ in
+                guard let self else { throw CancellationError() }
+                guard self.state.update(worker.id, generation: worker.generation, { $0.recordRead(receipt) })
+                else { throw CancellationError() }
+                guard self.save() else {
+                    throw Problem("Couldn’t save the read receipt. No follow-up request was sent.")
+                }
+                self.continuedRuns[worker.id]?.advance(.tool)
             })
     }
 
@@ -1142,105 +1226,71 @@ final class Store: ObservableObject {
         ModelReview(selected: channel.selectedModel, catalog: channel.selectedModel == nil ? models : [])
     }
 
-    func allowFinish(
-        _ window: ResponseWindow,
-        begin: (@escaping @MainActor () -> Void) -> (@MainActor () -> Void)?
-    ) -> Bool {
-        guard !away, !tour, !sourceTour, !locked, !identityMismatch, !suspended,
-            responseWindow == nil, state.selected == window.route.channel,
-            window.workers.allSatisfy({ jobs[$0] != nil }), window.current(in: state), save()
-        else { return false }
-        guard
-            let end = begin({ [weak self] in
-                guard let self, self.responseWindow?.id == window.id else { return }
-                if self.away { self.interrupt() } else { self.cancelWindow() }
-            })
-        else { return false }
-        responseWindow = window
-        endWindow = end
-        return true
+    private func continues(_ worker: Worker) -> Bool {
+        continuedRuns[worker.id]?.request.runID == worker.generation
     }
 
-    func setWindowAlert(
-        _ enabled: Bool, for window: ResponseWindow, authorize: () async throws -> Bool
-    ) async {
-        func eligible() -> Bool {
-            !Task.isCancelled && !away && !locked && !identityMismatch && !suspended
-                && !window.paired && responseWindow == window && window.current(in: state)
-                && state.selected == window.route.channel && channel.muteResults != true
-                && channel.archived != true
-        }
-        guard eligible() else { return }
-        guard enabled else {
-            windowAlert = nil
-            return
-        }
-        do {
-            let allowed = try await authorize()
-            guard eligible() else { return }
-            guard allowed else {
-                issue = "Allow notifications for Blot in Settings to receive this alert."
-                return
-            }
-            windowAlert = window.id
-        } catch {
-            if eligible() { issue = "Couldn’t enable this alert. Check notification settings." }
-        }
-    }
-
-    private func finishWindow(_ window: ResponseWindow, saved: Bool) async {
-        defer {
-            // Returning, expiration or a newer grant may have retired this window during delivery.
-            if responseWindow == window { cancelWindow() }
-        }
-        guard saved, away, windowAlert == window.id, !identityMismatch, !locked, !Task.isCancelled,
-            let origin = state.channels.first(where: { $0.id == window.route.channel }),
-            origin.muteResults != true, origin.archived != true,
-            let result = window.route.resolve(in: origin), result.generation == window.generation,
-            [.finished, .partial, .blocked].contains(result.phase),
-            claimExplicitResultAlert(in: origin, turnID: window.route.turn)
+    private func startContinuedRun(_ worker: Worker, in channel: UUID) {
+        guard !away, !locked, !suspended, !identityMismatch, !tour, !sourceTour, !worker.isWebSearch,
+            label != nil
         else { return }
-        windowAlert = nil
-        do {
-            try await postResult(
-                .init(
-                    turn: window.route.turn, attempt: window.generation,
-                    needsReview: result.phase != .finished))
-        } catch {
-            if responseWindow == window { issue = "Couldn’t deliver the alert. Check Channels for updates." }
+        #if DEBUG && targetEnvironment(simulator)
+            let verify = StreamFixture.verifiesContinuedProcessing
+        #else
+            let verify = false
+        #endif
+        guard verify || (!testingDrafts && !testServerMode) else { return }
+        let request = ContinuedProcessingRequest(bundleID: continuedBundleID, runID: worker.generation)
+        let run = ContinuedProcessingRun(request: request) { [weak self] in
+            self?.expireContinuedRun(worker, in: channel)
         }
+        if submitContinuedRun(run) { continuedRuns[worker.id] = run }
     }
 
-    func cancelWindow() {
-        windowAlert = nil
-        let end = endWindow
-        endWindow = nil
-        responseWindow = nil
-        end?()
+    private func expireContinuedRun(_ worker: Worker, in channel: UUID) {
+        guard continues(worker) else { return }
+        continuedRuns[worker.id] = nil
+        jobs.removeValue(forKey: worker.id)?.cancel()
+        guard let i = state.channels.firstIndex(where: { $0.id == channel }),
+            state.channels[i].workers.contains(where: {
+                $0.generation == worker.generation && $0.phase == .running
+            })
+        else { return }
+        state.channels[i].pauseRunning(worker: worker.id, background: away ? Date() : nil)
+        if save() { onContinuedProcessingExpiring?(worker.generation) }
+    }
+
+    private func continuedNotice(_ worker: Worker, in channel: UUID) -> ResultAlert.Notice? {
+        guard away, !locked, !identityMismatch,
+            let origin = state.channels.first(where: { $0.id == channel }),
+            origin.muteResults != true, origin.archived != true,
+            let turn = origin.liveTurns.first(where: {
+                $0.workers.contains { $0.generation == worker.generation }
+            }),
+            let result = turn.workers.first(where: { $0.generation == worker.generation }),
+            [.finished, .partial, .blocked].contains(result.phase)
+        else { return nil }
+        let needsReview = result.phase != .finished
+        let alerts = origin.alerts ?? .inBlotOnly
+        guard alerts.allows(kind: needsReview ? .needsYou : .resultReady),
+            !quietHours.isQuiet(at: proactive.now())
+        else { return nil }
+        return .init(turn: turn.id, attempt: worker.generation, needsReview: needsReview)
     }
 
     func enterBackground() {
         away = true
-        guard let window = responseWindow, window.current(in: state),
-            window.workers.allSatisfy({ jobs[$0] != nil }), !suspended, !identityMismatch
-        else {
-            interrupt()
-            return
-        }
-        if !pauseExcept(window.workers) { interrupt() }
+        let allowed = suspended || identityMismatch || locked ? [] : Set(continuedRuns.keys)
+        if !pauseExcept(allowed), !allowed.isEmpty { interrupt() }
     }
 
     func enterForeground() {
         guard away else { return }
         away = false
-        cancelWindow()
         save()
     }
 
-    @discardableResult func interrupt() -> Bool {
-        defer { cancelWindow() }
-        return pauseExcept([])
-    }
+    @discardableResult func interrupt() -> Bool { pauseExcept([]) }
 
     private func pauseExcept(_ allowed: Set<UUID>) -> Bool {
         direction = nil
@@ -1261,7 +1311,11 @@ final class Store: ObservableObject {
         for i in state.channels.indices {
             state.channels[i].pauseRunning(except: allowed, background: background)
         }
-        return save()
+        let saved = save()
+        for id in Array(continuedRuns.keys) where !allowed.contains(id) {
+            continuedRuns.removeValue(forKey: id)?.finish(false)
+        }
+        return saved
     }
 
     func stop(_ worker: Worker) {
@@ -1334,23 +1388,26 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Entry point for a BGContinuedProcessingTask expiration handler when iOS is about to
-    /// stop an unfinished task. Hands off to OpenAI only when "Always keep going" is on,
-    /// an API key is saved, and there is no ChatGPT plan pause. Otherwise pauses as today.
+    /// Entry point wired to `onContinuedProcessingExpiring` when iOS is about to stop
+    /// an unfinished task. Hands off to OpenAI only when "Always keep going" is on,
+    /// an API key is saved, and there is no ChatGPT plan pause. With the switch off,
+    /// leaves the default paused state untouched.
     @discardableResult
     func handleContinuedProcessingExpiration(runID: UUID) async -> Bool {
         var matchedChannel: UUID?
         var matchedWorker: Worker?
         for channel in state.channels {
             for turn in channel.turns {
-                if let worker = turn.workers.first(where: { $0.id == runID }) {
-                    guard worker.phase == .running else { return false }
+                if let worker = turn.workers.first(where: { $0.generation == runID || $0.id == runID }) {
+                    guard worker.phase == .running || worker.phase == .paused else { return false }
                     matchedChannel = channel.id
                     matchedWorker = worker
                     break
                 }
                 if turn.id == runID,
-                    let worker = turn.workers.first(where: { $0.phase == .running && $0.handoffTask == nil })
+                    let worker = turn.workers.first(where: {
+                        ($0.phase == .running || $0.phase == .paused) && $0.handoffTask == nil
+                    })
                 {
                     matchedChannel = channel.id
                     matchedWorker = worker
@@ -1363,14 +1420,16 @@ final class Store: ObservableObject {
 
         // Never fall back to the API key on ChatGPT plan limits or pauses, when the opt-in switch is off,
         // or when the worker relies on local attachments/passages/repos that wouldn't be sent.
-        guard state.requestPause == nil, state.keepGoingAutomatically, worker.canHandOffToOpenAI,
-            let computers, computers.hasSavedKey
+        guard state.requestPause == nil, state.keepGoingAutomatically,
+            worker.canHandOffToOpenAI(allowPaused: true), let computers, computers.hasSavedKey
         else {
-            stopWorkerForHandoff(worker.id)
-            restoreWorkerPaused(worker.id, note: "Paused when iOS ended background time.")
+            if worker.phase == .running {
+                stopWorkerForHandoff(worker.id)
+                restoreWorkerPaused(worker.id, note: "Paused when iOS ended background time.")
+            }
             return false
         }
-        return await computers.handoffWorker(worker.id, in: channelID)
+        return await computers.handoffWorker(worker.id, in: channelID, allowPaused: true)
     }
 
     func stop(_ scope: AssignmentStop) {
@@ -2053,7 +2112,8 @@ final class Store: ObservableObject {
         cancelAttemptOptions(for: Set(workers.map(\.id)))
         for worker in workers {
             run(
-                worker, in: next, review: review, draftScope: draftScope, allowSecondTool: allowSecondTool)
+                worker, in: next, review: review, draftScope: draftScope,
+                allowSecondTool: allowSecondTool, userInitiated: true)
         }
     }
 
@@ -2093,6 +2153,7 @@ final class Store: ObservableObject {
                 guard self.save() else {
                     throw Problem("Couldn’t save the page receipt. No follow-up request was sent.")
                 }
+                self.continuedRuns[worker.id]?.advance(.tool)
                 return outcome
             }
             guard let answer = setting() else {
@@ -2103,13 +2164,7 @@ final class Store: ObservableObject {
                 return try record(
                     PageReader.withheld(PageReceipt(host: PageReader.destination(address)?.host, url: nil)))
             }
-            guard !self.away else {
-                throw Problem(
-                    "ChatGPT requested a web page while Blot was in the background. Nothing was opened. Keep Blot open if you retry.",
-                    recovery: .toolNeedsForeground)
-            }
             try check()
-            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
             if self.state.update(worker.id, generation: worker.generation, { $0.note = "Opening a web page" })
             {
                 self.scheduleSave()
@@ -2143,7 +2198,7 @@ final class Store: ObservableObject {
 
     private func run(
         _ worker: Worker, in next: Channel, review: ReplyReview?, draftScope: Channel? = nil,
-        allowSecondTool: Bool = false
+        allowSecondTool: Bool = false, userInitiated: Bool = false
     ) {
         jobs[worker.id]?.cancel()
         failures[worker.id] = nil
@@ -2157,6 +2212,7 @@ final class Store: ObservableObject {
                 return
             }
         #endif
+        if userInitiated { startContinuedRun(worker, in: next.id) }
         let catalog = models
         // Keep late output in local revision history. Only the text available
         // when the sheet opened may be included in the reviewed request.
@@ -2211,7 +2267,8 @@ final class Store: ObservableObject {
                 #endif
                 let check: @MainActor @Sendable () throws -> Void = { [weak self] in
                     guard let self else { throw CancellationError() }
-                    guard !self.away else { throw Problem.interrupted }
+                    guard !self.away || (self.continues(worker) && !self.locked && !self.suspended)
+                    else { throw Problem.interrupted }
                     if let reason = self.state.requestPause {
                         throw reason.problem
                     }
@@ -2312,7 +2369,9 @@ final class Store: ObservableObject {
                 } else {
                     let outlook = await self.microsoftToolbox(for: worker, in: next.id) { try check() }
                     let calendar = await self.googleToolbox(for: worker, in: next.id) { try check() }
-                    let connectors = outlook?.joined(calendar) ?? calendar
+                    let gmail = await self.gmailToolbox(for: worker, in: next.id) { try check() }
+                    let google = calendar?.joined(gmail) ?? gmail
+                    let connectors = outlook?.joined(google) ?? google
                     try Task.checkCancellation()
                     try await inference.stream(
                         model: selectedModel, input: input,
@@ -2328,6 +2387,7 @@ final class Store: ObservableObject {
                                         $0.recordResponseStart(Date())
                                     })
                             else { return }
+                            self.continuedRuns[worker.id]?.advance(.response)
                             if !self.save() { self.scheduleSave() }
                             #if targetEnvironment(simulator)
                                 SessionMilestone.verifyOverlap(
@@ -2336,13 +2396,8 @@ final class Store: ObservableObject {
                         },
                         performTool: { call, date in
                             try Task.checkCancellation()
-                            guard !self.away else {
-                                if let pending = call.pending { throw pending }
-                                throw call.needsForeground
-                            }
                             try check()
                             let calculation = try call.calculate()
-                            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                             guard
                                 self.state.update(
                                     worker.id, generation: worker.generation,
@@ -2357,18 +2412,13 @@ final class Store: ObservableObject {
                                 throw Problem(
                                     "Couldn’t save the tool result. No follow-up request was sent.")
                             }
+                            self.continuedRuns[worker.id]?.advance(.tool)
                             return calculation
                         },
                         openPage: self.pageOpener(
                             for: worker, in: next, input: input, check: { try check() }),
                         readData: { query, date in
                             try Task.checkCancellation()
-                            guard !self.away else {
-                                throw Problem(
-                                    "ChatGPT requested " + query.kind.name
-                                        + " while Blot was in the background. Nothing was read. Keep Blot open if you retry.",
-                                    recovery: .toolNeedsForeground)
-                            }
                             try check()
                             // Consent is checked here, outside the model, and again after the read.
                             @MainActor func allowed() -> [String]? {
@@ -2378,17 +2428,32 @@ final class Store: ObservableObject {
                                 return current.deviceData?.allowed(query.kind)
                             }
                             guard let chosen = allowed() else { throw PendingDeviceTool.data(query) }
+                            guard !self.away else {
+                                throw Problem(
+                                    "ChatGPT requested " + query.kind.name
+                                        + " while Blot was in the background. Nothing was read. Return to Blot to retry.",
+                                    recovery: .toolNeedsForeground)
+                            }
                             let reading: DeviceDataReading
                             do {
                                 reading = try await DeviceDataReader.read(
                                     query, allowed: chosen, from: self.deviceData, now: date)
                             } catch is DeviceDataProblem {
+                                if self.away, allowed() == chosen {
+                                    throw Problem(
+                                        "The device read couldn’t finish. Return to Blot to retry.",
+                                        recovery: .toolNeedsForeground)
+                                }
                                 throw PendingDeviceTool.data(query)
                             }
                             try Task.checkCancellation()
-                            guard !self.away, allowed() == chosen else { throw PendingDeviceTool.data(query) }
+                            guard allowed() == chosen else { throw PendingDeviceTool.data(query) }
+                            guard !self.away else {
+                                throw Problem(
+                                    "Blot went to the background before the device result could be sent. Return to Blot to retry.",
+                                    recovery: .toolNeedsForeground)
+                            }
                             try check()
-                            if self.responseWindow?.covers(worker) == true { self.cancelWindow() }
                             guard
                                 self.state.update(
                                     worker.id, generation: worker.generation,
@@ -2403,6 +2468,7 @@ final class Store: ObservableObject {
                                 throw Problem(
                                     "Couldn’t save the tool result. No follow-up request was sent.")
                             }
+                            self.continuedRuns[worker.id]?.advance(.tool)
                             return reading
                         },
                         deliver: { text in
@@ -2509,31 +2575,36 @@ final class Store: ObservableObject {
             }
             if !Task.isCancelled {
                 jobs[worker.id] = nil
-                let window = responseWindow
-                let covered = window?.covers(worker) == true
-                if covered, away, let window,
-                    let i = state.channels.firstIndex(where: { $0.id == window.route.channel }),
-                    let result = state.channels[i].workers.first(where: { $0.id == worker.id }),
+                let continued = continuedRuns[worker.id]
+                let index = state.channels.firstIndex(where: { $0.id == next.id })
+                let result = index.flatMap { state.channels[$0].workers.first { $0.id == worker.id } }
+                if continued != nil, away, let i = index, let result,
                     result.generation == worker.generation,
                     state.channels[i].muteResults != true || result.phase == .blocked
                         || result.phase == .paused
                 {
                     state.channels[i].recordUpdate(worker.id)
-                    state.channels[i].unread = state.selected != window.route.channel
+                    state.channels[i].unread = state.selected != next.id
                 }
                 let saved = save()
-                if covered, let window {
-                    if let remaining = window.remaining(after: worker) {
-                        if saved {
-                            responseWindow = remaining
-                        } else if away {
-                            interrupt()
-                        } else {
-                            cancelWindow()
+                if let continued {
+                    if saved, let notice = continuedNotice(worker, in: next.id) {
+                        if await checkAlertAuthorization(), continued.isActive,
+                            notice == continuedNotice(worker, in: next.id),
+                            let origin = state.channels.first(where: { $0.id == next.id }),
+                            claimExplicitResultAlert(in: origin, turnID: notice.turn)
+                        {
+                            do {
+                                try await postResult(notice)
+                            } catch {
+                                issue = "Couldn’t deliver the alert. Check Channels for updates."
+                            }
                         }
-                    } else {
-                        await finishWindow(window, saved: saved)
                     }
+                    if continues(worker) { continuedRuns[worker.id] = nil }
+                    continued.finish(
+                        saved && result?.generation == worker.generation
+                            && (result?.phase == .finished || result?.phase == .partial))
                 }
                 #if targetEnvironment(simulator)
                     if saved, let archive {

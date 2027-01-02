@@ -116,6 +116,16 @@ In a bound channel, ChatGPT can ask Blot for events on your primary calendar in 
 
 Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel, erases the sign-in from the phone and asks Google to revoke it. If Google can’t be reached, Blot says so and links to Google’s connections page. Answers already in history and data already sent to OpenAI remain.
 
+## Gmail
+
+Absent from the app unless you built Blot with your own Google client and turned Gmail on ([setup](gmail.md)). Then it is off until you connect an account and choose it for a channel. Blot offers it inline only when your draft names Gmail; that check runs on the phone and sends nothing.
+
+Before sign-in Blot shows the account, the read-only permission, what is sent to OpenAI and why. Signing in opens Google’s page in a private system sheet. The sign-in stays in this iPhone’s Keychain, is not synced and is never sent to OpenAI.
+
+In a bound channel, ChatGPT can ask Blot to search your mail, list recent threads under a label or read one message. Blot asks Google’s Gmail service directly, so Google receives the search, label or message id and your IP address. Blot sends OpenAI, as untrusted evidence to answer that request, the id, subject, sender, date and snippet of at most 20 messages per search or listing, and for a message it opens the subject, sender, up to five recipients, date, number of attachments and the text, cut at 12,000 bytes. Attachments, labels and other recipients are never sent. The answer stays in channel history. Blot saves a receipt of each read (tool, coverage and number of sources), not the mail. Nothing is sent, drafted, labelled or deleted.
+
+Tap the account under **Connections · Gmail** to stop reading in one channel. **Disconnect** stops reads in progress, unbinds every channel, erases the sign-in from the phone and asks Google to revoke it, which also ends Calendar for that account. Answers already in history and data already sent to OpenAI remain.
+
 ## GitHub
 
 **Check when I return** is off by default. After a complete review, you can authorize repeat public reads of that repository for this channel. Opening the channel or returning to it in the foreground can send the repository name and time window to GitHub, at most once every 24 hours while enabled. A separate **Also when another channel is open** switch permits the same read when Blot opens elsewhere in the same workspace. It starts off, including for existing permissions.
