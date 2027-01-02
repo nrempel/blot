@@ -4,8 +4,14 @@ extension BlotUITests {
     @MainActor func testSettingsAfterReturningFromAChannel() {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        XCTAssertTrue(details.label.contains("Finance"))
+        details.tap()
+        XCTAssertTrue(app.buttons["Add to channel"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
         for channel in ["Studio", "General"] {
             app.buttons["channels"].tap()
             app.buttons["channel-" + channel].tap()

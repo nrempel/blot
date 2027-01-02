@@ -84,16 +84,24 @@ struct Conversation: View {
             } else {
                 AttentionClock { now in
                     let attention = store.attention(at: now)
-                    NavigationSplitView(
-                        columnVisibility: $columnVisibility, preferredCompactColumn: $compactColumn
-                    ) {
-                        NavigationStack(path: $sidebarPath) {
-                            Channels(
-                                path: $sidebarPath, attention: attention, now: now, openChannel: openChannel,
-                                openAttention: openAttention)
+                    let sidebar = NavigationStack(path: $sidebarPath) {
+                        Channels(
+                            path: $sidebarPath, attention: attention, now: now, openChannel: openChannel,
+                            openAttention: openAttention)
+                    }
+                    Group {
+                        if horizontalSizeClass == .regular {
+                            NavigationSplitView(columnVisibility: $columnVisibility) {
+                                sidebar
+                            } detail: {
+                                conversationNavigation(attention)
+                            }
+                        } else if compactColumn == .sidebar {
+                            // The collapsed split can ignore a preferred column after a detail pop.
+                            sidebar
+                        } else {
+                            conversationNavigation(attention)
                         }
-                    } detail: {
-                        conversationNavigation(attention)
                     }
                     .environment(\.workStatusTick, now)
                     .onChange(of: horizontalSizeClass, initial: true) { _, size in
@@ -106,8 +114,7 @@ struct Conversation: View {
 
     private func conversationNavigation(_ attention: Attention) -> some View {
         NavigationStack(path: $router.path) {
-            // The ink drop is the one sidebar control. The system chevron repeated it.
-            timeline(attention.inChannel(channel.id)).navigationBarBackButtonHidden()
+            timeline(attention.inChannel(channel.id))
                 .modifier(DocumentRoutine())
                 .navigationDestination(for: Route.self) { route in
                     switch route {
