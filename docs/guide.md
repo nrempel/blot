@@ -421,7 +421,7 @@ This is optional, unverified against OpenAI, and needs the API key from [Use a c
 2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
 3. The job appears under the conversation with one status word, its schedule and the next run.
 
-Its finished runs also appear under **Recent runs** in **Coming up → Reminders**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
+A job’s finished runs also appear under **Recent runs** in **Coming up → Reminders**. Starting a job doesn’t change alerts or ask for notification permission. To opt in, open **Channel options → Alerts** on the channel page. Until you choose otherwise, updates stay in Blot.
 
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 
