@@ -2752,3 +2752,8 @@ Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 c
 - **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
 - **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
 - **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.
+
+## Release launch smoke check
+
+- The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
+- This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
