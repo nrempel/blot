@@ -1,72 +1,21 @@
+import AuthenticationServices
 import Network
-import SafariServices
 import SwiftUI
 
-struct Browser: UIViewControllerRepresentable, Identifiable {
-    var id = UUID()
-    let url: URL
-    let finish: @MainActor (SignInPresentation.Event) -> Void
+@MainActor
+private final class SignInAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    let window: UIWindow
 
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let browser = SFSafariViewController(url: url)
-        browser.dismissButtonStyle = .close
-        browser.delegate = context.coordinator
-        #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-            context.coordinator.record("presented")
-        #endif
-        return browser
-    }
+    init(window: UIWindow) { self.window = window }
 
-    func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
-
-    @MainActor
-    final class Coordinator: NSObject, SFSafariViewControllerDelegate {
-        private let finish: @MainActor (SignInPresentation.Event) -> Void
-
-        init(finish: @escaping @MainActor (SignInPresentation.Event) -> Void) {
-            self.finish = finish
-        }
-
-        nonisolated func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
-            #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-                record("done")
-            #endif
-            Task { @MainActor in self.finish(.cancel) }
-        }
-
-        nonisolated func safariViewController(
-            _ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool
-        ) {
-            #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-                record(didLoadSuccessfully ? "loaded" : "load-failed")
-            #endif
-            guard !didLoadSuccessfully else { return }
-            Task { @MainActor in self.finish(.loadFailed) }
-        }
-
-        #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)
-            // The remote Safari view may be invisible to XCTest. Only fixed flags
-            // leave this delegate. Never record a URL, state or browser content.
-            nonisolated func record(_ stage: String) {
-                let file = URL.cachesDirectory.appending(path: "blot-check-" + stage)
-                try? Data().write(to: file)
-            }
-
-            nonisolated func safariViewController(
-                _ controller: SFSafariViewController, initialLoadDidRedirectTo url: URL
-            ) {
-                record("redirected")
-            }
-        #endif
-    }
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }
 }
 
-/// Safari stays over the foreground app while a single loopback listener awaits the redirect.
 @MainActor
 final class Login: ObservableObject {
-    @Published var browser: Browser?
     @Published var busy = false
+    private var session: ASWebAuthenticationSession?
+    private var anchor: SignInAnchor?
     private var listener: NWListener?
     private var attempt: Attempt?
     private var pendingAuthorization: (account: Account, state: String)?
@@ -106,7 +55,7 @@ final class Login: ObservableObject {
                         do {
                             let redirect = "http://127.0.0.1:\(port)/auth/callback"
                             #if DEBUG
-                                // The native test only exercises refusal. It never reads the Keychain,
+                                // The native test only exercises presentation. It never reads the Keychain,
                                 // opens the provider or exchanges an authorization code.
                                 if self.testingDenial {
                                     let flow = Attempt(
@@ -150,13 +99,37 @@ final class Login: ObservableObject {
     }
 
     private func present(_ flow: Attempt, url: URL) {
+        guard
+            let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive && $0.keyWindow != nil })?.keyWindow
+        else {
+            end(.failure(Problem("Couldn’t open ChatGPT sign-in. Your draft is saved.")))
+            return
+        }
         attempt = flow
         let id = generation
         presentation.present(id)
-        browser = Browser(url: url) { [weak self] event in
-            guard let self, let error = self.presentation.failure(event, for: id)
-            else { return }
-            self.end(.failure(error))
+        let anchor = SignInAnchor(window: window)
+        let session = ASWebAuthenticationSession(url: url, callbackURLScheme: nil) { [weak self] _, error in
+            Task { @MainActor in
+                guard let self, self.generation == id, self.session != nil,
+                    self.presentation.awaitingCallback(id)
+                else { return }
+                if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+                    self.session = nil
+                    self.anchor = nil
+                    self.dismissed()
+                } else if let error = self.presentation.failure(.loadFailed, for: id) {
+                    self.end(.failure(error))
+                }
+            }
+        }
+        self.anchor = anchor
+        self.session = session
+        session.presentationContextProvider = anchor
+        session.prefersEphemeralWebBrowserSession = false
+        if !session.start(), let error = presentation.failure(.loadFailed, for: id) {
+            end(.failure(error))
         }
     }
 
@@ -164,7 +137,7 @@ final class Login: ObservableObject {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) {
             [weak self] chunk, _, done, error in
             Task { @MainActor in
-                guard let self, self.generation == id, self.browser != nil, let flow = self.attempt,
+                guard let self, self.generation == id, self.session != nil, let flow = self.attempt,
                     let chunk, error == nil
                 else {
                     connection.cancel()
@@ -201,7 +174,7 @@ final class Login: ObservableObject {
                     return
                 }
                 // Token exchange and key retrieval have their own network
-                // timeouts. Never cancel an accepted return with Safari's timer.
+                // timeouts. Never cancel an accepted return with the sign-in timer.
                 self.presentation.receivedCallback()
                 self.timeout?.cancel()
                 self.timeout = nil
@@ -223,7 +196,7 @@ final class Login: ObservableObject {
                     #if targetEnvironment(simulator)
                         SessionMilestone.callback.record()
                     #endif
-                    self.browser = nil
+                    self.closeSession()
                     self.exchange = Task {
                         do {
                             let label = try await account.finish(flow, callback)
@@ -237,9 +210,26 @@ final class Login: ObservableObject {
         }
     }
 
-    func dismissed() {
-        // A delayed teardown must never cancel a newly presented browser.
-        guard browser == nil else { return }
+    private func closeSession() {
+        guard let session else { return }
+        var front = anchor?.window.rootViewController
+        while let presented = front?.presentedViewController {
+            front = presented
+        }
+        let browser = front?.presentingViewController == nil ? nil : front
+        self.session = nil
+        session.cancel()
+        anchor = nil
+        Task { [weak self, weak browser] in
+            let deadline = ContinuousClock.now + .seconds(2)
+            while browser?.presentingViewController != nil && ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+            self?.dismissed()
+        }
+    }
+
+    private func dismissed() {
         #if targetEnvironment(simulator)
             SessionMilestone.browserClosed.record()
         #endif
@@ -265,9 +255,9 @@ final class Login: ObservableObject {
         }
         attempt = nil
         preparing = false
-        browser = nil
-        // Avoid presenting an alert or swapping workspaces underneath Safari.
-        if let ready = presentation.complete(result) { deliver(ready) }
+        let ready = presentation.complete(result)
+        closeSession()
+        if let ready { deliver(ready) }
     }
 
     private func deliver(_ result: Result<String, Error>) {

@@ -72,7 +72,7 @@ The user sees the ink companion, "What's on your *mind?*", **Continue with ChatG
 - **Empty channel:** the role in the user's own words, in serif, with one honest line beneath it, such as "Nothing scheduled. I'll use this when you write here."
 - **Transcript:** full-width answers. Work worth tracking gets one card. An ordinary question gets an ordinary answer with no card.
 - **Attention pill:** if this channel has something waiting that is off screen, one glass pill under the toolbar reads "1 needs you" or "2 since you left". Tapping scrolls to the exact card. It never opens a sheet, and scrolling to the item retires a *since you left* entry but never a decision.
-- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion, plan label. The plan label, **Using ChatGPT plan · Manage usage**, shows only when signed in with plan use and both the conversation and the composer are empty. The reply target and the **Send to …** label from #17 stay.
+- **Composer:** **+**, text, arrow. At most one line above it, chosen in this order: reply target, account or limit notice, attachments, suggestion, plan label. The plan label, **Using ChatGPT plan · Manage usage**, shows only when signed in with plan use and both the conversation and the composer are empty. The reply target and the **Send to …** label from #17 stay. While dictating, the dictation status replaces that line.
 - **+** opens one sheet: **Photo**, **File**, **Link or source**, **Earlier answer**. Actions on a draft move to a touch-and-hold on the text field and to the same sheet under **More**, so nothing is gesture-only.
 
 ### In the sidebar
@@ -365,6 +365,21 @@ A stream that needs a frozen file asks in its PR and keeps the edit to a few lin
 - Use a [buildable folder](https://developer.apple.com/documentation/xcode-release-notes/xcode-16-release-notes) in the project, and derive the portable file list in `scripts/test.sh` from files that import no Apple UI framework. Adding a file then touches neither.
 - Add the surface budget to `Tests/Project.py`, set to the numbers at that commit. Each later PR may only lower it.
 
+**Status:** in progress. See [what is verified](progress.md#split-the-large-files-and-add-a-router). The camera keeps one `.fullScreenCover`, because it has to fill the screen. Check views live in `Reminders.swift` so that `Checks.swift` stays portable.
+
+| Stream | Portable tests | UI tests |
+| --- | --- | --- |
+| D2 | `InkChecks.swift` | `InkTests.swift` |
+| D3 | `AttentionChecks.swift` | `AttentionTests.swift` |
+| D4 | `ChannelPageChecks.swift` | `ChannelPageTests.swift` |
+| D5 | `EvidenceCardChecks.swift` | `EvidenceCardTests.swift` |
+| D6 | `ComposerChecks.swift` | `ComposerTests.swift` |
+| D7 | `RoutineChecks.swift` | `RoutineTests.swift` |
+| D8 | `SettingsChecks.swift` | `SettingsTests.swift` |
+| D9 | `CutChecks.swift` | `CutTests.swift` |
+
+The UI test files extend `BlotUITests`, so every test keeps its identifier.
+
 *Accept:* the tour captures match before and after; every saved workspace still opens; `Blot.swift` is under 200 lines and no moved view file exceeds 1,300. *Tests:* all existing portable and UI tests pass with their bodies unmodified, plus a router test for the busy-navigation rule.
 
 ### D2. Ink and glass: the visual system
@@ -430,7 +445,7 @@ Launch a Debug build with `--ink-gallery` or open the SwiftUI previews to inspec
 - Supply account and limit notices for the composer's one line, with a reset time only when one is known. D6 places them.
 - Give the locked Keychain state a **Try again** button. *Audit 9, 15.*
 
-*Accept:* Settings fits one screen at the default text size; cancelling consent preserves the draft; identity never implies plan access; nothing provider-specific leaves the account layer. *Tests:* consent cancellation, ineligible and paused states, two accounts; keep `testSafariLoopbackDenial` and `testSignedOutHandoff` passing.
+*Accept:* Settings fits one screen at the default text size; cancelling consent preserves the draft; identity never implies plan access; nothing provider-specific leaves the account layer. *Tests:* consent cancellation, ineligible and paused states, two accounts; keep `testAuthenticationSessionLoopbackDenial` and `testSignedOutHandoff` passing.
 
 ### D9. Cut and polish
 

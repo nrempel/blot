@@ -730,6 +730,10 @@ actor PublicHistoryCache {
             .appendingPathComponent("Blot", isDirectory: true).appendingPathComponent("public-github-v1.json")
     )
 
+    /// Keeps nothing. Reads made with a connected account use this, so private
+    /// repository data is never written to disk or offered to another reader.
+    static let none = PublicHistoryCache(file: nil)
+
     private let file: URL?
     private let byteLimit: Int
     private let entryLimit = 32
@@ -1381,38 +1385,71 @@ struct DeviceCall {
         case clock
         case calculate([String: Any])
         case worksheet([String: Any])
+        case page(String)
         case data(DeviceDataQuery)
     }
     private let action: Action
 
     var effect: Effect {
         switch action {
-        case .clock, .calculate, .worksheet, .data: .readOnly
+        case .clock, .calculate, .worksheet, .page, .data: .readOnly
         }
     }
 
+    /// The address of an `open_page` request, not yet validated.
+    var page: String? {
+        if case .page(let address) = action { return address }
+        return nil
+    }
+
+    static let pageDefinition: [String: Any] = [
+        "type": "function", "name": "open_page",
+        "description":
+            "Read the text of one public HTTPS page whose address already appears in the conversation. Read-only. No sign-in, forms or scripts.",
+        "strict": true,
+        "parameters": [
+            "type": "object", "properties": ["url": ["type": "string"]], "required": ["url"],
+            "additionalProperties": false,
+        ] as [String: Any],
+    ]
+
+    /// `round` counts clock and calculator calls already made. `pagesLeft`
+    /// is how many more pages this request may open.
     /// `data` offers the Calendar and Reminders reads. `afterClock` permits one
     /// of them in the round after a clock reading, so the model can learn the date first.
     init?(
         output: [[String: Any]], round: Int, allowSecond: Bool = false, data: Bool = false,
-        afterClock: Bool = false
+        afterClock: Bool = false, pagesLeft: Int = 0, pagesOpened: Int = 0
     ) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
         let invalid = Problem(
-            round == 0
+            round == 0 && pagesOpened == 0
                 ? "Unsupported tool request. Nothing was executed."
                 : "Blot stopped before running another device check.")
         let name = calls.first?["name"] as? String ?? ""
         let chained = round == 1 && data && afterClock && DeviceDataQuery.names.contains(name)
-        guard round == 0 || (round == 1 && allowSecond) || chained, calls.count == 1,
-            let call = calls.first,
+        guard calls.count == 1, let call = calls.first,
             call["namespace"] as? String == "blot",
             let id = call["call_id"] as? String, !id.isEmpty, id.utf8.count <= 512,
             let args = call["arguments"] as? String, args.utf8.count <= 2048,
             Untrusted.withinDepth(Data(args.utf8)),
             let object = try? JSONSerialization.jsonObject(with: Data(args.utf8)) as? [String: Any]
         else { throw invalid }
+        if name == "open_page" {
+            guard pagesLeft > 0 else {
+                throw pagesOpened == 0
+                    ? invalid
+                    : Problem(
+                        "ChatGPT asked for more than \(pagesOpened) web pages. Blot stopped before opening another."
+                    )
+            }
+            guard object.count == 1, let address = object["url"] as? String else { throw invalid }
+            action = .page(address)
+            self.id = id
+            return
+        }
+        guard round == 0 || (round == 1 && allowSecond) || chained else { throw invalid }
         switch name {
         case "utc_now" where object.isEmpty: action = .clock
         case "calculate": action = .calculate(object)
@@ -1441,6 +1478,7 @@ struct DeviceCall {
                 steps.append(step)
             }
             return .calculator(steps)
+        case .page: return nil
         case .data(let query): return .data(query)
         }
     }
@@ -1460,6 +1498,7 @@ struct DeviceCall {
         switch action {
         case .clock: tool = "the device clock"
         case .calculate, .worksheet: tool = "the calculator"
+        case .page: tool = "a web page"
         case .data(let query): tool = query.kind.name
         }
         return Problem(
@@ -1470,16 +1509,18 @@ struct DeviceCall {
 
     func calculate() throws -> Calculation? {
         switch action {
-        case .clock, .data: nil
+        case .clock, .page, .data: nil
         case .calculate(let arguments): try Calculation(arguments: arguments)
         case .worksheet(let arguments): try Calculation(worksheet: arguments)
         }
     }
 
-    func result(now: Date, calculation: Calculation? = nil, zone: TimeZone = .current) -> [String: String] {
+    func result(
+        now: Date, calculation: Calculation? = nil, page: PageOutcome? = nil, zone: TimeZone = .current
+    ) -> [String: String] {
         [
             "type": "function_call_output", "call_id": id,
-            "output": calculation?.equation ?? Self.clock(now, in: zone),
+            "output": page?.content ?? calculation?.equation ?? Self.clock(now, in: zone),
         ]
     }
 

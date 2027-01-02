@@ -217,6 +217,20 @@ Use a signed install with matching App Group entitlements, outside the tour. Use
 3. Share selected text from Notes including a line break and the word “Stop”. Check that it remains inert evidence. Test Discard, then a new share. Check a long address at accessibility text sizes, VoiceOver focus, dark appearance and the keyboard. Confirm no extension access to channel history.
 4. With two local workspaces, verify that switching hides a pending share and returning restores it. Check that sharing before first launch explains how to start. Repeat without the group entitlement and verify ordinary drafting still works.
 
+### Dictation
+
+The simulator checks use fictional words or stop at the permission alert. Test recognition on a physical iPhone.
+
+1. Install fresh and type part of a draft. Tap the microphone. Confirm the explanation appears before any iOS alert and that **Close** changes nothing.
+2. Turn on dictation. Confirm iOS asks only for the microphone. Deny it. Confirm the draft stays, **Open Settings** works and the next tap succeeds after access is allowed.
+3. Reply to a worker and dictate. Confirm the dictation status replaces the reply line, then the reply line returns. Dictate two sentences with a pause. Check the spacing, punctuation and final words after stopping. Say “send this now” and confirm nothing is sent.
+4. Repeat in airplane mode once the language file is installed. On a device without the file, check the download progress and cancellation.
+5. While listening, try typing, switching channels, locking the phone, taking a call and disconnecting a headset. Each should stop listening and keep the words. The iOS microphone indicator should go out.
+6. Play an answer aloud after dictating. This needs a finished answer, so defer it if you’re signed out. Check its volume and output.
+7. Repeat with VoiceOver, the largest text size, dark mode and Reduce Motion. Confirm VoiceOver speech doesn’t enter the draft.
+8. Try a second supported language, then an unsupported first language. The microphone should be absent for the unsupported one.
+9. Start a voice conversation, close it, then dictate. Repeat in the other order. Confirm each one hears you and iOS asks for the microphone only once.
+
 ### Open a local review from the first conversation
 
 Leave a failed public check in an unmuted channel without result sharing. In the first conversation, type “What did I miss?”. Confirm **Waiting for you** opens the missed dates in the right channel and the original message survives. No summary action should appear. Add a blocked worker, an overdue follow-up and a pending source review. Check **Show all** and the order at accessibility sizes. With one shared answer available, confirm that only the answer can be selected. Mute the failed channel and repeat.
@@ -659,54 +673,55 @@ Copy this table into your private notes, or fill it in on a branch. Use the same
 | 17 | 2 | [Review in Calendar](#review-in-calendar) | | | | | |
 | 18 | 2 | [Review text from a photo](#review-text-from-a-photo) | | | | | |
 | 19 | 2 | [Share from another app](#share-from-another-app) | | | | | |
-| 20 | 2 | [Open a local review from the first conversation](#open-a-local-review-from-the-first-conversation) | | | | | |
-| 21 | 2 | [Local behavior](#local-behavior) | | | | | |
-| 22 | 3 | [Public documentation without an account](#public-documentation-without-an-account) | | | | | |
-| 23 | 3 | [Public read across a channel switch](#public-read-across-a-channel-switch) | | | | | |
-| 24 | 3 | [Review a question while another draft is open](#review-a-question-while-another-draft-is-open) | | | | | |
-| 25 | 3 | [Check a public source on return](#check-a-public-source-on-return) | | | | | |
-| 26 | 3 | [Check a weekly public source](#check-a-weekly-public-source) | | | | | |
-| 27 | 3 | [Verify a public change alert](#verify-a-public-change-alert) | | | | | |
-| 28 | 3 | [Verify a background public read](#verify-a-background-public-read) | | | | | |
-| 29 | 3 | [Review continuity](#review-continuity) | | | | | |
-| 30 | 3 | [Catch up on a busy public source](#catch-up-on-a-busy-public-source) | | | | | |
-| 31 | 3 | [Review a complete list and attach a subset](#review-a-complete-list-and-attach-a-subset) | | | | | |
-| 32 | 4 | [Foreground work](#foreground-work) | | | | | |
-| 33 | 4 | [Keep a specialist](#keep-a-specialist) | | | | | |
-| 34 | 4 | [Move a conversation](#move-a-conversation) | | | | | |
-| 35 | 4 | [Domain briefs](#domain-briefs) | | | | | |
-| 36 | 4 | [Search across channels](#search-across-channels) | | | | | |
-| 37 | 4 | [Catch Up](#catch-up) | | | | | |
-| 38 | 4 | [Catch up in a private channel](#catch-up-in-a-private-channel) | | | | | |
-| 39 | 4 | [One result alert](#one-result-alert) | | | | | |
-| 40 | 4 | [Return from the channel list](#return-from-the-channel-list) | | | | | |
-| 41 | 4 | [Review while work continues](#review-while-work-continues) | | | | | |
-| 42 | 4 | [Choose between similar tasks](#choose-between-similar-tasks) | | | | | |
-| 43 | 4 | [Reply to a comparison](#reply-to-a-comparison) | | | | | |
-| 44 | 4 | [Retry a comparison reply](#retry-a-comparison-reply) | | | | | |
-| 45 | 5 | [Find a passage in an earlier answer](#find-a-passage-in-an-earlier-answer) | | | | | |
-| 46 | 5 | [Reuse instructions from an earlier version](#reuse-instructions-from-an-earlier-version) | | | | | |
-| 47 | 5 | [Reuse a report outline](#reuse-a-report-outline) | | | | | |
-| 48 | 5 | [Reuse the format of a saved version](#reuse-the-format-of-a-saved-version) | | | | | |
-| 49 | 5 | [Find an example by weekday](#find-an-example-by-weekday) | | | | | |
-| 50 | 5 | [Remember a correction in one channel](#remember-a-correction-in-one-channel) | | | | | |
-| 51 | 5 | [Repeating a report by hand](#repeating-a-report-by-hand) | | | | | |
-| 52 | 5 | [Returning from a reminder](#returning-from-a-reminder) | | | | | |
-| 53 | 5 | [Read aloud](#read-aloud) | | | | | |
-| 54 | 6 | [Finish one open response](#finish-one-open-response) | | | | | |
-| 55 | 6 | [Keep two open replies together](#keep-two-open-replies-together) | | | | | |
-| 56 | 6 | [Prepare a waiting device result](#prepare-a-waiting-device-result) | | | | | |
-| 57 | 6 | [Optional alert while away](#optional-alert-while-away) | | | | | |
-| 58 | 7 | [Review a saved page](#review-a-saved-page) | | | | | |
-| 59 | 7 | [Scan a private invitation](#scan-a-private-invitation) | | | | | |
-| 60 | 7 | [Return to a different channel during a private browser read](#return-to-a-different-channel-during-a-private-browser-read) | | | | | |
-| 61 | 7 | [An uncertain browser result](#an-uncertain-browser-result) | | | | | |
-| 62 | 7 | [Temporary browser disconnect](#temporary-browser-disconnect) | | | | | |
-| 63 | 7 | [Independent scheduled read](#independent-scheduled-read) | | | | | |
-| 64 | 7 | [One scheduled browser read](#one-scheduled-browser-read) | | | | | |
-| 65 | 7 | [Compare two page copies](#compare-two-page-copies) | | | | | |
-| 66 | 7 | [Choose a screen while a second job runs](#choose-a-screen-while-a-second-job-runs) | | | | | |
-| 67 | 7 | [Return to a private browser question (Debug)](#return-to-a-private-browser-question-debug) | | | | | |
+| 20 | 2 | [Dictation](#dictation) | | | | | |
+| 21 | 2 | [Open a local review from the first conversation](#open-a-local-review-from-the-first-conversation) | | | | | |
+| 22 | 2 | [Local behavior](#local-behavior) | | | | | |
+| 23 | 3 | [Public documentation without an account](#public-documentation-without-an-account) | | | | | |
+| 24 | 3 | [Public read across a channel switch](#public-read-across-a-channel-switch) | | | | | |
+| 25 | 3 | [Review a question while another draft is open](#review-a-question-while-another-draft-is-open) | | | | | |
+| 26 | 3 | [Check a public source on return](#check-a-public-source-on-return) | | | | | |
+| 27 | 3 | [Check a weekly public source](#check-a-weekly-public-source) | | | | | |
+| 28 | 3 | [Verify a public change alert](#verify-a-public-change-alert) | | | | | |
+| 29 | 3 | [Verify a background public read](#verify-a-background-public-read) | | | | | |
+| 30 | 3 | [Review continuity](#review-continuity) | | | | | |
+| 31 | 3 | [Catch up on a busy public source](#catch-up-on-a-busy-public-source) | | | | | |
+| 32 | 3 | [Review a complete list and attach a subset](#review-a-complete-list-and-attach-a-subset) | | | | | |
+| 33 | 4 | [Foreground work](#foreground-work) | | | | | |
+| 34 | 4 | [Keep a specialist](#keep-a-specialist) | | | | | |
+| 35 | 4 | [Move a conversation](#move-a-conversation) | | | | | |
+| 36 | 4 | [Domain briefs](#domain-briefs) | | | | | |
+| 37 | 4 | [Search across channels](#search-across-channels) | | | | | |
+| 38 | 4 | [Catch Up](#catch-up) | | | | | |
+| 39 | 4 | [Catch up in a private channel](#catch-up-in-a-private-channel) | | | | | |
+| 40 | 4 | [One result alert](#one-result-alert) | | | | | |
+| 41 | 4 | [Return from the channel list](#return-from-the-channel-list) | | | | | |
+| 42 | 4 | [Review while work continues](#review-while-work-continues) | | | | | |
+| 43 | 4 | [Choose between similar tasks](#choose-between-similar-tasks) | | | | | |
+| 44 | 4 | [Reply to a comparison](#reply-to-a-comparison) | | | | | |
+| 45 | 4 | [Retry a comparison reply](#retry-a-comparison-reply) | | | | | |
+| 46 | 5 | [Find a passage in an earlier answer](#find-a-passage-in-an-earlier-answer) | | | | | |
+| 47 | 5 | [Reuse instructions from an earlier version](#reuse-instructions-from-an-earlier-version) | | | | | |
+| 48 | 5 | [Reuse a report outline](#reuse-a-report-outline) | | | | | |
+| 49 | 5 | [Reuse the format of a saved version](#reuse-the-format-of-a-saved-version) | | | | | |
+| 50 | 5 | [Find an example by weekday](#find-an-example-by-weekday) | | | | | |
+| 51 | 5 | [Remember a correction in one channel](#remember-a-correction-in-one-channel) | | | | | |
+| 52 | 5 | [Repeating a report by hand](#repeating-a-report-by-hand) | | | | | |
+| 53 | 5 | [Returning from a reminder](#returning-from-a-reminder) | | | | | |
+| 54 | 5 | [Read aloud](#read-aloud) | | | | | |
+| 55 | 6 | [Finish one open response](#finish-one-open-response) | | | | | |
+| 56 | 6 | [Keep two open replies together](#keep-two-open-replies-together) | | | | | |
+| 57 | 6 | [Prepare a waiting device result](#prepare-a-waiting-device-result) | | | | | |
+| 58 | 6 | [Optional alert while away](#optional-alert-while-away) | | | | | |
+| 59 | 7 | [Review a saved page](#review-a-saved-page) | | | | | |
+| 60 | 7 | [Scan a private invitation](#scan-a-private-invitation) | | | | | |
+| 61 | 7 | [Return to a different channel during a private browser read](#return-to-a-different-channel-during-a-private-browser-read) | | | | | |
+| 62 | 7 | [An uncertain browser result](#an-uncertain-browser-result) | | | | | |
+| 63 | 7 | [Temporary browser disconnect](#temporary-browser-disconnect) | | | | | |
+| 64 | 7 | [Independent scheduled read](#independent-scheduled-read) | | | | | |
+| 65 | 7 | [One scheduled browser read](#one-scheduled-browser-read) | | | | | |
+| 66 | 7 | [Compare two page copies](#compare-two-page-copies) | | | | | |
+| 67 | 7 | [Choose a screen while a second job runs](#choose-a-screen-while-a-second-job-runs) | | | | | |
+| 68 | 7 | [Return to a private browser question (Debug)](#return-to-a-private-browser-question-debug) | | | | | |
 
 ## Optional iCloud sync
 

@@ -33,7 +33,6 @@ struct GoogleKeychain: GoogleVault {
 /// Channel settings: which Google account’s calendar, if any, this channel may read.
 struct GoogleConnection: View {
     @EnvironmentObject private var store: Store
-    @State private var consent = false
     @State private var removing: GoogleAccount?
     @State private var problem: String?
     @State private var signIn = MicrosoftSignIn()
@@ -47,9 +46,16 @@ struct GoogleConnection: View {
                 Text("Sign in with ChatGPT first").foregroundStyle(.secondary)
             } else {
                 if store.googleTestServer { GoogleTestLabel() }
-                ForEach(store.googleAccounts) { account in row(account) }
-                Button("Connect Google account…", systemImage: "person.badge.plus") { consent = true }
-                    .disabled(store.googleBusy).accessibilityIdentifier("google-connect")
+                ForEach(store.googleAccounts) { account in
+                    row(account)
+                    if removing?.id == account.id { confirm(account) }
+                }
+                NavigationLink {
+                    GoogleConsent(channel: store.channel.id, pushed: true)
+                } label: {
+                    Label("Connect Google account…", systemImage: "person.badge.plus")
+                }
+                .disabled(store.googleBusy).accessibilityIdentifier("google-connect")
             }
             if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
         } header: {
@@ -58,26 +64,28 @@ struct GoogleConnection: View {
             Text(footer)
         }
         .task(id: store.state.owner) { await store.refreshGoogle() }
-        .sheet(isPresented: $consent) { GoogleConsent(channel: store.channel.id) }
-        .confirmationDialog(
-            "Disconnect \(removing?.username ?? "this account")?",
-            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-            titleVisibility: .visible, presenting: removing
-        ) { account in
-            Button("Disconnect", role: .destructive) {
-                Task { problem = await store.disconnectGoogle(account.id) }
-            }
-        } message: { _ in
-            Text(
-                "Reads in progress stop, every channel stops using this account, its sign-in is erased from this iPhone and Blot asks Google to revoke it. Answers already in history remain."
-            )
-        }
     }
 
     private var footer: String {
         store.googleConfigured
             ? "Read-only calendar. Off until you choose an account for this channel. What Blot reads is sent to ChatGPT to answer here. Sign-ins stay in this iPhone’s Keychain. Real Google sign-in is not yet verified on a physical iPhone."
             : "This build has no Google OAuth client. To use Google Calendar, follow Self-install in the README and add your own client ID."
+    }
+
+    /// Asked in place, under the account it removes.
+    @ViewBuilder private func confirm(_ account: GoogleAccount) -> some View {
+        Text(
+            "Reads in progress stop, every channel stops using this account, its sign-in is erased from this iPhone and Blot asks Google to revoke it. Answers already in history remain."
+        )
+        .font(.footnote).foregroundStyle(.secondary)
+        Button(
+            "Disconnect \(account.username.isEmpty ? "this account" : account.username)", role: .destructive
+        ) {
+            removing = nil
+            Task { problem = await store.disconnectGoogle(account.id) }
+        }
+        .accessibilityIdentifier("google-disconnect")
+        Button("Keep connected") { removing = nil }
     }
 
     @ViewBuilder private func row(_ account: GoogleAccount) -> some View {
@@ -127,11 +135,11 @@ private struct GoogleTestLabel: View {
 /// channel reads no Google account.
 struct GoogleOfferBar: View {
     @EnvironmentObject private var store: Store
-    @State private var consent = false
+    let review: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            Button("Read your Google calendar…", systemImage: "calendar") { consent = true }
+            Button("Read your Google calendar…", systemImage: "calendar") { review() }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("google-offer")
                 .accessibilityHint("Review what Blot would read. Your draft stays unsent.")
@@ -143,7 +151,6 @@ struct GoogleOfferBar: View {
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("Not for this channel")
         }
-        .sheet(isPresented: $consent) { GoogleConsent(channel: store.channel.id) }
     }
 }
 
@@ -153,11 +160,21 @@ struct GoogleConsent: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let channel: UUID
+    /// Shown inside channel settings’ own navigation instead of as a sheet.
+    var pushed = false
     @State private var problem: String?
     @State private var signIn = MicrosoftSignIn()
 
     var body: some View {
-        NavigationStack {
+        if pushed {
+            page
+        } else {
+            NavigationStack { page.toolbar { Button("Cancel") { dismiss() } } }
+        }
+    }
+
+    private var page: some View {
+        Group {
             List {
                 Section {
                     Label("Events on your primary calendar in a date range", systemImage: "calendar")
@@ -205,7 +222,6 @@ struct GoogleConsent: View {
                 }
             }
             .navigationTitle("Google Calendar").navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Cancel") { dismiss() } }
         }
     }
 
