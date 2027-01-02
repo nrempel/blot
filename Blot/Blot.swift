@@ -422,7 +422,7 @@ struct Conversation: View {
     }
 
     private var importSheets: some View {
-        conversationNavigation
+        AnyView(conversationNavigation)
             .sheet(item: $picker, onDismiss: finishChoice) { choice in
                 RunningTaskPicker(choice: choice) { action in
                     if let id = choice.direction {
@@ -560,7 +560,7 @@ struct Conversation: View {
     }
 
     private var sourceSheets: some View {
-        importSheets
+        AnyView(importSheets)
             .sheet(item: $revisit, onDismiss: finishRevisit) { proposal in
                 RevisitSheet(review: proposal) { freshRepo = $0 }
             }
@@ -585,7 +585,7 @@ struct Conversation: View {
     }
 
     private var channelSheets: some View {
-        sourceSheets
+        AnyView(sourceSheets)
             .sheet(isPresented: $accounts) {
                 if !store.testServerMode { AccountPicker() }
             }
@@ -634,7 +634,7 @@ struct Conversation: View {
     }
 
     private var planningSheets: some View {
-        channelSheets
+        AnyView(channelSheets)
             .sheet(item: $planReview) { FollowUpDraftSheet(review: $0) }
             .sheet(item: $answerCapture) { AnswerCaptureSheet(capture: $0) }
             .sheet(item: $formatReview) { request in
@@ -667,7 +667,7 @@ struct Conversation: View {
     }
 
     var body: some View {
-        planningSheets
+        AnyView(planningSheets)
             .onChange(of: intents.openNeedsYou, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
