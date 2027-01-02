@@ -136,6 +136,15 @@ enum GoogleChecks {
         }
         // The refused account is already connected here, so its grant is left alone.
         assert(server.revoked.count == 1)
+        // Unticking the permission for a connected account must not end the grant its channels use.
+        server.granted = "openid email"
+        let unticked = try await accounts.begin(owner: owner)
+        await fails(.scope) {
+            try await accounts.finish(
+                unticked, callback: server.authorize(unticked.url, as: "work@example.com"), owner: owner)
+        }
+        server.granted = GoogleClient.scopes.joined(separator: " ")
+        assert(server.revoked.count == 1)
         let stray = try await accounts.begin(reconnecting: home.id, owner: owner)
         await fails(.wrongAccount) {
             try await accounts.finish(

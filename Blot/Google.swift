@@ -258,7 +258,9 @@ actor GoogleAccounts {
             identity.nonce == attempt.nonce
         else { throw await discard(.invalid) }
         // Google lets the person untick a permission on its consent page.
-        guard reply.scopes.contains(GoogleClient.calendar) else { throw await discard(.scope) }
+        guard reply.scopes.contains(GoogleClient.calendar) else {
+            throw await discard(.scope, subject: identity.subject)
+        }
         let saved = try stored()
         var id = UUID()
         if let reconnecting = attempt.reconnecting {
