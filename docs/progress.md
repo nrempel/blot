@@ -3076,3 +3076,11 @@ The reminder fallback asks for explicit acceptance and links the saved date and 
 **Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
 
 Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.
+
+## 2027-01-02 · One citation per opened page
+
+The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
+
+**Simulator only.** Compared a fictional local museum answer on an iPhone 17 before (`3f4635c`) and after (changes on `8f7d50d`) at default and largest accessibility text. Results previously needed scrolling at the largest size. The sentence and **Opening hours · museum.example.org ↗** now fit together in light and dark mode. A temporary local handler caught a tap and received the exact receipt URL. Live browsing and physical iPhone behavior remain unverified.
+
+`scripts/test.sh`, strict Swift formatting checks and the Simulator build for testing passed. Regression tests cover the separate preference line, inline and untrusted addresses, distinct queries, duplicate and failed reads, and saved evidence.

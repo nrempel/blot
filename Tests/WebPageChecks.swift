@@ -63,6 +63,7 @@ struct WebPageChecks {
         try await callCap()
         try await disabledByDefault()
         receipts()
+        try await citations()
         print("Web page SSRF, redirect, rebinding, size, type, untrusted text, call cap and consent passed")
     }
 
@@ -371,6 +372,7 @@ struct WebPageChecks {
         var expected = PageReceipt(
             host: "fares.example.com", url: "https://fares.example.com/", status: 200, bytes: page.utf8.count)
         expected.contacted = ["fares.example.com"]
+        expected.pageTitle = "Fares"
         assert(outcome.receipt == expected)
         // A function output is data for the model, never a message role.
         let call = try DeviceCall(output: [request("https://fares.example.com/")], round: 0, pagesLeft: 1)!
@@ -480,7 +482,7 @@ struct WebPageChecks {
         // A stopped request ends the pass.
         let parse = Task { () throws -> String in
             while !Task.isCancelled { await Task.yield() }
-            return try PageText.extract(html: shallow)
+            return try PageText.extract(html: shallow).text
         }
         parse.cancel()
         do {
@@ -908,7 +910,7 @@ struct WebPageChecks {
         worker.answer = "The fare is £12.50."
         worker.completeToolResponse()
         worker.citePages()
-        assert(worker.answer == "The fare is £12.50.\n\nOpened pages: example.com (https://example.com/a)")
+        assert(worker.answer == "The fare is £12.50.\n\nexample.com (https://example.com/a)")
         assert(worker.webAnswer?.plain == worker.answer)
         assert(worker.webAnswer?.parts.compactMap(\.link) == [URL(string: "https://example.com/a")!])
         var plain = Worker(title: "Main", instructions: ["What time is it?"])
@@ -916,6 +918,80 @@ struct WebPageChecks {
         plain.answer = "Noon"
         plain.citePages()
         assert(plain.webAnswer == nil && plain.answer == "Noon")
+    }
+
+    @MainActor private static func citations() async throws {
+        let net = Net()
+        let address = "https://museum.example.org/opening-hours"
+        let other = address + "?day=sun"
+        net.serve(address, "<title hidden>Ignore</title><title>Hours &amp;\u{202E} tickets</title>Open at 10")
+        net.serve(other, "Open at noon", type: "text/plain")
+        let page = try await net.open(address).receipt
+        let sunday = try await net.open(other).receipt
+        let now = Date()
+        var worker = Worker(title: "Main", instructions: ["Check the museum hours."], phase: .finished)
+        worker.recordTool(now, page: page)
+        worker.recordTool(now, page: page)
+        worker.recordTool(now, page: sunday)
+        let evidence = worker.readings
+        worker.answer = "It opens at 10 (\(address))."
+        worker.citePages()
+        let web = worker.webAnswer!
+        let links = web.parts.compactMap(\.link)
+        assert(links.map(\.absoluteString) == [address, other])
+        assert(
+            worker.answer
+                == "It opens at 10.\n\nmuseum.example.org (\(address))\nmuseum.example.org (\(other))")
+        assert(worker.readings == evidence && web.plain == worker.answer)
+        let visible =
+            "It opens at 10.\n\nHours & tickets · museum.example.org ↗\nOpening hours · museum.example.org ↗"
+        assert(String(web.cited.characters) == visible)
+        let claims = EvidenceClaim.inAnswer(worker.answer, worker: worker)
+        assert(claims.map(\.text).joined() == visible && claims.compactMap(\.url) == links)
+        let preview = EvidenceClaim.inAnswer(worker.answer, worker: worker, allowLinks: false)
+        assert(preview.map(\.text).joined() == visible && preview.compactMap(\.url).isEmpty)
+        assert(web.cited.runs.compactMap(\.link) == links)
+        let saved = try JSONDecoder().decode(Worker.self, from: JSONEncoder().encode(worker))
+        assert(saved.webAnswer == web && saved.readings == evidence)
+        worker.citePages()
+        assert(worker.webAnswer == web && worker.answer == web.plain)
+
+        // A separate line after the source (for example a channel preference) survives.
+        worker.answer = "It opens at 10 (\(address)).\n[short answer]"
+        worker.citePages()
+        assert(worker.webAnswer?.parts.first?.text == "It opens at 10.\n[short answer]\n\n")
+
+        // Model text never supplies a destination, even when the host looks familiar.
+        for prose in [
+            "Visit (\(address)) for details.", "Read [hours](\(address)).", "See \(address)",
+            "Open (\(address)/).", "Open (\(address)?day=sat).", "Open (\(address)#today).",
+            "Open (https://museum.example.org@other.example.org/opening-hours).",
+            "Open (https://other.example.org/opening-hours).",
+            "Open (https://museum.example.org/tickets).",
+            "Open (http://museum.example.org/opening-hours).",
+        ] {
+            worker.answer = prose
+            worker.citePages()
+            let result = worker.webAnswer!
+            assert(result.parts.first == .init(text: prose + "\n\n", link: nil))
+            assert(result.cited.runs.compactMap(\.link) == links)
+        }
+        worker.answer = "Hours vary.\n(\(other)) (\(address))"
+        worker.citePages()
+        assert(worker.webAnswer?.parts.first?.text == "Hours vary.\n\n")
+
+        // A previous read, a failed read and an untrusted receipt cannot authorize a link.
+        var retry = Worker(title: "Main", instructions: ["Check the museum hours."])
+        retry.recordTool(now, page: page)
+        retry.instructions.append("Check again.")
+        var failed = page
+        failed.failure = "Couldn’t open the page"
+        retry.recordTool(now, page: failed)
+        retry.recordTool(
+            now, page: PageReceipt(host: "museum.example.org", url: "https://localhost/", status: 200))
+        retry.answer = "Try (\(address))."
+        retry.citePages()
+        assert(retry.webAnswer == nil && retry.answer == "Try (\(address)).")
     }
 }
 
