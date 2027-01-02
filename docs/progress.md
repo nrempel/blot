@@ -2392,6 +2392,51 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
 
+## Full Simulator end-to-end pass (03a9c4e)
+
+Tested `main` at `03a9c4e` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0. Every result below is **Simulator-only**; nothing was verified on a physical iPhone. This VM had no signed-in Simulator, so there was no live ChatGPT sign-in: model replies came from the account-free fake Responses server or `--tour` launch arguments and are marked **fixture**. `BLOT_TEST_OPENAI_API_KEY` was not set, so the live "Use a computer" task and the scheduled job with Run now were skipped. No credentials were entered anywhere and no app code changed.
+
+Automated suites:
+
+| Suite | Result |
+|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`, fixture) | Pass, 8 of 8, 11 screenshots exported |
+| `BlotUITests/AccessibilityTests` | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | 25 of 26; `testSwitchUnsentDraftsAfterRelaunch` fails (bug 2) |
+
+Manual pass, recorded:
+
+| Area | Kind | Result |
+|---|---|---|
+| First run, sign-in screen, Continue with ChatGPT consent | real UI | Pass up to the `auth.openai.com` page on a signed Simulator build. Live login not tested. The unsigned `CODE_SIGNING_ALLOWED=NO` build stops at `Unlock Keychain and try again.` before any browser handoff |
+| Channels, composer, set a draft aside and restore it after relaunch | real UI | Pass |
+| Streaming, two concurrent workers, steering one with Reply | fixture | Pass |
+| Stop mid-stream, then relaunch keeps the partial answer, `Stopped locally` and the unsent draft | fixture | Pass |
+| Needs you filter opens the blocked worker | fixture | Pass |
+| Write review (`--tour --write-tour`) | fixture | Works, but fails visually in dark mode (bug 1) |
+| Largest Dynamic Type with dark mode on General, Channels, worker thread, write review | real UI and fixture | Partial: navigation and scrolling work and composer placeholders ellipsize; bug 1 applies. Not every screen or size was checked |
+| Voice and camera fallbacks | real UI | Pass: voice pauses and asks for plan access; Camera reports `Camera isn’t available on this device.` |
+| `open_page` | fixture model, real fetch | Pass: held with `Nothing was opened`, per-channel consent, explicit retry, `example.com` receipt `HTTP 200 · 577 bytes` |
+| Calendar and Reminders consent | fixture and real iOS prompt | Pass for the branches tried: fictional calendar returned two events; denying the Reminders prompt showed Settings recovery. No real list was read |
+| Auto model receipt | fixture | Pass: `Answered with Test Model · low effort (Auto used the discovered default)` |
+| Preferences and routines | fixture workspace | Pass: saved a preference, reviewed a weekly routine. No notification delivery checked |
+| Shortcuts and New Task intent | real Shortcuts app | Pass: `New Task in Blot` opened General with the composer focused and sent nothing. `Ask Blot in Channel`, `Open Channel` and `What Needs Me` were listed but not run. No Run Routine action at this revision |
+| Curated connectors | real UI | Partial: the curated list has one entry, OpenAI Docs, which returned five linked results |
+| MCP sign-in (`https://mcp.linear.app/mcp`) | real UI and provider | Pass up to Linear's `Blot is requesting access` page on the signed build. Stopped there |
+| Private GitHub device flow | real UI and fixture | Fictional code screen passes. Real flow blocked: `This build has no GitHub registration.` |
+| iCloud sync toggle | real UI and fixture | Gate and fictional toggle pass. Real sync blocked: the build is not set up for iCloud |
+| Living documents, scheduled jobs, hosted computer UI, API key entry | | Not on main at `03a9c4e` |
+| Live OpenAI API features | | Skipped, no key |
+
+Bugs:
+
+1. **The approve button on a write review has no visible label in dark mode.** Set the Simulator to dark appearance, launch with `--tour --write-tour`, and scroll either review card to its actions. **Open PR** and **Post comment** render as solid white pills with no text; **Edit** and **Decline** stay readable. The blank button is enabled, keeps its accessibility name and still approves the fictional write. Reproduced at default and the largest text size; light mode is correct. The accessibility audits do not catch it. Likely in `Blot/WriteReview.swift` lines 127 to 138, where the `.borderedProminent` approve button inherits `.tint(.primary)`. Screenshots (local run output, not committed): `.build/pass1/manual/27-dark-vs-light.png` and `19-dark-invisible-open-pr.png`.
+2. **`testSwitchUnsentDraftsAfterRelaunch` fails, 3 of 3 runs, but the feature works by hand.** Run `xcodebuild test-without-building ... -only-testing:BlotUITests/BlotUITests/testSwitchUnsentDraftsAfterRelaunch`. It fails at `BlotUITests/BlotUITests.swift:209` waiting for `app.buttons["set-aside"]` after opening **Connections and context**. By hand, in a fresh workspace and in an isolated `BLOT_UI_TEST` workspace with the test's locale, **Set draft aside** is in the menu, clears the composer, and the draft is restored after relaunch. Likely a test lookup problem with the menu item's identifier on iOS 27.0, in `BlotUITests/BlotUITests.swift` lines 197 to 215 (the item is defined in `Blot/Blot.swift` near line 1355). Screenshots: `.build/pass1/manual/02-draft-menu.png` and `35-draft-menu-test-env.png`.
+
+Also noted: after a failing UI test, `xcodebuild test-without-building` did not exit on this VM and had to be stopped.
+
+Still unverified: live ChatGPT sign-in and real model replies, real microphone and camera, a real Reminders or Calendar read, notification delivery, a registered private GitHub flow, CloudKit sync, VoiceOver, and anything on a physical iPhone.
+
 ## Run a saved routine from a Shortcuts automation
 
 Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
