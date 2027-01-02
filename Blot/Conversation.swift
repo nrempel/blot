@@ -21,11 +21,9 @@ struct Conversation: View {
     @State var skippedHome: HomeRequest?
     @State var skippedRole: RoleChange?
     @State var skippedFormat: FormatRequest?
-    @State private var historyRequest: Revisit?
     @State private var freshRepo: String?
     @State var consent = false
     @State private var welcomingPlan = false
-    @State private var enableAfterDetails = false
     @State var resume = false
     @State var importing = false
     @State var selectionID: UUID?
@@ -63,6 +61,22 @@ struct Conversation: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)
+                    case .channelResults(let id):
+                        if id == channel.id {
+                            WorkHistory(reuse: reuseResult, open: openResult, close: closeChannelPage)
+                        }
+                    case .channelPage(let id, let item):
+                        if id == channel.id {
+                            ChannelPage(
+                                reminderItem: item,
+                                close: closeChannelPage, open: openResult, reuse: reuseResult,
+                                editFollowUp: {
+                                    router.present(
+                                        .briefEntry(.init(channel: id, draft: nil, item: $0, editing: true)))
+                                },
+                                reviewSource: { router.present(.source()) }
+                            ).id(id)
+                        }
                     case .worker(let route):
                         WorkerThread(route: route) {
                             if store.identityMismatch {
@@ -89,7 +103,7 @@ struct Conversation: View {
                     }
                     ToolbarItem(placement: .principal) {
                         Button {
-                            router.present(.details)
+                            showChannelPage()
                         } label: {
                             HStack(spacing: 5) {
                                 if channel.id != store.state.channels.first?.id {
@@ -99,19 +113,15 @@ struct Conversation: View {
                                     .headline
                                 ).lineLimit(
                                     1)
-                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
+                                Image(systemName: "chevron.right").font(.caption2.bold()).foregroundStyle(
                                     .secondary
                                 ).accessibilityHidden(true)
                             }
-                        }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
+                        }.accessibilityHint("Open channel page").accessibilityIdentifier(
                             "details")
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
-                            Button("Channel brief", systemImage: "bookmark") { router.present(.brief()) }
-                            Button("Channel details", systemImage: "slider.horizontal.3") {
-                                router.present(.details)
-                            }
                             if store.canSwitch {
                                 Button("ChatGPT accounts", systemImage: "person.crop.circle") {
                                     router.present(.accounts)
@@ -150,7 +160,7 @@ struct Conversation: View {
                             } review: {
                                 router.present(.returnReview(store.startReturnReview(now: timeline.date)))
                             } showBrief: { id in
-                                router.present(.brief(item: id))
+                                showChannelPage(item: id)
                             } dismiss: {
                                 store.acknowledge(changes)
                             }.id(channel.id)
@@ -273,13 +283,33 @@ struct Conversation: View {
         router.dismiss()
     }
 
+    private func showChannelPage(item: UUID? = nil) {
+        focused = false
+        router.path = [.channelPage(channel.id, item: item)]
+    }
+
+    private func closeChannelPage() { router.path.removeAll() }
+
+    private func openResult(_ id: UUID) {
+        closeChannelPage()
+        destination = id
+    }
+
+    private func reuseResult(_ proposal: Revisit) {
+        guard store.revisit(proposal.id, choice: proposal.choice) == proposal else {
+            store.issue = "This request changed. Open the answer again."
+            return
+        }
+        closeChannelPage()
+        router.present(.revisit(proposal))
+    }
+
     /// Act on what a sheet returned only after it has left the screen.
     private func finishSheet() {
         switch router.closed() {
         case .channels:
             channelsNeeds = false
             openAttention()
-        case .details: finishDetails()
         case .home: openAttention()
         case .picker: finishChoice()
         case .returnReview: finishReturnReview()
@@ -294,40 +324,22 @@ struct Conversation: View {
         router.advance()
     }
 
-    private func finishDetails() {
-        if let proposal = historyRequest {
-            historyRequest = nil
-            if store.revisit(proposal.id, choice: proposal.choice) == proposal {
-                router.present(.revisit(proposal))
-            } else {
-                store.issue = "This request changed. Open the answer again."
-            }
-        } else if enableAfterDetails {
-            enableAfterDetails = false
-            consent = true
-        }
-    }
-
     @ViewBuilder private func content(of sheet: Sheet) -> some View {
         switch sheet {
         case .accounts:
             if !store.testServerMode { AccountPicker() }
         case .answerCapture(let capture): AnswerCaptureSheet(capture: capture)
         case .attachment: attachmentPreview
-        case .brief(let item): ChannelBrief(destination: $destination, reminderItem: item).id(channel.id)
         case .briefEntry(let entry):
-            BriefEditor(channelID: entry.channel, item: entry.item, draft: entry.draft)
+            BriefEditor(
+                channelID: entry.channel, item: entry.item, editing: entry.editing, draft: entry.draft)
         case .channels:
             Channels(needs: $channelsNeeds, selection: $attentionTarget, pageDestination: $pageDestination)
                 .id(channelsPresentation)
-        case .details:
-            Details(
-                destination: $destination, enablePlan: $enableAfterDetails, historyRequest: $historyRequest)
         case .docsWatch(let watch): docsWatch(watch)
         case .document(let choice): DocumentImport(choice: choice)
         case .documentation: DocumentationPicker(channel: channel.id, owner: store.state.owner)
         case .draftReview(let review): DraftReviewSheet(review: store.draftReview ?? review)
-        case .drafts: savedDrafts
         case .followUpDraft(let review): FollowUpDraftSheet(review: review)
         case .format(let request): FormatReviewSheet(request: request) { skippedFormat = request }
         case .home(let request):
@@ -447,17 +459,6 @@ struct Conversation: View {
         }
     }
 
-    private var savedDrafts: some View {
-        NavigationStack {
-            SavedDraftList(channel: channel.id, owner: store.state.owner) { router.dismiss() }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Close") { router.dismiss() }
-                    }
-                }
-        }
-    }
-
     var body: some View {
         presentations
             .onChange(of: intents.openNeedsYou, initial: true) { _, show in
@@ -537,8 +538,6 @@ struct Conversation: View {
 
     private func dismissChannelPresentations(keepingChannels: Bool) {
         focused = false
-        historyRequest = nil
-        enableAfterDetails = false
         attentionTarget = nil
         pageDestination = nil
         returnChoice = nil
@@ -596,7 +595,7 @@ struct Conversation: View {
             focused = false
             router.path.removeAll()
             store.open(channelID)
-            router.present(.brief(item: item))
+            showChannelPage(item: item)
         case .request(let channelID):
             focused = false
             store.open(channelID)
@@ -674,7 +673,7 @@ struct Conversation: View {
         switch choice {
         case .result(let change): openChange(change)
         case .reminder(let item):
-            router.present(.brief(item: item.id))
+            showChannelPage(item: item.id)
         case .read: store.acknowledge(review.changes)
         }
     }
@@ -753,7 +752,7 @@ struct Conversation: View {
             router.path = [.worker(route)]
         case .followUp(_, let id, _):
             store.open(target.channelID)
-            router.present(.brief(item: id))
+            showChannelPage(item: id)
         }
     }
 
@@ -799,18 +798,8 @@ struct Conversation: View {
                         .font(.body).foregroundStyle(.secondary).lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                     }
-                    Button(channel.brief.isEmpty ? "Give Blot a role" : "Open brief", systemImage: "bookmark")
-                    {
-                        if channel.brief.isEmpty {
-                            router.present(
-                                .briefEntry(
-                                    .init(
-                                        channel: channel.id, draft: nil,
-                                        item: BriefItem(kind: .remit, text: ""))))
-                        } else {
-                            router.present(.brief())
-                        }
-                    }.buttonStyle(.bordered).controlSize(.large).padding(.top, 6)
+                    Button("Channel page", systemImage: "bookmark") { showChannelPage() }
+                        .buttonStyle(.bordered).controlSize(.large).padding(.top, 6)
                 }
             }
         }.font(.subheadline.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading)
@@ -849,7 +838,7 @@ struct Conversation: View {
             }.buttonStyle(.borderedProminent).controlSize(.large).tint(.primary).accessibilityHint(
                 "Draft a question for review")
         }
-        Button("Open brief", systemImage: "bookmark") { router.present(.brief()) }
+        Button("Channel page", systemImage: "bookmark") { showChannelPage() }
             .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("due")
     }
 

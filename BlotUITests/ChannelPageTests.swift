@@ -11,17 +11,30 @@ extension BlotUITests {
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
         channels.tap()
         app.buttons["New channel"].tap()
+        let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
+        XCTAssertTrue(role.waitForExistence(timeout: 5))
+        role.tap()
+        role.typeText("Track each sighting.")
         let name = app.textFields["new-channel-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Field notes")
-        let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
-        role.tap()
-        role.typeText("Track each sighting.")
         app.buttons["Create"].tap()
         let saved = app.staticTexts["channel-role"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.label, "Track each sighting.")
+        XCTAssertTrue(app.staticTexts["Role used in replies"].exists)
+        app.buttons["details"].tap()
+        XCTAssertTrue(
+            app.staticTexts["Sent to OpenAI with your messages in this channel."]
+                .waitForExistence(timeout: 8))
+        app.buttons["Role options"].tap()
+        let useInReplies = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@", "Use in replies")
+        ).firstMatch
+        XCTAssertTrue(useInReplies.waitForExistence(timeout: 8))
+        useInReplies.tap()
+        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
@@ -41,10 +54,13 @@ extension BlotUITests {
         composer.tap()
         composer.typeText("First thought")
         app.buttons["Connections and context"].tap()
-        let save = app.buttons["set-aside"]
+        let save = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR identifier == %@", "Set draft aside", "set-aside")
+        ).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 8))
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))
+        XCTAssertNotEqual(composer.value as? String, "First thought")
         app.terminate()
         app.launch()
         XCTAssertTrue(composer.waitForExistence(timeout: 12))
@@ -52,11 +68,8 @@ extension BlotUITests {
         composer.tap()
         composer.typeText("Second thought")
         for text in ["First thought", "Second thought"] {
-            app.buttons["Connections and context"].tap()
-            let saved = app.buttons["saved-drafts"]
-            XCTAssertTrue(saved.waitForExistence(timeout: 8))
-            saved.tap()
-            let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+            app.buttons["details"].tap()
+            let row = app.descendants(matching: .any).matching(identifier: "saved-draft-result").firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8))
             row.tap()
             let open = app.buttons["Set current draft aside and open"]
@@ -96,7 +109,7 @@ extension BlotUITests {
         let complete = app.buttons["Complete"]
         XCTAssertTrue(complete.waitForExistence(timeout: 8))
         complete.tap()
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(due.waitForNonExistence(timeout: 8))
         app.buttons["channels"].tap()
         let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
@@ -109,18 +122,18 @@ extension BlotUITests {
         XCTAssertTrue(followUp.label.hasPrefix("Finance, Coming up, Decide whether"))
         followUp.tap()
         XCTAssertTrue(prepare.waitForExistence(timeout: 8))
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
-        let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
-        if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+        let history = app.buttons["All results"].firstMatch
+        for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
         XCTAssertTrue(history.waitForExistence(timeout: 8))
         history.tap()
         let answer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         answer.tap()
-        capture("10-version", after: app.staticTexts["Text to save or share"])
+        capture("10-version", after: app.descendants(matching: .any)["result-answer"].firstMatch)
     }
 }

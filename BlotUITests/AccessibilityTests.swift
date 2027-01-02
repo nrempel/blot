@@ -33,9 +33,9 @@ final class AccessibilityTests: XCTestCase {
         try audit(app, screen: "sign-in-conversation")
 
         app.buttons["details"].tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Channel options"].waitForExistence(timeout: 8))
         try audit(app, screen: "settings-details")
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
 
         signIn.tap()
         let cancel = app.alerts.buttons["Cancel"]
@@ -54,9 +54,9 @@ final class AccessibilityTests: XCTestCase {
         try audit(app, screen: "conversation-opening")
 
         due.tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["prepare"].waitForExistence(timeout: 8))
         try audit(app, screen: "channel-brief")
-        app.buttons["Done"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
 
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 8))
@@ -94,18 +94,18 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
         let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
-        if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+        for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
         XCTAssertTrue(history.waitForExistence(timeout: 8))
         try audit(app, screen: "settings-studio-details")
 
         history.tap()
-        XCTAssertTrue(app.navigationBars["Work and results"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars["All results"].waitForExistence(timeout: 8))
         try audit(app, screen: "work-and-results")
 
         let saved = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
         if saved.waitForExistence(timeout: 3) {
             saved.tap()
-            if app.staticTexts["Text to save or share"].waitForExistence(timeout: 5) {
+            if app.staticTexts["result-answer"].waitForExistence(timeout: 5) {
                 try audit(app, screen: "answer-review")
             }
         }

@@ -1,208 +1,55 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ChannelBrief: View {
+struct ChannelFollowUpRow: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
-    @Binding var destination: UUID?
-    let reminderItem: UUID?
-    @State private var editing: BriefItem?
+    let item: BriefItem
+    let open: (UUID) -> Void
+    let close: () -> Void
+    let edit: (BriefItem) -> Void
     @State private var alert: BriefItem?
     @State private var calendarDraft: CalendarDraft?
     @State private var checking: BriefItem?
     @State private var busy = false
     @State private var failed = false
-    @State private var query = ""
-    @State private var pendingReview: BriefSharingReview?
     private var channel: Channel { store.channel }
 
     var body: some View {
-        NavigationStack {
-            TimelineView(.everyMinute) { timeline in
-                let window = FollowUpWindow(channel, at: timeline.date)
-                ScrollViewReader { reader in
-                    List {
-                        if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            overview(window)
-                        } else {
-                            let results = channel.searchBrief(query)
-                            if results.isEmpty {
-                                ContentUnavailableView.search(text: query)
-                            }
-                            ForEach(results) { item in
-                                VStack(alignment: .leading) {
-                                    if item.done {
-                                        Text("Completed").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if item.due != nil && !item.done { followUp(item) } else { entry(item) }
-                                }
-                            }
-                        }
-                    }
-                    .buttonStyle(.borderless)
-                    .onChange(of: reminderItem, initial: true) { _, id in
-                        if let id { reader.scrollTo(id, anchor: .center) }
-                    }
-                }
-            }
-            .searchable(text: $query, prompt: "Find in brief")
-            .navigationTitle(channel.name + (store.tour ? " · Tour" : " brief"))
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    NavigationLink {
-                        sharingReview
-                    } label: {
-                        Label("Brief sharing", systemImage: "hand.raised")
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
-            }
-            .sheet(item: $editing) { item in
-                BriefEditor(channelID: channel.id, item: item, editing: channel.brief.contains(item))
-            }
-            .sheet(item: $calendarDraft) { draft in
-                CalendarEventEditor(draft: draft) { outcome in
-                    guard calendarDraft?.id == draft.id else { return }
-                    calendarDraft = nil
-                    if let outcome {
-                        failed = !store.resolveCalendarDraft(
-                            draft.id, item: draft.item.id, in: draft.channel, as: outcome)
-                    }
-                }.interactiveDismissDisabled()
-            }
-            .confirmationDialog(
-                "Did you find the event in Calendar?",
-                isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } }),
-                titleVisibility: .visible, presenting: checking
-            ) { item in
-                Button("I found it") { reconcile(item, as: .found) }
-                Button("I checked and it’s missing") { reconcile(item, as: .absent) }
-                Button("Later", role: .cancel) {}
-            } message: { item in
-                Text(
-                    item.description
-                        + "\nCheck Calendar first to avoid a duplicate. This only updates the brief.")
-            }
-            .sheet(item: $alert) { item in
-                ReminderSheet(
-                    id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
-                    initial: item.due)
-            }
-            .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }
-            .alert("Couldn’t save the change", isPresented: $failed) { Button("OK") {} }
-        }
-    }
-
-    @ViewBuilder private func overview(_ window: FollowUpWindow) -> some View {
-        let focus = channel.brief.filter { $0.kind == .remit }
-        Section {
-            if focus.isEmpty {
-                Button("What should Blot look after?", systemImage: "plus") {
-                    editing = BriefItem(kind: .remit, text: "")
-                }
-            }
-            ForEach(focus) { item in entry(item) }
-        }
-        if window.all.count > 1 {
-            NavigationLink {
-                PlanFollowUps(channelID: channel.id) { dismiss() }
-            } label: {
-                Label("Plan together", systemImage: "list.number")
-            }
-        }
-        ForEach(FollowUpWindow.Period.allCases) { period in
-            let items = window[period]
-            if !items.isEmpty {
-                Section(period.rawValue) {
-                    ForEach(items) { item in followUp(item) }
-                }
-            }
-        }
-        let notes = channel.brief.filter {
-            $0.kind == .decision || $0.kind == .procedure || $0.kind == .fact
-        }
-        if !notes.isEmpty {
-            Section("Worth remembering") { ForEach(notes) { item in entry(item) } }
-        }
-        let finished = channel.brief.filter(\.done)
-        if !finished.isEmpty {
-            DisclosureGroup("Completed · " + String(finished.count)) {
-                ForEach(finished) { item in entry(item) }
-            }
-        }
-        Section {
-            if !store.tour && !store.sourceTour {
-                NavigationLink {
-                    ReuseBrief(channelID: channel.id, owner: store.state.owner) { dismiss() }
-                } label: {
-                    Label("Reuse a brief", systemImage: "doc.on.doc")
-                }
-                NavigationLink {
-                    CalendarImport(channelID: channel.id)
-                } label: {
-                    Label("From Calendar", systemImage: "calendar")
-                }
-            }
-            Button("Add to brief", systemImage: "plus") {
-                editing = BriefItem(kind: .fact, text: "")
-            }
-        } footer: {
-            Text(
-                "Prepare puts a question in your draft. Only entries marked for replies are included automatically when you send."
-            )
-        }
-
-    }
-
-    private var sharingReview: some View {
-        let review = BriefSharingReview(channel, owner: store.state.owner)
-        let dormant = review.entries.filter(\.done)
-        return List {
-            Section {
-                if channel.sharedBrief.isEmpty {
-                    Label("No brief entries included", systemImage: "lock")
-                }
-                ForEach(channel.sharedBrief) { item in entry(item) }
-            } header: {
-                Text("In replies")
-            } footer: {
-                Text(
-                    "Blot includes these entries with ordinary messages to OpenAI in this channel. Saved specialists have separate instructions."
-                )
-            }
-            if !dormant.isEmpty {
-                Section("Only if reopened") {
-                    ForEach(dormant) { item in entry(item) }
-                }
-            }
-            if !review.entries.isEmpty {
-                Section {
-                    Button("Turn off for all entries", role: .destructive) { pendingReview = review }
-                } footer: {
-                    Text(
-                        "Keeps your notes, dates and alerts. Check drafts and conversation history separately for copies."
-                    )
-                }
-            }
+        Group {
+            if item.done { entry(item) } else { followUp(item) }
         }
         .buttonStyle(.borderless)
-        .navigationTitle("Brief sharing")
-        .confirmationDialog(
-            "Stop including this brief in replies?",
-            isPresented: Binding(
-                get: { pendingReview != nil }, set: { if !$0 { pendingReview = nil } }),
-            titleVisibility: .visible, presenting: pendingReview
-        ) { snapshot in
-            Button("Turn off for all entries", role: .destructive) {
-                failed = !store.stopSharingBrief(snapshot)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text(
-                "This turns off Use in replies for the whole brief, including completed follow-ups. Messages already sent stay unchanged."
-            )
+        .id(item.id)
+        .deferReminderNavigation(while: alert != nil || calendarDraft != nil || checking != nil)
+        .sheet(item: $calendarDraft) { draft in
+            CalendarEventEditor(draft: draft) { outcome in
+                guard calendarDraft?.id == draft.id else { return }
+                calendarDraft = nil
+                if let outcome {
+                    failed = !store.resolveCalendarDraft(
+                        draft.id, item: draft.item.id, in: draft.channel, as: outcome)
+                }
+            }.interactiveDismissDisabled()
         }
+        .confirmationDialog(
+            "Did you find the event in Calendar?",
+            isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } }),
+            titleVisibility: .visible, presenting: checking
+        ) { item in
+            Button("I found it") { reconcile(item, as: .found) }
+            Button("I checked and it’s missing") { reconcile(item, as: .absent) }
+            Button("Later", role: .cancel) {}
+        } message: { item in
+            Text(item.description + "\nCheck Calendar first to avoid a duplicate.")
+        }
+        .sheet(item: $alert) { item in
+            ReminderSheet(
+                id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
+                initial: item.due)
+        }
+        .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }
+        .alert("Couldn’t save the change", isPresented: $failed) { Button("OK") {} }
     }
 
     private func reconcile(_ item: BriefItem, as outcome: Store.CalendarOutcome) {
@@ -228,7 +75,7 @@ struct ChannelBrief: View {
                         }
                         return
                     }
-                    dismiss()
+                    close()
                 } label: {
                     Label(
                         saving == nil ? "Prepare" : "Save draft and prepare",
@@ -282,7 +129,7 @@ struct ChannelBrief: View {
     private func entry(_ item: BriefItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
-                editing = item
+                edit(item)
             } label: {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -346,10 +193,126 @@ struct ChannelBrief: View {
             }
             if let id = item.source {
                 Button("Original request", systemImage: "arrow.up.left") {
-                    destination = id
-                    dismiss()
+                    open(id)
                 }.font(.caption).frame(minHeight: 44)
             }
+            Menu {
+                Button {
+                    var updated = item
+                    updated.shared.toggle()
+                    failed = !store.reviseBrief(in: channel.id, replacing: item, with: updated)
+                } label: {
+                    Label("Use in replies", systemImage: item.shared ? "checkmark" : "bubble.left")
+                }
+                Button("Edit or forget follow-up", systemImage: "pencil") { edit(item) }
+            } label: {
+                Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+            }.accessibilityLabel("Follow-up options")
+        }
+    }
+}
+
+struct ChannelNoteRow: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+    let item: BriefItem
+    var isNew = false
+    let open: (UUID) -> Void
+    var done: () -> Void = {}
+    @State private var editing: BriefItem?
+    @State private var text = ""
+    @State private var excluded: [BriefExchange] = []
+    @State private var forgetting = false
+    @State private var failed = false
+
+    private var role: Bool { item.kind == .remit }
+    private var font: Font { role ? .inkRole : .body }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if isNew || editing != nil {
+                TextField(
+                    role ? "What should this channel look after?" : "What should Blot remember?",
+                    text: $text, axis: .vertical
+                )
+                .font(font).lineLimit(2...8)
+                HStack {
+                    Button("Cancel") {
+                        editing = nil
+                        excluded = []
+                        failed = false
+                        if isNew { done() }
+                    }
+                    Spacer()
+                    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Button("Save") {
+                        var value = editing ?? item
+                        value.text = trimmed
+                        save(value, replacing: editing)
+                    }.disabled(trimmed.isEmpty || trimmed.count > 600)
+                }
+                if let editing { BriefContextPicker(item: editing, excluded: $excluded) }
+            } else {
+                HStack(alignment: .firstTextBaseline) {
+                    Button(action: edit) {
+                        Text(item.text).font(font).multilineTextAlignment(.leading)
+                    }.accessibilityHint("Edit")
+                    Spacer()
+                    Menu {
+                        Button("Edit", systemImage: "pencil", action: edit)
+                        Button {
+                            var value = item
+                            value.shared.toggle()
+                            save(value, replacing: item)
+                        } label: {
+                            Label("Use in replies", systemImage: item.shared ? "checkmark" : "bubble.left")
+                        }
+                        Button("Forget", systemImage: "trash", role: .destructive) { forgetting = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+                    }.accessibilityLabel(role ? "Role options" : "Note options")
+                }
+            }
+            if role || item.shared {
+                Text(
+                    item.shared
+                        ? "Sent to OpenAI with your messages in this channel."
+                        : "Private · Not sent with your messages."
+                ).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let source = item.source {
+                Button("Original request", systemImage: "arrow.up.left") { open(source) }
+                    .font(.footnote)
+            } else if !isNew && !role {
+                Text(item.copiedBrief == true ? "Copied from a brief" : "Saved in this channel")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            if failed {
+                Text("Couldn’t save this change. Check the entry and the 12-entry sharing limit.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.borderless)
+        .deferReminderNavigation(while: isNew || editing != nil || forgetting)
+        .confirmationDialog(
+            "Forget this entry? Messages and previously shared data remain.",
+            isPresented: $forgetting, titleVisibility: .visible
+        ) {
+            Button("Forget", role: .destructive) { save(nil, replacing: item) }
+        }
+    }
+
+    private func edit() {
+        editing = item
+        text = item.text
+    }
+
+    private func save(_ value: BriefItem?, replacing original: BriefItem?) {
+        failed = !store.reviseBrief(in: channel, replacing: original, with: value, excluding: excluded)
+        if !failed {
+            editing = nil
+            excluded = []
+            done()
         }
     }
 }
@@ -372,7 +335,7 @@ private struct BriefFile: FileDocument {
     }
 }
 
-private struct ReuseBrief: View {
+struct ReuseBrief: View {
     @EnvironmentObject private var store: Store
     let channelID: UUID
     let owner: UUID?
@@ -530,7 +493,7 @@ struct RoleChangeSheet: View {
         self.useChat = useChat
         let original = change.roles.count == 1 ? change.roles.first : nil
         _target = State(initialValue: original?.id)
-        _shared = State(initialValue: original?.shared == true)
+        _shared = State(initialValue: original?.shared ?? change.roles.isEmpty)
         _text = State(initialValue: change.text)
     }
 

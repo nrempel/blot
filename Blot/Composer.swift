@@ -7,7 +7,7 @@ extension Conversation {
                 if let count = channel.savedDrafts?.count, count > 0 {
                     Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
                         focused = false
-                        router.present(.drafts)
+                        router.path.append(.channelResults(channel.id))
                     }.accessibilityIdentifier("saved-drafts")
                 }
                 if let draft = store.draftToSave(in: channel.id) {
