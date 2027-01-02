@@ -3039,3 +3039,7 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
+
+## 2027-01-02 · Change-only requests after a result
+
+The reminder fallback asks for explicit acceptance and links the saved date and Edit to the posted proposal. Portable tests cover cancellation, relaunch, ordinary reminders and the public GitHub check path. Strict Swift lint and project checks passed. The local Linux run passed RoutineChecks before the known WebPageChecks ISO-8859-1 assertion. Simulator verification pending. No device or notification delivery test.
