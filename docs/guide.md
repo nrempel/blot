@@ -567,7 +567,7 @@ To control future context, omit an individual request or turn off **Use recent m
 
 ## Glance at work from iOS
 
-When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show that Blot is working without revealing the channel, question or worker notes. Tap to open the worker in Blot. Updates come from this iPhone, not from a remote feed. After a minute without an update, the activity asks you to open Blot to check. When local work stops or is interrupted, Blot ends the activity.
 
 Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.
 
