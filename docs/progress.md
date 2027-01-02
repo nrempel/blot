@@ -2284,7 +2284,7 @@ Added the [App Store listing](app-store.md): name, subtitle, promotional text, d
 
 Reading the source for the privacy answers found two gaps. Camera photos attached to a message reach OpenAI, so the privacy manifest and the answers now declare Photos or Videos. The Release camera text mentioned the Debug-only invitation scanner and no longer does. The microphone, Calendar and Reminders texts were accurate. Speech recognition, Photos and local network need no text: Blot uses on-device transcribers, the system photo picker and a `127.0.0.1` listener.
 
-Local scripts/test.sh passed on Linux. Still unverified: the changed camera prompt in a Release build on a device, that the on-device transcribers never raise a speech recognition prompt on a physical iPhone, and every listing claim against a live sign-in. The Pages URLs in the listing return 404 until Pages is enabled.
+`python3 Tests/Project.py` passed on Linux. No Swift source changed. Still unverified: the changed camera prompt in a Release build on a device, that the on-device transcribers never raise a speech recognition prompt on a physical iPhone, and every listing claim against a live sign-in. The Pages URLs in the listing return 404 until Pages is enabled.
 
 ## Review a write before it is sent (gated, stubbed only)
 
