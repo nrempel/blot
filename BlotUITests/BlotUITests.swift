@@ -940,6 +940,66 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(review.label.contains("Friends"))
         XCTAssertEqual(draft.value as? String, "Where do these plans overlap?")
     }
+
+    /// The fictional demo syncs to memory only. Not part of the screenshot tour.
+    @MainActor func testOptionalSyncStartsOffAndKeepsHistory() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func keep(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "BlotSync-" + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        // Form rows off screen do not exist yet.
+        func reach(_ element: XCUIElement) {
+            for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
+            XCTAssertTrue(element.waitForExistence(timeout: 8))
+        }
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
+        let row = app.buttons["sync-settings"]
+        reach(row)
+        XCTAssertTrue(row.label.contains("Off"))
+        keep("01-row")
+        row.tap()
+        let turnOn = app.buttons["sync-turn-on"]
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Sync now"].exists)
+        keep("02-off")
+        turnOn.tap()
+        let confirm = app.buttons["sync-confirm"]
+        XCTAssertTrue(app.navigationBars["Before you turn on sync"].waitForExistence(timeout: 8))
+        keep("03-review")
+        reach(app.staticTexts["ChatGPT sign-in and every connection credential"])
+        // Leaving the explanation changes nothing.
+        reach(app.buttons["Not now"])
+        app.buttons["Not now"].tap()
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
+        turnOn.tap()
+        XCTAssertTrue(app.navigationBars["Before you turn on sync"].waitForExistence(timeout: 8))
+        reach(confirm)
+        confirm.tap()
+        XCTAssertTrue(app.buttons["Sync now"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Fictional demo. Nothing leaves this simulator."].exists)
+        keep("04-on")
+        app.buttons["Turn off iCloud sync"].tap()
+        let off = app.buttons["Turn off"]
+        XCTAssertTrue(off.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Turn off and delete iCloud copy"].exists)
+        keep("05-turn-off")
+        off.tap()
+        XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        // The same channels and draft are still here.
+        app.buttons["channels"].tap()
+        XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
+        reach(app.buttons["channel-Travel"])
+    }
 }
 
 #if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)

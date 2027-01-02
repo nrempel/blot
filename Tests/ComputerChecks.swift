@@ -391,6 +391,8 @@ private func demand(_ condition: Bool, _ message: String) {
     let found = second.task(id)!
     demand(creates == 1 && found.session == "asess_1", "session recovered by metadata")
     demand(found.state == .needsYou && found.actions.first?.origin == "https://example.com", "origin request")
+    // The alert is sent from its own task, after the state is saved.
+    await wait { notices.all.last == ComputerNotice(task: id, state: .needsYou) }
     demand(notices.all.last == ComputerNotice(task: id, state: .needsYou), "needs-you notice")
     demand(!notices.all.last!.message.contains("example.com"), "notice carries no site")
 
@@ -437,7 +439,7 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(
         ready.steps.first?.title == "Opened example.com" && ready.steps.first?.shot != nil, "step evidence")
     demand(ready.files.first?.name == "hours.csv", "artifact listed")
-    // The notice is posted from its own task.
+    // The alert is sent from its own task, after the state is saved.
     await wait { notices.all.last == ComputerNotice(task: id, state: .ready) }
     demand(notices.all.last == ComputerNotice(task: id, state: .ready), "ready notice")
     await second.download(id, file: "art_1")
@@ -877,6 +879,29 @@ private func checkComputerLiveFindings() async {
     demand(left?.note.contains("Stop not confirmed") == true, "the card says the stop is unconfirmed")
     demand(
         left?.needsReconcile == true && left?.stopRequested == nil, "it is followed and can be stopped again")
+
+    // 2c. The cancel lands later: the next read deletes the session the stop still owed.
+    let late = ScriptedAgents()
+    var erased = false
+    late.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            return json(["data": [["id": "turn_1", "status": "cancelled"]]])
+        case ("GET", "/v1/agents/sessions/asess_1"):
+            return erased ? json(["error": ["code": "not_found_error"]], status: 404) : json(live("idle"))
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            erased = true
+            return json(["id": "asess_1", "object": "agent.session.deleted", "deleted": true])
+        default: return json(none)
+        }
+    }
+    // A single read, as a background refresh makes, is enough. No follower is needed.
+    await runner(late, unconfirmed).reconcile(unconfirmed.current.id)
+    demand(erased, "a stop that lands late still deletes the session")
+    demand(
+        unconfirmed.current.state == .stopped && unconfirmed.current.remote == .deleted
+            && unconfirmed.current.stopUnconfirmed == nil, "and the card then says it is deleted")
 
     // 3. OpenAI made two sessions for one key, so an unknown create is looked up and never repeated.
     let twice = ScriptedAgents()

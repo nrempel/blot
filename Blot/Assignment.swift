@@ -505,6 +505,8 @@ struct KeepPreference: View {
                     Label("Saved in " + review.name, systemImage: "checkmark")
                         .font(.subheadline.weight(.semibold))
                     Text(verbatim: saved).font(.subheadline)
+                    Text(WritingPreference.scope(review.name) + " " + WritingPreference.limit)
+                        .font(.footnote).foregroundStyle(.secondary)
                     Button("Undo") {
                         do {
                             try store.changePreference(applied, text: saved, undo: true)
@@ -516,17 +518,10 @@ struct KeepPreference: View {
             } else if review.correction != review.previous,
                 expanded || (review.source != route.turn && review.suggestsStyle && skipped != review.id)
             {
-                Button {
-                    reviewing = review
-                } label: {
-                    Label(
-                        expanded ? "Keep as writing preference" : "Keep this style in " + review.name,
-                        systemImage: "bookmark"
-                    )
-                    .font(.subheadline.weight(.medium))
-                    .multilineTextAlignment(.leading).frame(minHeight: 44)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 16) { offer(review) }
+                    VStack(alignment: .leading, spacing: 0) { offer(review) }
                 }
-                .accessibilityHint("Review and edit before saving.")
                 .sheet(item: $reviewing) { draft in
                     PreferenceEditor(review: draft) { text in
                         skipped = draft.id
@@ -538,6 +533,25 @@ struct KeepPreference: View {
                 }
                 .deferReminderNavigation(while: reviewing != nil)
             }
+        }
+    }
+
+    @ViewBuilder private func offer(_ review: PreferenceReview) -> some View {
+        Button {
+            reviewing = review
+        } label: {
+            Label(
+                expanded ? "Keep as writing preference" : "Keep this format in " + review.name,
+                systemImage: "bookmark"
+            )
+            .font(.subheadline.weight(.medium))
+            .multilineTextAlignment(.leading).frame(minHeight: 44)
+        }
+        .accessibilityHint("Review and edit before saving.")
+        if !expanded {
+            Button("Just this time") { skipped = review.id }
+                .font(.subheadline).frame(minHeight: 44)
+                .accessibilityHint("Keeps this correction for this answer only.")
         }
     }
 }
@@ -572,8 +586,17 @@ private struct PreferenceEditor: View {
                     Text("For " + review.name)
                 } footer: {
                     Text(
-                        "Blot includes this writing preference in future messages to OpenAI in this channel. It grants no access or permission to act."
+                        WritingPreference.scope(review.name)
+                            + " Blot includes this writing preference in future messages to OpenAI in this channel. It grants no access or permission to act."
                     )
+                }
+                if WritingPreference.action(in: value) != nil {
+                    Label(WritingPreference.rejected, systemImage: "hand.raised")
+                        .foregroundStyle(.secondary)
+                }
+                if store.tour {
+                    Text("Tour preview. Nothing leaves this iPhone or is stored.")
+                        .accessibilityIdentifier("preview-only")
                 }
                 if let issue {
                     Label(issue, systemImage: "exclamationmark.circle").foregroundStyle(.secondary)
@@ -596,7 +619,9 @@ private struct PreferenceEditor: View {
                             finish(value)
                             dismiss()
                         } catch { issue = error.localizedDescription }
-                    }.disabled(value.isEmpty || value == review.previous)
+                    }.disabled(
+                        value.isEmpty || value == review.previous
+                            || WritingPreference.action(in: value) != nil)
                 }
             }
         }
