@@ -626,7 +626,9 @@ extension Conversation {
     }
 
     var draftStopAnswer: Worker? {
-        guard !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !channel.requestsStop, channel.composerStopAnswer == nil,
+            !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
             return nil
         }
         return channel.latestWritingAnswer
