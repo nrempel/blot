@@ -2161,6 +2161,13 @@ Worked through every row of [Stress cases before expanding the product](experien
 - Kept as designed: plain text attachments keep recording the file name only, with no import time or version. Archive keeps turning off return checks and Docs watches, and the dialog says so.
 - Still open: VoiceOver reading order, announcement behavior and spoken-instruction equivalents need a device. Live sign-out, account switching and delivery timeouts need a signed-in ChatGPT account. The two dialog text changes were not captured in the simulator from this Linux session.
 
+
+## Live Activity and Needs you widget
+
+Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
+
+With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
+
 ## See who receives the next message
 
 The main composer labels the selected worker and names that worker in the send control’s accessibility label. Same-name workers show their assignment number and available source. Clearing the target restores the Blot draft and parks the unsent reply for reselecting that worker.

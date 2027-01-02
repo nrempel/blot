@@ -271,6 +271,7 @@ struct Channel: Codable, Identifiable {
     var turnsDeferred: Bool { $turns != nil }
     /// Only for scans of running, blocked or paused work, which deferred history never contains.
     var liveTurns: [Turn] { turnsDeferred ? [] : turns }
+    var loadedTurns: [Turn] { $turns.map { $0.cachedTurns } ?? turns }
     /// Non-nil when `turns` began as an incomplete read. See `History.seen`.
     var partialHistory: Set<UUID>? { _turns.seen }
     /// For the index copy of a channel. Never reads or waits on deferred history.
@@ -1223,6 +1224,12 @@ struct History: Codable, Sendable {
             lock.lock()
             defer { lock.unlock() }
             return partial
+        }
+
+        var cachedTurns: [Turn] {
+            lock.lock()
+            defer { lock.unlock() }
+            return cached ?? []
         }
     }
 
