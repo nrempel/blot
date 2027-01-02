@@ -1,5 +1,12 @@
 import Foundation
 
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--grok-fixture",
+    let endpoint = URL(string: CommandLine.arguments[2])
+{
+    try await GrokChecks.run(endpoint)
+    exit(EXIT_SUCCESS)
+}
+
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-check" {
     do {
         try await runLoopbackCheck(
