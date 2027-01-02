@@ -451,6 +451,13 @@ enum GitHubWriteChecks {
         world.refreshError = "bad_refresh_token"
         ok(try await access.lease(for: me, destination: repo) == nil && (try vault.keys()).isEmpty)
         ok(await access.status(me.account) == .reconnect)
+        // Connecting the same account and repository again restores the same local ID, so a channel's
+        // choice and an earlier unconfirmed review still resolve.
+        world.refreshError = nil
+        let back = try await connect(access)
+        ok(back.id == me.account)
+        ok(await access.lease(for: me, destination: repo) != nil)
+        _ = try await access.disconnect(back.id)
         // A refresh that comes back with scopes is not accepted.
         world.refreshError = nil
         let other = try await connect(access).identity
@@ -499,6 +506,19 @@ enum GitHubWriteChecks {
         let kept = try state.proposeWrite(
             in: state.channels[1].id, adapter: "github.issue-comment", target: ["number": "3"],
             content: ["body": "Thanks."])
+        // Stopping or changing a channel's choice closes the reviews made for it and keeps the grant.
+        var stopped = state
+        let refused = try stopped.proposeWrite(
+            in: stopped.channels[0].id, adapter: "github.issue-comment", target: ["number": "4"],
+            content: ["body": "Later."])
+        stopped.changeWrite(refused) { $0.phase = .notSent }
+        stopped.setWriteAccess(nil, in: stopped.channels[0].id)
+        ok(stopped.channels[0].writeAccess == nil && stopped.write(pending)?.phase == .withdrawn)
+        ok(stopped.write(refused)?.phase == .declined && stopped.write(kept)?.phase == .pending)
+        var same = state
+        same.setWriteAccess(same.channels[0].writeAccess, in: same.channels[0].id)
+        ok(same.write(pending)?.phase == .pending)
+        ok(try vault.keys().count == 2)
         // The saved workspace names the choice and never holds a credential.
         let saved = String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
         ok(saved.contains("finn-example") && !saved.contains("ghu_") && !saved.contains("ghr_"))

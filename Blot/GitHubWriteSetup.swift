@@ -69,13 +69,14 @@ struct GitHubWriteSettings: View {
                 }
                 Section {
                     Button("Stop publishing from this channel") { choose(nil) }
+                        .accessibilityIdentifier("github-write-stop")
                     Button("Disconnect \(binding.login) from \(binding.repo)", role: .destructive) {
                         disconnect(binding.account)
                     }
                     .accessibilityIdentifier("github-write-disconnect")
                 } footer: {
                     Text(
-                        "Disconnect deletes the sign-in from this iPhone’s Keychain, asks GitHub to revoke it and withdraws undecided reviews in every channel. Finished reviews stay in the conversation. To remove the GitHub App itself, use GitHub’s Applications settings."
+                        "Stopping withdraws this channel’s undecided reviews and keeps the sign-in. Disconnect deletes the sign-in from this iPhone’s Keychain, asks GitHub to revoke it and withdraws undecided reviews in every channel. Finished reviews stay in the conversation. To remove the GitHub App itself, use GitHub’s Applications settings."
                     )
                 }
             } else {
@@ -132,10 +133,8 @@ struct GitHubWriteSettings: View {
     }
 
     private func choose(_ account: GitHubWriteAccount?) {
-        guard let index = store.state.channels.firstIndex(where: { $0.id == channel }) else { return }
-        store.state.channels[index].writeAccess = account.map {
-            GitHubWriteBinding(account: $0.id, login: $0.login, repo: $0.repo)
-        }
+        store.state.setWriteAccess(
+            account.map { GitHubWriteBinding(account: $0.id, login: $0.login, repo: $0.repo) }, in: channel)
         store.save()
         notice = nil
     }
@@ -240,6 +239,8 @@ private struct GitHubWriteConnect: View {
                 let issued = try await access.begin(repo: trimmed)
                 code = issued
                 let account = try await access.finish(issued.id)
+                // Cancelled while GitHub answered: the sign-in is kept but this channel doesn't choose it.
+                guard !Task.isCancelled else { return }
                 connected(account)
                 dismiss()
             } catch {
@@ -315,8 +316,16 @@ private struct GitHubWriteDraft: View {
             text[field.key] = (text[field.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
         do {
-            try store.state.proposeWrite(in: channel, adapter: adapter, target: fields, content: text)
-            store.save()
+            let id = try store.state.proposeWrite(
+                in: channel, adapter: adapter, target: fields, content: text)
+            guard store.save() else {
+                // Keep the text on screen instead of a review that would vanish on relaunch.
+                if let index = store.state.channels.firstIndex(where: { $0.id == channel }) {
+                    store.state.channels[index].writes?.removeAll { $0.id == id }
+                }
+                problem = "Blot couldn’t save this. Free some storage and try again."
+                return
+            }
             dismiss()
             created()
         } catch {

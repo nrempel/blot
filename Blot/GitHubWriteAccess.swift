@@ -212,6 +212,20 @@ actor GitHubWriteAccess {
         return request
     }
 
+    /// The same account and repository always get the same local ID, so reviews made before a sign-in
+    /// ended can be checked after connecting again.
+    private static func identifier(userID: Int, repoID: Int) -> UUID {
+        let bytes =
+            withUnsafeBytes(of: UInt64(truncatingIfNeeded: userID).bigEndian, Array.init)
+            + withUnsafeBytes(of: UInt64(truncatingIfNeeded: repoID).bigEndian, Array.init)
+        return UUID(
+            uuid: (
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
+                bytes[9],
+                bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+            ))
+    }
+
     private static func number(_ value: Any?) -> Double? {
         (value as? Double) ?? (value as? Int).map(Double.init)
     }
@@ -359,7 +373,8 @@ actor GitHubWriteAccess {
         // Connecting the same account and repository again replaces the earlier grant.
         let earlier = grants().first { $0.userID == userID && $0.repoID == repoID }
         let grant = GitHubWriteGrant(
-            id: earlier?.id ?? UUID(), clientID: config.clientID, login: login, userID: userID, repo: name,
+            id: earlier?.id ?? Self.identifier(userID: userID, repoID: repoID), clientID: config.clientID,
+            login: login, userID: userID, repo: name,
             repoID: repoID, narrowed: narrowed != nil, access: tokens.access, refresh: tokens.refresh,
             expires: tokens.expires, refreshExpires: tokens.refreshExpires, created: now())
         if let earlier { while let running = refreshing[earlier.id] { _ = await running.value } }
@@ -666,6 +681,26 @@ extension Workspace {
         item.updated = now
         channels[index].writes = (channels[index].writes ?? []) + [item]
         return item.id
+    }
+
+    /// Change or clear where one channel may publish. Reviews made for the earlier choice can no longer be
+    /// approved here. One that may already have reached GitHub stays so it can still be checked.
+    mutating func setWriteAccess(_ binding: GitHubWriteBinding?, in channel: UUID, now: Date = .now) {
+        guard let index = channels.firstIndex(where: { $0.id == channel }) else { return }
+        let earlier = channels[index].writeAccess
+        channels[index].writeAccess = binding
+        guard let earlier, earlier.account != binding?.account || earlier.repo != binding?.repo else {
+            return
+        }
+        for j in channels[index].writes?.indices ?? 0..<0
+        where channels[index].writes?[j].identity.account == earlier.account {
+            if channels[index].writes?[j].phase == .notSent {
+                channels[index].writes?[j].decline(now: now)
+            } else {
+                channels[index].writes?[j].withdraw(
+                    "Publishing from this channel was turned off. Nothing was sent.", now: now)
+            }
+        }
     }
 
     /// Disconnecting a grant removes the choice from every channel and clears its undecided approvals.
