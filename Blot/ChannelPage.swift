@@ -439,19 +439,25 @@ struct ChannelPage: View {
     }
 
     private func changeFollowUp(_ item: BriefItem, alert: ChannelReminder?, complete: Bool) {
-        guard loadedReminders, (alert?.schedule.frequency ?? .once) == .once else { return }
-        if !complete {
-            guard canSnooze(item, alert: alert) else { return }
-            if let alert {
-                changeReminder(alert, complete: false)
-                return
-            }
-        }
+        guard loadedReminders, !changingReminder, (alert?.schedule.frequency ?? .once) == .once,
+            complete || canSnooze(item, alert: alert)
+        else { return }
+        let key = SavedReminder.key(for: store)
+        let saved = SavedReminder.load(key)[item.reminderID]
         var updated = item
         updated.done = complete
-        if !complete { updated.due = snoozed(item.due ?? .now) }
+        if !complete { updated.due = snoozed(alert?.schedule.date ?? item.due ?? .now) }
         guard saveEntry(updated, replacing: item) else { return }
-        if complete { SavedReminder.set(nil, id: item.reminderID, key: SavedReminder.key(for: store)) }
+        SavedReminder.set(nil, id: item.reminderID, key: key)
+        if !complete, let alert, let moved = channel.upcoming.first(where: { $0.id == item.id }),
+            let next = moved.due
+        {
+            let schedule = ReminderSchedule(date: next, frequency: .once, zone: alert.schedule.zone)
+            let reminder = ChannelReminder(
+                id: moved.reminderID, prompt: moved.text, due: next, schedule: schedule)
+            snoozeReminder(reminder, schedule: schedule, saved: saved)
+            return
+        }
         changingReminder = true
         Task {
             defer { changingReminder = false }
@@ -478,6 +484,11 @@ struct ChannelPage: View {
         }
         let schedule = ReminderSchedule(
             date: snoozed(row.schedule.date), frequency: .once, zone: row.schedule.zone)
+        snoozeReminder(row, schedule: schedule, saved: saved)
+    }
+
+    private func snoozeReminder(_ row: ChannelReminder, schedule: ReminderSchedule, saved: SavedReminder?) {
+        let key = SavedReminder.key(for: store)
         let updated = SavedReminder(
             what: saved?.what ?? row.prompt, schedule: schedule, version: saved?.version,
             proposalID: saved?.proposalID)
@@ -502,7 +513,16 @@ struct ChannelPage: View {
                 issue = authorized ? nil : "Snoozed in Blot. Notifications are off."
                 await refreshReminders()
             } catch {
-                issue = "Couldn’t snooze this reminder. Try again."
+                guard key == SavedReminder.key(for: store),
+                    channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
+                else { return }
+                if row.due != nil {
+                    SavedReminder.set(updated, id: row.id, key: key)
+                    issue = "Snoozed in Blot, but this iPhone couldn’t move the alert."
+                } else {
+                    issue = "Couldn’t snooze this reminder. Try again."
+                }
+                await refreshReminders()
             }
         }
     }
