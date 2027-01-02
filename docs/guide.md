@@ -159,6 +159,18 @@ If OpenAI marks an answer incomplete, Blot shows the reason when available. For 
 
 If a task stops because your sign-in expired or plan access is off, restore access in the same workspace. Once a model is ready, open the task and choose **Review retry**. Check what arrived before starting a new request. Signing in alone won’t repeat the task.
 
+## Dictate a draft
+
+Tap the microphone beside the draft. The first time, Blot explains what happens to your voice. Choose **Turn on dictation**, then allow the microphone when iOS asks. Your iPhone may download a language file from Apple first.
+
+Speak, then tap the stop button. Your words follow anything already in the draft. Edit them and tap Send when you’re ready. Blot never sends dictated text for you, even if you say “send”.
+
+Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied the microphone, Blot links to Settings and leaves the draft alone.
+
+The waveform beside the microphone starts a voice conversation instead, which sends what you say. It’s hidden while you dictate.
+
+Dictation uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
+
 ## Listen to an answer
 
 Tap the speaker under a finished answer or choose **Read aloud** in its thread. Playback starts immediately. Check your audio output before listening to private information. Use **Pause**, **Resume** or **Replay** while the sheet is open. **Stop** closes it. Blot stops when you leave the app. No microphone or extra ChatGPT request is needed.
@@ -420,6 +432,22 @@ When a later build can open a pull request or post a comment on GitHub, the deci
 Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
 
 If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
+
+## Keep a document updated
+
+*In progress. Not yet verified on a device or with a real ChatGPT account.*
+
+**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it under **Living documents**.
+
+**Update it.** Open the document and tap **Update now**. Blot sends one ordinary request on your ChatGPT plan, and it appears in the conversation like any other. Under **Updates**, choose whether Blot also checks when you open Blot every six hours, daily or weekly, or only when you ask. Updates run only while Blot is open. Blot never uses an API key for them and never updates a document while closed.
+
+**See what changed.** Each change is a new dated version. **What changed** lists lines as Added, Changed or Removed under each section. A check that finds nothing new keeps the version and adds a dated entry under **Earlier versions → Checks**. If an update fails or is incomplete, the document keeps its last version and true age and shows **Stopped**.
+
+**Edit it yourself.** Choose **Edit** under a section, or **Add a section**. Your edit is its own version. When a later update differs from text you edited or would bring back a section you removed, Blot keeps your text, shows **Needs you**, and lets you choose **Use Blot’s update** or **Keep mine**.
+
+**Go back.** **Earlier versions** lists the first version and the newest 199. Open one and choose **Restore** to add it as the newest version. **Share as Markdown** shares only the document. **Remove** stops keeping the document and leaves the original answer. Clearing or deleting the channel removes its documents.
+
+Links inside a document come from the answer and are untrusted. Only `http` and `https` links are offered, each showing its site, and they open in your browser.
 
 ## Review or share a result
 

@@ -1042,6 +1042,7 @@ struct Details: View {
         if !store.sourceTour {
             Section { NavigationLink("Routines") { ChannelRoutines() }.accessibilityIdentifier("routines") }
         }
+        LivingDocumentRows()
         if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
                 if !store.channel.turns.isEmpty {

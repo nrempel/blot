@@ -274,6 +274,12 @@ Only a Debug iPhone launched for [private pairing](../Host/README.md#pair-a-debu
 
 Opening a supported JSON snapshot copies its reported source URL, capture time, page title, visible text and truncation flag into a local preview in the selected channel. **Later** keeps that copy for review. Unattached previews stay out of messages, including independent reviews. Tap **Attach** to add the preview to the draft, or use the trash button to delete the local preview. A file can be edited, so treat those claims as unverified. Importing does not fetch the URL. Opening the source link contacts that site. Sending includes those text fields in the request to OpenAI. If the snapshot also includes a timestamped browser image, Blot keeps it locally for inspection and omits it from model requests and exported answers. The host job ID, original filename and unrelated JSON fields stay out of that request. As with other attachments, answers may quote the content. Including source links and titles in an exported answer adds the snapshot citation without appending the page body. Deleting the attachment or request does not delete the file in Files or the host’s copy.
 
+## Dictation
+
+Dictation is off until you turn it on. Blot then asks iOS for microphone access only. Apple’s [on-device transcriber](https://developer.apple.com/documentation/speech/dictationtranscriber) turns your voice into text. Blot has no server fallback, saves no audio and doesn’t send audio to Apple or OpenAI. If the language file is missing, iOS downloads it from Apple.
+
+Recognized words become part of your draft and are saved on the iPhone like typed text. They go to OpenAI only when you send the message, or when you include them in later context. Blot stops listening when you leave the app, change the draft or its destination, or play an answer aloud. Turning dictation off in Blot doesn’t change the iOS permission. Manage that in Settings.
+
 ## Read aloud
 
 Choosing **Read aloud** passes the finished answer text to Apple’s [speech synthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/). Blot uses the answer language to request an available voice. It does not request Personal Voice access, record audio, use the microphone or send another model request. Spoken text may include private material quoted in the answer. Check the selected audio output before starting.
