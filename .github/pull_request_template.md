@@ -18,7 +18,7 @@
 ## Docs
 
 - [ ] README.md and docs/ updated for anything users can see or any setup change
-- [ ] docs/progress.md records what was verified and what remains unverified
+- [ ] One dated evidence file for this pull request is in docs/progress/ (see docs/progress/README.md)
 
 ## Safety
 

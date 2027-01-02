@@ -2,7 +2,7 @@
 
 This runbook proves the sign-in path from [AGENTS.md](../AGENTS.md) with your own eligible ChatGPT account: the browser callback, plan consent, account-specific models, one streamed response, a harmless local tool round trip, revocation and usage-limit recovery. Run it on the Mac Simulator first, then on a physical iPhone. It is [Group 1](device-checks.md#group-1-sign-in-and-plan-access) of the device walkthrough.
 
-A Simulator pass never counts as a verified device login. Nothing here is verified until you record it in [docs/progress.md](progress.md) as described [at the end](#update-docsprogressmd).
+A Simulator pass never counts as a verified device login. Nothing here is verified until you record it in one dated file under [docs/progress/](progress/README.md) as described [at the end](#record-progress-evidence).
 
 ## Before you start
 
@@ -179,25 +179,29 @@ Latest Simulator run: `2027-01-01`, revision `ddefce5`, `Xcode 26.6` (`17F113`),
 | 9. Usage limit and plan pause | Banner title, error category, three screenshots, recovery | Not observed (allowance not exhausted) | |
 | 10. Revocation | `revocation-confirmed`, behavior after a ChatGPT disconnect | Not observed (intentionally skipped to preserve live test-bench session) | |
 
-## Update docs/progress.md
+## Record progress evidence
 
 On a new branch from `main`:
 
-1. Add one section at the end of [docs/progress.md](progress.md). Use this template and leave out anything that identifies the account:
+1. Add exactly one dated evidence file for this pull request under [docs/progress/](progress/README.md). Use this template and leave out anything that identifies the account:
 
    ```md
    ## Live ChatGPT sign-in on Simulator and iPhone
 
+   ### What was verified and where
    Revision abc1234, YYYY-MM-DD. Ran the [sign-in runbook](verify-sign-in.md) with an eligible ChatGPT account. Simulator: iOS 26.x, Xcode 26.x. iPhone: model, iOS 26.x, signed Debug build.
 
-   Verified on iPhone: callback, plan consent, model discovery, streamed response, clock tool round trip, Keychain persistence, revocation.
-   Verified on Simulator only: renewal, Review retry screen at default size, largest text and dark mode.
-   Not verified: usage-limit pause and recovery (not observed).
-   Failures: step, error category, limitation.
-   Screenshots: where they are kept.
+   ### Simulator-only vs device
+   Verified on iPhone: callback, plan consent, model discovery, streamed response, clock tool round trip, Keychain persistence, revocation. Verified on Simulator only: renewal, Review retry screen at default size, largest text and dark mode.
+
+   ### Not verified
+   Usage-limit pause and recovery (not observed).
+
+   ### Remaining
+   Failures: step, error category, limitation. Screenshots: where they are kept.
    ```
 
-2. In **What works end to end?**, in the first row, move each step that passed on the iPhone from **Still to prove** to **Evidence so far** and link the new section. Leave Simulator-only and unobserved steps under **Still to prove**.
+2. Keep these results in the new evidence file; do not append to or update the shared [development log](progress.md) from this runbook.
 3. Fill in the Group 1 rows of the [results table](device-checks.md#results) if you keep results in the repository.
 4. If the callback failed on the iPhone, record the precise limitation and the iOS version, and say that live sign-in remains unverified on device.
 5. Attach screenshots to the pull request only if they show no account details.

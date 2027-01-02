@@ -91,10 +91,10 @@ swift format lint --strict --recursive Blot Share BlotUITests Tests         # Sw
 
 1. Open an issue first for anything large or user-visible, so the approach can be agreed before you build it.
 2. Keep each pull request focused on one change. Avoid broad refactors alongside a feature or fix.
-3. Rebase on `main` before asking for review. When `docs/progress.md` conflicts, keep both sections.
+3. Rebase on `main` before asking for review. Record new verification in one dated file under [`docs/progress/`](docs/progress/README.md), not in the shared `docs/progress.md`.
 4. Run `scripts/test.sh` and strict swift-format. On a Mac, build with `xcodebuild` and run the affected native tests.
 5. For visual changes, check the screen in the iPhone Simulator with `--tour` at the default size and the largest accessibility size, in light and dark mode. Add screenshots to the pull request.
-6. Update [README.md](README.md) and [docs](docs/guide.md) for anything users can see or any setup change. Add a short section to [docs/progress.md](docs/progress.md) that says what you verified and what remains unverified.
+6. Update [README.md](README.md) and [docs](docs/guide.md) for anything users can see or any setup change. Add one evidence file for this pull request using the format in [`docs/progress/`](docs/progress/README.md).
 7. Keep secrets, personal identifiers, private URLs and real conversations out of code, commits, screenshots and logs. Configuration must stay overridable by forks, and a fresh clone must build without the maintainer's accounts.
 8. Fill in the [pull request template](.github/pull_request_template.md). CI must pass before review.
 

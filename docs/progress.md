@@ -1,5 +1,7 @@
 # Blot development log
 
+> **New evidence:** Starting 2027-01-02, each pull request records verification in one new file under [progress fragments](progress/README.md). Keep this existing history in place; do not append new entries here.
+
 ## What works end to end?
 
 Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the release criteria. A simulator build proves compilation. A controlled response stream exercises the client. Neither establishes live plan access.

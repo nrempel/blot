@@ -344,7 +344,7 @@ open feature PRs → D1 → D2 D3 D4 D5 D6 D7 D8 → D9
 | D9 | `Specialists.swift`, `BrowserLab.swift`, the guide and README screenshots |
 | Frozen until D9 | `Blot.swift`, `Router.swift`, `Store.swift`, `Workspace.swift`, `Storage.swift`, `Documentation.swift`, `ShareInbox.swift`, the account and model files (`Account`, `Identity`, `Inference`, `Protocol`, `Session`), the Xcode project, `scripts/test.sh` |
 
-A stream that needs a frozen file asks in its PR and keeps the edit to a few lines. Each stream adds tests in its own `Tests/<Name>Checks.swift` and `BlotUITests/<Name>Tests.swift`, which D1 creates and registers. D1 also moves each existing UI test into the file of the stream that will change it. Everyone appends to `docs/progress.md`; keep both sections when it conflicts.
+A stream that needs a frozen file asks in its PR and keeps the edit to a few lines. Each stream adds tests in its own `Tests/<Name>Checks.swift` and `BlotUITests/<Name>Tests.swift`, which D1 creates and registers. D1 also moves each existing UI test into the file of the stream that will change it. Each PR records verification in one dated file under `docs/progress/` instead of appending to `docs/progress.md`.
 
 | | Screens | Effort | Depends on | Runs beside |
 | --- | --- | --- | --- | --- |

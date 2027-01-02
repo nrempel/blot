@@ -231,7 +231,7 @@ Prove the protocol and the lifecycle with no new trust in anything. Each step is
 2. **One hosted adapter behind a Debug capability gate, off by default.** The developer supplies their own E2B key at run time. Create by job ID, find by metadata, enforce the timeout, destroy on completion. No signed-in browsing and outbound access limited to the approved origins.
 3. **Verify on a physical iPhone**: start two jobs, terminate the app, wait, relaunch, and confirm both reconnect to the original machines with their artifacts and that no second machine was created. Repeat with the network dropped during creation.
 4. **Takeover on a public page only**: open the stream, scroll, hand back, and confirm the runner sent no input during the lease and re-observed afterwards, while the sibling finished.
-5. **Record** the provider version, measured cost, latency and every failure in [progress](progress.md). Only then consider a Release gate, signed-in takeover or the Mac VM.
+5. **Record** the provider version, measured cost, latency and every failure in one dated [progress evidence fragment](progress/README.md) for the pull request. Only then consider a Release gate, signed-in takeover or the Mac VM.
 
 Not in the slice: notifications, signed-in sessions, saved profiles, unattended reasoning, any project-operated service.
 

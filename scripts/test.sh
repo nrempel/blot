@@ -24,7 +24,7 @@ swiftc -parse Share/*.swift Blot/*.swift Blot/Ink/*.swift BlotUITests/*.swift
 # Compile portable code once with assertions enabled. Apple UI and Keychain still need Xcode.
 # shellcheck disable=SC2046
 swiftc -D DEBUG -whole-module-optimization -Onone \
-    $(grep -v '^[[:space:]]*$' scripts/portable-files.txt) \
+    $(LC_ALL=C sort -u scripts/portable-files.txt | grep -v '^[[:space:]]*$') \
     Tests/*.swift -o .build/check
 .build/check "$@"
 python3 Tests/Project.py

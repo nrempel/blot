@@ -31,7 +31,7 @@ ChatGPT sign-in authorizes eligible model requests. Do not assume it imports Cha
 
 ## Visual review
 
-Use `scripts/test.sh` for routine work. Reuse existing captures and a local simulator where available. Keep a list of visual checks in docs/progress.md across milestones. Do not dispatch hosted screenshot tours automatically after milestones or for individual changes. Reserve them for a requested review or a necessary combined pre-release check when local review cannot answer the outstanding questions. Keep unrelated development moving during a run.
+Use `scripts/test.sh` for routine work. Reuse existing captures and a local simulator where available. Record each pull request’s visual checks in one dated file under [docs/progress/](docs/progress/README.md); preserve the historical [docs/progress.md](docs/progress.md). Do not dispatch hosted screenshot tours automatically after milestones or for individual changes. Reserve them for a requested review or a necessary combined pre-release check when local review cannot answer the outstanding questions. Keep unrelated development moving during a run.
 
 When running a tour, update the deterministic UI tests as needed and follow docs/tours.md. Inspect every exported image at phone size for clipping, spacing, navigation and visible state changes. Diagnose failures before considering a rerun. Leave Xcode Cloud disabled until the maintainer enables it. Report revision, run link, tests and screenshots, distinguishing unverified work. No credentials on pull request runners. Never trigger distribution or publish user data.
 

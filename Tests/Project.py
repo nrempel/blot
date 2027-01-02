@@ -140,13 +140,13 @@ for workflow in ["simulator", "tour", "sign-in"]:
 assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
 print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
-portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
-assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
+portable_list = sorted({line for line in Path("scripts/portable-files.txt").read_text().splitlines() if line.strip()})
+assert portable_list, "scripts/portable-files.txt must list at least one source file"
 for entry in portable_list:
     assert re.fullmatch(r"Blot/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), (
         f"Invalid portable file {entry}"
     )
-assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+assert "LC_ALL=C sort -u scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
     "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
 )[1].split("\n\n", 1)[0].splitlines()

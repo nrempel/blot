@@ -4,7 +4,7 @@ Use one English iPhone simulator per run and Debug for tests. The shared scheme 
 
 ## Everyday development
 
-Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On a Mac use Command-B for a native build and run the individual test affected by the change from the Test navigator. Keep a list of outstanding visual questions in [progress](progress.md). Group them for a single review. A full hosted tour can take over fifteen minutes.
+Run `scripts/test.sh` and check the [latest reviewed screens](../README.md). On a Mac use Command-B for a native build and run the individual test affected by the change from the Test navigator. Record visual checks and remaining questions in one dated file under [progress fragments](progress/README.md) per pull request. Group related questions for a single review. A full hosted tour can take over fifteen minutes.
 
 ## Compile without a tour
 
