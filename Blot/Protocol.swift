@@ -597,6 +597,7 @@ struct StreamEvent: Decodable {
     let type: String
     let delta: String?
     let response: Response?
+    let error: Response.Failure?
     let code, param: String?
 
     enum Action: Equatable {
@@ -662,13 +663,14 @@ struct StreamEvent: Decodable {
             return delta.isEmpty ? .ignore : .append(delta)
         case "response.completed": return .complete
         case "response.failed", "error", "response.incomplete":
-            let code = value.response?.error?.code ?? value.code
+            let failure = value.response?.error ?? value.error
+            let code = failure?.code ?? value.code
             var problem =
                 AccessFailure.classify(code: code)?.problem
                 ?? (value.type == "response.incomplete" ? value.incompleteProblem : Problem.interrupted)
             problem.diagnostic = RequestDiagnostic(
                 status: nil, shape: .stream, code: code,
-                parameter: value.response?.error?.param ?? value.param)
+                parameter: failure?.param ?? value.param)
             throw problem
         default: return .ignore
         }

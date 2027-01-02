@@ -34,8 +34,13 @@ enum RecoveryChecks {
             let failed =
                 #"data: {"type":"response.failed","response":{"id":"one","error":{"code":""# + row.code
                 + #"","message":"private"}}}"#
-            // Before the stream, during it, and from the model list.
-            for (status, lines) in [(row.status, [body]), (200, [created, delta, failed])] {
+            let nested =
+                #"data: {"type":"error","error":{"code":"\#(row.code)","message":"private","param":"tools"}}"#
+            // A plan denial can arrive after acknowledgement but before any text.
+            for (status, lines, expected) in [
+                (row.status, [body], ""), (200, [created, nested], ""),
+                (200, [created, delta, failed], "Partial"),
+            ] {
                 var answer = ""
                 var opened = 0
                 do {
@@ -49,13 +54,12 @@ enum RecoveryChecks {
                 } catch let problem as Problem {
                     assert(problem.recovery == row.recovery && problem.message == row.failure.problem.message)
                     assert(!problem.message.contains("private"))
-                    if status != 200 {
-                        assert(
-                            problem.diagnostic?.code == row.code && problem.diagnostic?.shape == .structured)
-                    }
+                    assert(problem.diagnostic?.code == row.code)
+                    assert(problem.diagnostic?.shape == (status == 200 ? .stream : .structured))
+                    if lines.last == nested { assert(problem.diagnostic?.parameter == "tools") }
                 }
                 // One request. Nothing is resent, so no allowance is spent on a retry.
-                assert(opened == 1 && answer == (status == 200 ? "Partial" : ""))
+                assert(opened == 1 && answer == expected)
             }
             do {
                 _ = try await service.catalog { request in
