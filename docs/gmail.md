@@ -27,7 +27,7 @@ The 100-user figure is a lifetime cap for the project and cannot be reset. A Goo
    - Personal mode: open Google’s [Quick setup for personal use](https://developers.google.com/workspace/guides/configure-mcp-servers), change **Application type** to **iOS**, enter the `BLOT_BUNDLE_ID` from your `Config/Local.xcconfig` as the bundle ID and keep **Use this client for an AI-powered agent** selected. Google enables the Workspace APIs and MCP services for the project.
    - Testing: in the [Google Cloud console](https://console.cloud.google.com) enable the **Gmail API** and the **Gmail MCP API** (`gmail.googleapis.com` and `gmailmcp.googleapis.com`). Under **Google Auth Platform**, set audience **External**, leave the publishing status at **Testing** and add your own address under **Test users**. Under **Data access** add `https://www.googleapis.com/auth/gmail.readonly`, and nothing that writes. Under **Clients → Create client** choose **iOS**, enter your bundle ID and select **Use this client for an AI-powered agent**.
 
-   If you already made a client for [Google Calendar](../README.md#optional-google-calendar), reuse it: enable the two Gmail services and add the Gmail scope to the same project.
+   If you already made a client for [Google Calendar](install.md#optional-google-calendar), reuse it: enable the two Gmail services and add the Gmail scope to the same project.
 2. **Configure the build.** In `Config/Local.xcconfig`, which Git ignores:
 
    ```
@@ -36,7 +36,7 @@ The 100-user figure is a lifetime cap for the project and cannot be reset. A Goo
    ```
 
    Only the exact value `YES` beside a valid client ID turns Gmail on. There is no client secret. The client ID is not a secret, but it is yours, so keep it out of Git.
-3. **Build and install** as in the [README](../README.md#self-install).
+3. **Build and install** as in the [install guide](install.md#install-it-yourself).
 4. **Connect.** Open a channel’s settings and choose **Connect Gmail…** under **Connections · Gmail**, or write a draft that names Gmail and accept the inline offer. Blot first shows what it can read, what is sent to OpenAI and why, then opens Google’s sign-in page. Gmail is on only in the channel where you chose the account. An account already connected for Calendar appears as **Add Gmail for …**, which signs in again and asks Google for both.
 5. **Turn it off.** Tap the account under **Connections · Gmail** to stop reading in that channel. **Disconnect…** on the account under **Connections · Google Calendar** stops reads in progress, unbinds every channel, erases the sign-in from the iPhone’s Keychain and asks Google to revoke it. One Google sign-in covers Calendar and Gmail, so disconnecting ends both. If Google can’t be reached, remove Blot under [third-party connections](https://myaccount.google.com/connections). Answers already in history remain.
 

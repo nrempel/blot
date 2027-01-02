@@ -1,6 +1,39 @@
 # Using Blot
 
-[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md) · [Optional iCloud sync](sync.md)
+[Run the app](install.md#run-locally) · [Check current limitations](#development-status) · [Privacy and recovery](privacy.md) · [Optional iCloud sync](sync.md)
+
+## How it works
+
+| | What Blot does |
+| --- | --- |
+| **Your plan** | Sending requires explicit authorization to use an eligible ChatGPT plan. [Auto](#send-and-steer) picks a model and effort for each request, or you can choose a model per channel. Blot pauses at usage limits. Chat never falls back to an API key. |
+| **Your data** | History and drafts stay on your iPhone by default, and credentials stay in Keychain. Requests go directly to the providers you use, with the context and evidence you enable. Sharing across channels is off by default. Optional [iCloud sync](sync.md) excludes sign-in. |
+| **Your time** | Choose per-channel alerts and set quiet hours. [Checks on return](#check-for-changes-when-you-return) distinguish “no changes” from “couldn’t check.” Reminders bring you back to a request; they don’t act for you. An eligible foreground-started response can ask iOS for continued processing, but iOS can refuse or stop it. |
+| **Your documents** | Choose **Keep this updated** to [keep a document in a channel](#keep-a-document-updated). Updates happen while Blot is open. Each dated version links to its sources, and Blot doesn’t overwrite text you edited without asking. |
+
+## What can I try today?
+
+| Access | What you can try |
+| --- | --- |
+| **No account** | Draft across channels, [reuse a private brief](#reuse-a-brief), or try the [fictional personal tour](install.md#run-locally). In your own workspace, preview public commits and pull requests, watch an OpenAI Docs excerpt for changes on return, or select PDF pages. |
+| **iPhone permissions** | [Dictate a draft](#dictate-a-draft) using on-device recognition, attach a photo after reviewing it, preview Calendar events, or set local reminders. Photo attachments are downscaled with location metadata removed. The Share extension requires an [App Group](install.md#install-it-yourself). |
+| **Eligible ChatGPT plan** | Stream replies, run independent reviews, steer individual workers, read [public web pages](#read-a-public-web-page) with per-channel permission, or include [Calendar and Reminders](#bring-context) with explicit access. Replies can include source links and distinguish partial coverage from missing results. |
+| **Your own OpenAI API key** | Send a read-only web task to an [OpenAI-hosted computer and browser](providers.md#use-a-computer-through-the-agents-api). OpenAI bills your API account, not your ChatGPT plan. Site approval is for one task; Blot can’t inspect or block every click after you allow a site. Read-only [background connectors](providers.md#connected-servers-in-hosted-jobs) require separate opt-in and sign-in, and a job uses them only when you choose them for that task. Scheduled jobs are not on main. |
+| **Developer experiments** | With a Debug build and your own paired computer, [review two public pages](../Host/README.md#review-two-pages-in-separate-channels), [choose a screen](../Host/README.md#choose-a-screen), or [schedule one public read](../Host/README.md#schedule-one-public-read). This is distinct from hosted scheduled jobs. [Cited web search](device-checks.md#optional-cited-search-check) has a private Simulator check. |
+
+## Development status
+
+Blot is pre-release. The [verification log](progress.md) records which flows ran against real providers, which used fixtures, and which are still unverified. Live ChatGPT sign-in, model requests, and hosted computer/browser tasks have been exercised in Simulator; physical-iPhone verification is still in progress. Real microphone input and camera capture need device checks. Two-device iCloud sync and vault-backed background connector calls are unverified live.
+
+Optional [connector setup](install.md#optional-microsoft-365--outlook) is for self-builders. For example, private GitHub reads require your own GitHub App registration and live sign-in is unverified; [reviewed GitHub writes](#review-before-anything-is-published) require a separate registration and are stub-tested only. The [coding-agent handoff prototype](research/coding-handoff.md) stays off in every build.
+
+See the [roadmap](../ROADMAP.md) for planned work, [device checks](device-checks.md) for physical-iPhone steps, and [verify sign-in](verify-sign-in.md) for the ChatGPT authorization walkthrough.
+
+## Give a channel a job in your own words
+
+> Keep me ahead of renewals and flag avoidable costs. We need three months of expenses in reserve.
+
+Put the responsibility in Home’s **Role** and decide what Blot may include in replies. Add upcoming work under **Looking after** and keep standing decisions under **Remembers**. The role gives Blot context; it doesn’t authorize a tool or approve an action. [Reply to one worker](#send-and-steer) to narrow an assignment, and use [Needs you](#return-to-a-decision) to return to a decision without losing the original conversation.
 
 ## Start with one channel
 
@@ -437,7 +470,7 @@ If you wrote a question in the share sheet, it becomes your editable draft. When
 
 In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight, choose **Include selected passage** for just those words. A selection can span up to 16 neighboring paragraphs or section headings in one article, or in the main section of a page without an article. If it crosses a form or hidden section, Blot skips the passage. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
-**Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
+**Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](install.md#install-it-yourself) on a developer build.
 
 ## Review before anything is published
 
