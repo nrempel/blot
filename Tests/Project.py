@@ -156,8 +156,8 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 34),
-    "alerts": (r"\.alert\(", 52),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 32),
+    "alerts": (r"\.alert\(", 49),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
     "toggles": (r"\bToggle\(", 45),
 }

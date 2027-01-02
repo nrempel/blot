@@ -2376,3 +2376,10 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
+
+## 2027-01-02 — D8 Settings and consent
+
+- Settings opens from the sidebar and keeps ChatGPT account, model, usage, connections, privacy and about together. Connections separates GitHub, the existing connector list and the optional OpenAI API key home. API-key entry and paid execution are not enabled by D8.
+- Plan authorization, GitHub and web search reuse one consent design. Cancelling sends nothing. The sign-in browser mechanism is unchanged. Account and limit notices are available for D6, and Keychain recovery offers **Try again**.
+- On Ubuntu, Swift parsing, strict swift-format lint, the D8 portable checks, and the standalone project, device-runbook, delegation, fake-response and job checks passed. The full `scripts/test.sh` run stopped after the D8 checks at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`.
+- The macOS compile, Simulator UI tests, default-size screen fit and physical-device sign-in are not verified by this run.

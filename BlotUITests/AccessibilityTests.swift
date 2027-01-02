@@ -38,9 +38,9 @@ final class AccessibilityTests: XCTestCase {
         app.buttons["Done"].tap()
 
         signIn.tap()
-        let cancel = app.alerts.buttons["Cancel"]
+        let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
-        try audit(app, screen: "sign-in-alert")
+        try audit(app, screen: "sign-in-consent")
         cancel.tap()
     }
 

@@ -516,7 +516,7 @@ final class BlotUITests: XCTestCase {
             draft.tap()
             draft.typeText("Save this draft")
             signIn.tap()
-            let cancel = app.alerts.buttons["Cancel"]
+            let cancel = app.buttons["consent-cancel"]
             XCTAssertTrue(cancel.waitForExistence(timeout: 10))
             cancel.tap()
             XCTAssertEqual(draft.value as? String, "Save this draft")
@@ -526,7 +526,7 @@ final class BlotUITests: XCTestCase {
             XCTAssertEqual(draft.value as? String, "Save this draft")
             print("BlotCheck draft-restored")
             signIn.tap()
-            let proceed = app.alerts.buttons["Continue"]
+            let proceed = app.buttons["consent-continue"]
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))

@@ -20,7 +20,7 @@ extension BlotUITests {
         XCTAssertFalse(app.alerts.firstMatch.exists)
         draft.tap()
         app.buttons["signin"].tap()
-        let cancel = app.alerts.buttons["Cancel"]
+        let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
         XCTAssertEqual(draft.value as? String, "Review the launch")

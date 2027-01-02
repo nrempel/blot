@@ -1,6 +1,33 @@
 import XCTest
 
 extension BlotUITests {
+    @MainActor func testSettingsFitsAndSeparatesConnections() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = [
+            "--tour", "--plan-limit-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let channels = app.buttons["channels"]
+        XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        channels.tap()
+        let settings = app.buttons["settings"]
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        settings.tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["ChatGPT account"].isHittable)
+        XCTAssertTrue(app.buttons["plan-model"].exists)
+        XCTAssertTrue(app.staticTexts["Using ChatGPT plan · Manage usage"].isHittable)
+        XCTAssertTrue(app.staticTexts["Privacy"].isHittable)
+        XCTAssertTrue(app.staticTexts["About"].isHittable)
+        app.staticTexts["Connections"].tap()
+        XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["connect-github"].exists)
+        XCTAssertTrue(app.buttons["your-servers"].exists)
+        XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
+    }
+
     @MainActor func testSafariLoopbackDenial() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -12,7 +39,7 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Save this draft")
         app.buttons["signin"].tap()
-        let proceed = app.alerts.buttons["Continue"]
+        let proceed = app.buttons["consent-continue"]
         XCTAssertTrue(proceed.waitForExistence(timeout: 8))
         proceed.tap()
         let denied = app.alerts.staticTexts["ChatGPT plan access wasn’t granted. Your draft is saved."]

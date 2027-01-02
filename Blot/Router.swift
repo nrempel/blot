@@ -62,6 +62,7 @@ enum Sheet: Identifiable {
     case brief(item: UUID? = nil)
     case briefEntry(Capture)
     case channels
+    case consent(SearchConsent?)
     case details
     case docsWatch(DocsWatch)
     case document(DocumentChoice)
@@ -97,6 +98,7 @@ enum Sheet: Identifiable {
         case .brief: "brief"
         case .briefEntry(let capture): "briefEntry-" + capture.item.id.uuidString
         case .channels: "channels"
+        case .consent: "consent"
         case .details: "details"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
         case .document(let choice): "document-" + choice.id.uuidString

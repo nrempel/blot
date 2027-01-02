@@ -123,6 +123,13 @@ struct Channels: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        SettingsView()
+                    } label: {
+                        Label("Settings", systemImage: "gearshape")
+                    }.accessibilityIdentifier("settings")
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("New channel", systemImage: "square.and.pencil") { creating = true }
                 }
             }

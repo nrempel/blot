@@ -2,15 +2,12 @@ import SwiftUI
 
 struct Details: View {
     @Binding var destination: UUID?
-    @Binding var enablePlan: Bool
     @Binding var historyRequest: Revisit?
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
-    @State private var connectGitHub = false
-    @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
     @State private var confirmationChannel: UUID?
@@ -253,33 +250,6 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
-            if !store.tour && !store.sourceTour {
-                Section {
-                    NavigationLink("Your servers") { ConnectionList() }.accessibilityIdentifier(
-                        "your-servers")
-                } header: {
-                    Text("Connections · Remote servers")
-                } footer: {
-                    Text(
-                        "Sign in to a remote MCP server from this iPhone. Read-only, and off until you add one."
-                    )
-                }
-            }
-            if !store.testServerMode, let identity = store.accountStatus.identity {
-                Section("ChatGPT") {
-                    Text(identity)
-                    if case .planOff = store.accountStatus {
-                        Text("Signed in · Plan usage off").foregroundStyle(.secondary)
-                        Button("Enable ChatGPT plan") {
-                            enablePlan = true
-                            dismiss()
-                        }.disabled(store.loading)
-                    } else {
-                        Link("Manage usage", destination: PlanPause.usage)
-                    }
-                    Button("Sign out", role: .destructive) { signOut = true }.disabled(store.loading)
-                }
-            }
         }
     }
 
@@ -345,7 +315,7 @@ struct Details: View {
             history
             contextSettings
             connections
-            GitHubAccountsSection(connecting: $connectGitHub)
+            GitHubAccountsSection()
             SyncSettingsRow()
             localStorage
         }
@@ -357,7 +327,6 @@ struct Details: View {
         }
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
-        .sheet(isPresented: $connectGitHub) { GitHubConnect(channel: nil, reconnecting: nil) }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
@@ -404,16 +373,6 @@ struct Details: View {
                 ) {
                     Button("Delete channel", role: .destructive) {
                         if let erasureChannel, store.erase(.delete, in: erasureChannel) { dismiss() }
-                    }
-                }
-                .confirmationDialog(
-                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.",
-                    isPresented: $signOut,
-                    titleVisibility: .visible
-                ) {
-                    Button("Sign out", role: .destructive) {
-                        store.disconnect()
-                        dismiss()
                     }
                 }
                 .confirmationDialog(

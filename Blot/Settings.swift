@@ -1,5 +1,90 @@
 import SwiftUI
 
+struct SettingsView: View {
+    @EnvironmentObject private var store: Store
+
+    var body: some View {
+        List {
+            NavigationLink {
+                AccountPicker(embedded: true)
+            } label: {
+                LabeledContent {
+                    Text(store.label ?? store.accountStatus.summary).privacySensitive()
+                } label: {
+                    Label("ChatGPT account", systemImage: "person.crop.circle")
+                }
+            }
+            PlanModelMenu()
+            if store.label != nil && !store.testServerMode {
+                Link(destination: PlanPause.usage) {
+                    Label("Using ChatGPT plan · Manage usage", systemImage: "chart.bar")
+                }
+            } else {
+                Link(destination: PlanPause.usage) {
+                    Label("Manage usage", systemImage: "chart.bar")
+                }
+            }
+            NavigationLink {
+                ConnectionsSettingsView()
+            } label: {
+                Label("Connections", systemImage: "point.3.connected.trianglepath.dotted")
+            }
+            NavigationLink {
+                List {
+                    Text(
+                        "ChatGPT and GitHub credentials stay in this iPhone’s Keychain. Blot doesn’t store them on a server."
+                    )
+                    Text(ConsentProposal.chatGPTPlan(includesWebSearch: store.searchEnabled).whatIsSent)
+                    Text("OpenAI is Blot’s only model provider.")
+                }.navigationTitle("Privacy")
+            } label: {
+                Label("Privacy", systemImage: "lock")
+            }
+            NavigationLink {
+                List {
+                    Text("Blot is free and open source under the MIT license.")
+                    if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
+                        LabeledContent("Version", value: version)
+                    }
+                    Link("Source code", destination: URL(string: "https://github.com/nrempel/blot")!)
+                }.navigationTitle("About Blot")
+            } label: {
+                Label("About", systemImage: "info.circle")
+            }
+        }
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct ConnectionsSettingsView: View {
+    @State private var connecting = false
+
+    var body: some View {
+        List {
+            GitHubAccountsSection(connecting: $connecting, showsChannelBinding: false)
+            Section {
+                NavigationLink("Your servers") { ConnectionList() }
+                    .accessibilityIdentifier("your-servers")
+            } header: {
+                Text("Connectors")
+            } footer: {
+                Text("Connector accounts and permissions are separate from your ChatGPT plan.")
+            }
+            Section("OpenAI API key (optional)") {
+                Text(
+                    "Not available in this build. Separately authorized hosted computer, browser and scheduled jobs use a device-local Keychain key billed to your OpenAI API organization, never your ChatGPT plan. Ordinary chat never uses this key."
+                )
+            }
+        }
+        .navigationTitle("Connections")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $connecting) {
+            GitHubConnect(channel: nil, reconnecting: nil, embedded: true)
+        }
+    }
+}
+
 struct PlanModelMenu: View {
     @EnvironmentObject private var store: Store
 
@@ -38,12 +123,13 @@ struct PlanModelMenu: View {
                 Label("Model · " + name, systemImage: "cpu")
             }
         }
-        .disabled(store.loading || store.suspended)
+        .disabled(store.loading || store.suspended || store.models.isEmpty)
         .accessibilityIdentifier("plan-model")
     }
 }
 
 struct AccountPicker: View {
+    var embedded = false
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var hub: WorkspaceHub
     @Environment(\.dismiss) private var dismiss
@@ -53,70 +139,103 @@ struct AccountPicker: View {
     @State private var newAccount = AccountSlot(id: UUID())
     @State private var pending: AccountSlot?
     @State private var signingOut: SavedAccount?
+    @State private var signingOutCurrent = false
     @State private var problem: String?
+    @State private var profilesUnavailable = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if loading || login.busy { ProgressView("Checking accounts…") }
-                if let problem { Text(problem).foregroundStyle(.secondary) }
-                if !saved.isEmpty {
-                    Section("On this iPhone") {
-                        ForEach(saved) { profile in accountRow(profile) }
+        if embedded { profiles } else { NavigationStack { profiles } }
+    }
+
+    private var profiles: some View {
+        List {
+            if loading || login.busy { ProgressView("Checking accounts…") }
+            if let problem { Text(problem).foregroundStyle(.secondary) }
+            if profilesUnavailable && !loading && !login.busy {
+                Button("Try again") {
+                    loading = true
+                    problem = nil
+                    Task {
+                        await reloadProfiles()
+                        loading = false
                     }
-                    Section {
-                        Button("Add ChatGPT account", systemImage: "person.badge.plus") {
-                            pending = newAccount
-                        }.disabled(login.busy || loading)
-                    } footer: {
-                        Text(
-                            "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
-                        )
-                    }
-                } else if !loading && problem == nil {
-                    Text(
-                        "Continue with ChatGPT in your conversation first. You can then add another account here."
-                    )
                 }
             }
-            .navigationTitle("ChatGPT accounts")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Done") { dismiss() }.disabled(login.busy || loading) }
-            .interactiveDismissDisabled(login.busy || loading)
-            .task {
-                await reloadProfiles()
-                loading = false
-            }
-            .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
-            .confirmationDialog(
-                "Sign out of this saved account?",
-                isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
-                titleVisibility: .visible, presenting: signingOut
-            ) { profile in
-                Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
-                Button("Cancel", role: .cancel) {}
-            } message: { profile in
-                if profile.requiresSignIn {
-                    Text(
-                        profile.label + " · Account " + String(profile.number)
-                            + "\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
-                    )
-                } else {
-                    Text(
-                        profile.label + " · Account " + String(profile.number)
-                            + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+            if !saved.isEmpty {
+                Section("On this iPhone") {
+                    ForEach(saved) { profile in accountRow(profile) }
                 }
-            }
-            .alert(
-                "Switch after sign-in?",
-                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-                presenting: pending
-            ) { slot in
-                Button("Continue with ChatGPT") { start(slot) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
+                Section {
+                    Button("Add ChatGPT account", systemImage: "person.badge.plus") {
+                        pending = newAccount
+                    }.disabled(login.busy || loading)
+                    if store.accountStatus.identity != nil {
+                        Button("Sign out", role: .destructive) { signingOutCurrent = true }
+                            .disabled(login.busy || loading || store.loading)
+                    }
+                } footer: {
+                    Text(
+                        "Each registration has its own channels, drafts and ChatGPT plan. To use a saved workspace, select it above. Switching interrupts local work."
+                    )
+                }
+            } else if !loading && problem == nil {
                 Text(
-                    "After authorization, this iPhone will pause current tasks and open a separate workspace. New requests use the selected ChatGPT plan. Nothing in this workspace will be sent to that account."
+                    "Continue with ChatGPT in your conversation first. You can then add another account here."
+                )
+            }
+        }
+        .navigationTitle("ChatGPT accounts")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !embedded { Button("Done") { dismiss() }.disabled(login.busy || loading) }
+        }
+        .interactiveDismissDisabled(login.busy || loading)
+        .task {
+            await reloadProfiles()
+            loading = false
+        }
+        .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
+        .confirmationDialog(
+            "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone.",
+            isPresented: $signingOutCurrent, titleVisibility: .visible
+        ) {
+            Button("Sign out", role: .destructive) {
+                store.disconnect()
+                dismiss()
+            }
+        }
+        .confirmationDialog(
+            "Sign out of this saved account?",
+            isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
+            titleVisibility: .visible, presenting: signingOut
+        ) { profile in
+            Button("Sign out of Account \(profile.number)", role: .destructive) { disconnect(profile) }
+            Button("Cancel", role: .cancel) {}
+        } message: { profile in
+            if profile.requiresSignIn {
+                Text(
+                    profile.label + " · Account " + String(profile.number)
+                        + "\nHistory stays on this iPhone. Blot can only revoke the last saved session. Disconnect Blot in ChatGPT Settings to remove any newer access."
+                )
+            } else {
+                Text(
+                    profile.label + " · Account " + String(profile.number)
+                        + "\nHistory stays on this iPhone. Your current account and its tasks stay open.")
+            }
+        }
+        .navigationDestination(
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })
+        ) {
+            if let slot = pending {
+                ConsentSheet(
+                    proposal: .chatGPTPlan(includesWebSearch: store.searchEnabled),
+                    extra:
+                        "Switching accounts pauses local tasks and opens a separate workspace. Nothing in this workspace will be sent to the other account.",
+                    proceed: {
+                        pending = nil
+                        start(slot)
+                    },
+                    cancel: { pending = nil }
                 )
             }
         }
@@ -163,6 +282,7 @@ struct AccountPicker: View {
         guard !store.testServerMode else { return }
         do {
             saved = try await store.account.profiles()
+            profilesUnavailable = false
             if saved.contains(where: { $0.id == newAccount }) {
                 newAccount = AccountSlot(id: UUID())
             }
@@ -170,7 +290,9 @@ struct AccountPicker: View {
             // An exchange may have succeeded before Keychain became unavailable.
             // Never offer a potentially registered slot as a fresh account.
             saved = []
-            problem = [problem, "Unlock this iPhone and reopen accounts to check which sign-ins were saved."]
+            profilesUnavailable = true
+            let prompt = "Unlock this iPhone and try again to check which sign-ins were saved."
+            problem = [problem, prompt]
                 .compactMap { $0 }.joined(separator: " ")
         }
     }
