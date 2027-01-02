@@ -74,7 +74,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
 - Authorization is rechecked at execution: account ownership, channel generation, sharing grant and evidence selection.
-- Nothing in the app writes to GitHub, Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
+- Nothing in the app writes to GitHub unless a fork [registers its own publishing app](providers.md#github-writes), and then only a reviewed comment or pull request. Calendar events are created only from a reviewed draft, and the browser host fetches only allowlisted public pages.
 
 ### Channel isolation
 
@@ -102,6 +102,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 - Blot registers no URL scheme, universal link or document type. The entry points are the sign-in callback, the share extension, the Files picker and Shortcuts.
 - A shortcut can open a channel, place text in its composer or return counts from **Needs you**. It cannot send, and it waits until the phone is unlocked and history is readable. Channel names appear in a protected local Spotlight index.
+- ChatGPT sign-in uses a non-ephemeral iOS web authentication session. After the system prompt, the browser can reuse OpenAI sign-in cookies from Safari. Blot does not read those cookies, and browser sign-in does not authorize use of a ChatGPT plan by itself.
 - The sign-in callback listens on `127.0.0.1` only, accepts one exact `GET` with a matching `state`, and rejects duplicates, fragments and unexpected parameters.
 - The share extension accepts one HTTPS link without credentials or up to 32 KB of text, saves it for review and never fetches it.
 - Files are read with a size bound from the open handle. Snapshots must name an allowlisted source address.

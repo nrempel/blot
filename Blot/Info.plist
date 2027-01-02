@@ -23,6 +23,10 @@
     <string>$(BLOT_GITHUB_APP_SLUG)</string>
     <key>BlotGitHubClientID</key>
     <string>$(BLOT_GITHUB_CLIENT_ID)</string>
+    <key>BlotGitHubWriteAppSlug</key>
+    <string>$(BLOT_GITHUB_WRITE_APP_SLUG)</string>
+    <key>BlotGitHubWriteClientID</key>
+    <string>$(BLOT_GITHUB_WRITE_CLIENT_ID)</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>BlotCloudContainer</key>

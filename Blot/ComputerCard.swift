@@ -198,8 +198,10 @@ private struct ComputerCard: View {
                     Button("Stop and delete OpenAI’s session", role: .destructive) {
                         confirmingStop = false
                         stopping = true
-                        run {
-                            await computers.stop(task.id)
+                        // Never dropped because a reply is still sending.
+                        let id = task.id
+                        Task {
+                            await computers.stop(id)
                             stopping = false
                         }
                     }.accessibilityIdentifier("computer-stop-confirm")
@@ -227,7 +229,7 @@ private struct ComputerCard: View {
                 Button("Remove card") { computers.remove(task.id) }
             }
         }
-        .font(.subheadline).buttonStyle(.borderless).disabled(busy)
+        .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
     }
 }
 
