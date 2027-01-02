@@ -70,10 +70,15 @@ struct DeviceCoverage {
         var tail = text[pair.upperBound...]
         if let apps = tail.prefixMatch(of: #/\s+apps?\b/#) {
             tail = tail[apps.range.upperBound...]
-            guard
+            guard lead.firstMatch(of: #/\bare there\b/#) == nil,
                 tail.prefixMatch(
                     of:
-                        #/\s+(?:for\s+)?(today|tonight|tomorrow|yesterday|this|next|last|events|tasks|appointments)(?:['’]s)?\b/#
+                        #/
+                        \s+(?:for\s+)?
+                        (?: today | tonight | tomorrow | yesterday | events | tasks | appointments
+                          | (?:this|next|last)\s+(?:morning|afternoon|evening|weekend|week|month|year)
+                        )(?:['’]s)?\b
+                        /#
                 ) != nil
             else { return false }
         }
