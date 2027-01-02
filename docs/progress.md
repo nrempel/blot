@@ -564,7 +564,7 @@ Decisions that differ from a plain reading of the brief, per the documentation (
 
 Also fixed a race in `Tests/ComputerChecks.swift` from the stacked branch: the check read a screenshot name before it was saved.
 
-Not built: changing a saved job’s time, one-time jobs, a job that continues one session, schedules the agent creates itself, and a per-channel choice of alerts.
+Not built: changing a saved job’s time, one-time jobs, a job that continues one session, and schedules the agent creates itself.
 
 Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
 
@@ -584,7 +584,7 @@ Portable tests only.
 - A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
 - Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
 - Job alerts follow the channel’s alert setting and quiet hours, through the same `ComputerNotice.notification` plan as computer tasks (#105), with the shared fixed text. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
-- Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
+- Starting a job leaves channel alerts unchanged. The default is **In Blot only**.
 - Unverified: the Simulator interface for any of this.
 
 ## Let a hosted job read from a connected server through an OpenAI vault
@@ -3037,4 +3037,5 @@ Still unverified: everything listed under the earlier passes, plus notification 
 - The sign-in sheet’s **What is sent** is in plain words; Settings → Privacy keeps the full list.
 - A blank request opens the editor. Repeat offers the latest eligible result; changing the request requires a successful run before it can repeat. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
 - Design review 2 and 9: site access names its task-wide scope before a neutral decline; one-off tool reads remain separate. The receipt flags omitted steps and labels the image with its own saved step, title and reported outcome, including for accessibility.
+- Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection under **Channel options → Change alerts**. Portable checks cover a failed save with an edited request and brackets in inline code.
 - Checked in light, dark and the largest Dynamic Type size. Not verified: a physical iPhone, VoiceOver, a real OpenAI key, and the **Open OpenAI** and limits links outside the Simulator.

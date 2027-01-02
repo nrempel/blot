@@ -379,7 +379,7 @@ struct ScheduleSheet: View {
             Section {
                 LabeledContent("Channel alerts", value: store.channelAlerts(for: draft.channel).label)
             } footer: {
-                Text("To change this, open Alerts on the channel page. Quiet hours still apply.")
+                Text("On the channel page, open Channel options → Change alerts. Quiet hours still apply.")
             }
         }
         Section {

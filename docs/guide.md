@@ -168,7 +168,7 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
-**Channel alerts.** Tap a channel title and open **Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
+**Channel alerts.** Tap a channel title and open **Channel options → Change alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), or **When something changes** (Needs you items plus finished results). Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
 
 Use **Quiet hours** to set a shared quiet window. Reminders and scheduled alerts that fall inside move to the end of the window. Some repeating reminders resume when you reopen Blot.
 
@@ -425,7 +425,7 @@ This is optional, unverified against OpenAI, and needs the API key from [Use a c
 2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. The latter starts with your draft if you have one, otherwise the last eligible request. If you edit the request, run it once and schedule it from the new result. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
 3. The job appears under the conversation with one status word, its schedule and the next run.
 
-A job’s finished runs also appear in the channel’s **Recent runs**. Starting a job doesn’t change alerts or ask for notification permission. To opt in, open **Alerts** on the channel page. Until you choose otherwise, updates stay in Blot.
+A job’s finished runs also appear in the channel’s **Recent runs**. **Channel alerts** shows the current setting before you start. Starting a job doesn’t change alerts or ask for notification permission. To opt in, open **Channel options → Change alerts** on the channel page. Until you choose otherwise, updates stay in Blot.
 
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 

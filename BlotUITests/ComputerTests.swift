@@ -146,11 +146,14 @@ extension BlotUITests {
         keep("schedule-sheet")
         app.swipeUp()
         XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let channelAlerts = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR value == %@", "In Blot only", "In Blot only"))
+        XCTAssertTrue(channelAlerts.firstMatch.exists)
+        keep("schedule-alerts")
         start.tap()
-        if alerts.waitForExistence(timeout: 5) { alerts.tap() }
         let state = app.staticTexts["job-state"]
-        if !state.exists { app.swipeUp() }
         XCTAssertTrue(state.waitForExistence(timeout: 10))
+        XCTAssertFalse(alerts.exists)
         app.swipeUp()
         keep("job-scheduled")
         // The server’s first manual run reports no change: a receipt and no new card.

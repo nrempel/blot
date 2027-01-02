@@ -206,7 +206,7 @@ What the documentation means for the design:
 
 When iCloud sync removes a channel that another device deleted, a job this iPhone holds there moves to the first remaining channel as Needs you. Blot then sends `DELETE /v1/agents/automations/{id}`, or `POST …/pause` if that fails, and the job says which happened until it is deleted.
 
-Not built: changing the time of a saved job (delete and create again), one-time jobs, schedules created by the agent with the `automations` tool, a job that continues one session, and a per-channel choice of which alerts to receive.
+Not built: changing the time of a saved job (delete and create again), one-time jobs, schedules created by the agent with the `automations` tool, and a job that continues one session.
 
 ## Public GitHub history
 
