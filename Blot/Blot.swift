@@ -10,6 +10,7 @@ struct BlotApp: App {
     @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
+    @State private var surfaces = LiveSurfaceController()
 
     var body: some Scene {
         let workspace = hub
@@ -44,6 +45,9 @@ struct BlotApp: App {
                         .onChange(of: store.state.selected) { _, _ in
                             if phase == .active { store.checkOnReturn() }
                         }
+                        .onReceive(store.$state) { state in
+                            if presented { surfaces.sync(store: store, state: state) }
+                        }
                         .onChange(of: GitHubConnections.scope(store), initial: true) { _, _ in
                             github.follow(store)
                         }
@@ -53,6 +57,7 @@ struct BlotApp: App {
                         ) { _ in
                             store.cancelPublicRefresh()
                             if store.responseWindow != nil { store.interrupt() }
+                            surfaces.endLiveActivities()
                         }
                         .onChange(of: phase, initial: true) { _, value in
                             if value == .active {
@@ -66,9 +71,11 @@ struct BlotApp: App {
                                 if returning { Task { await sync.sync() } }
                                 if presented { store.refreshShare() }
                                 presented = true
+                                surfaces.sync(store: store, state: store.state)
                             }
                             if value == .background && presented {
                                 store.enterBackground()
+                                if !surfaces.preview { surfaces.sync(store: store, state: store.state) }
                                 PublicRefresh.schedule(store)
                             } else if value == .inactive && presented {
                                 store.save()
@@ -76,6 +83,7 @@ struct BlotApp: App {
                         }
                 } else {
                     HistoryRecovery(hub: hub)
+                        .onAppear { surfaces.endLiveActivities() }
                 }
             }
             .modifier(IntentScene(store: store))

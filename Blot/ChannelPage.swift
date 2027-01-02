@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ChannelPage: View {
+    @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
     let reminderItem: UUID?
@@ -106,7 +107,9 @@ struct ChannelPage: View {
             }
         }
         .deferReminderNavigation(while: connectGitHub || newEntry != nil || rename || erasure != nil)
-        .sheet(isPresented: $connectGitHub) { GitHubConnect(channel: nil, reconnecting: nil) }
+        .navigationDestination(isPresented: $connectGitHub) {
+            GitHubConnect(channel: nil, reconnecting: nil)
+        }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
@@ -151,7 +154,7 @@ struct ChannelPage: View {
         let showReminders =
             !store.tour && !store.sourceTour
             && (!channel.turns.isEmpty || !entries.followUps.isEmpty)
-        if !rows.isEmpty || !entries.completed.isEmpty || showReminders {
+        if !rows.isEmpty || !entries.completed.isEmpty || showReminders || !store.sourceTour {
             Section("Looking after") {
                 ForEach(rows) { row in
                     switch row {
@@ -195,6 +198,9 @@ struct ChannelPage: View {
                 }
                 if showReminders {
                     NavigationLink("Reminders") { ChannelReminders() }
+                }
+                if !store.sourceTour {
+                    NavigationLink("Routines") { ChannelRoutines() }.accessibilityIdentifier("routines")
                 }
             }
         }
@@ -341,6 +347,7 @@ struct ChannelPage: View {
                 }
             }
             GitHubAccountsSection(connecting: $connectGitHub)
+            if !store.tour { MicrosoftConnection() }
             if !store.tour && !store.sourceTour {
                 NavigationLink("Your servers") { ConnectionList() }
                     .accessibilityIdentifier("your-servers")
@@ -384,7 +391,7 @@ struct ChannelPage: View {
             channel.snapshotJob != nil && channel.snapshotProgress?.preview == nil
             ? " The browser on your computer can still run. Stop it first or keep the job ID." : ""
         return
-            "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, notes and preferences? Data already sent to other services remains."
+            "Stop local work and erase this channel’s messages, drafts, saved workers, routines, evidence, notes and preferences? Data already sent to other services remains."
             + sync.erasureNote + browserWarning
     }
 }
@@ -416,6 +423,13 @@ private struct WritingPreferenceRow: View {
                     Button("Save") { save(draft ?? "") }
                         .disabled((draft ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+            } else if forgetting {
+                Text("Forget this writing preference?")
+                HStack {
+                    Button("Cancel") { forgetting = false }
+                    Spacer()
+                    Button("Forget", role: .destructive) { save("") }
+                }
             } else {
                 HStack {
                     Text(store.channel.preference)
@@ -435,9 +449,6 @@ private struct WritingPreferenceRow: View {
         }
         .buttonStyle(.borderless)
         .deferReminderNavigation(while: adding || draft != nil || forgetting)
-        .confirmationDialog("Forget this writing preference?", isPresented: $forgetting) {
-            Button("Forget", role: .destructive) { save("") }
-        }
     }
 
     private func save(_ value: String) {
@@ -446,6 +457,7 @@ private struct WritingPreferenceRow: View {
             adding = false
             draft = nil
             issue = nil
+            forgetting = false
         } catch { issue = error.localizedDescription }
     }
 }

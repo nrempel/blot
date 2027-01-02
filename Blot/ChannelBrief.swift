@@ -8,12 +8,23 @@ struct ChannelFollowUpRow: View {
     let open: (UUID) -> Void
     let close: () -> Void
     let edit: (BriefItem) -> Void
-    @State private var alert: BriefItem?
-    @State private var calendarDraft: CalendarDraft?
+    @State private var presentation: FollowUpPresentation?
     @State private var checking: BriefItem?
     @State private var busy = false
     @State private var failed = false
     private var channel: Channel { store.channel }
+
+    private enum FollowUpPresentation: Identifiable {
+        case reminder(BriefItem)
+        case calendar(CalendarDraft)
+
+        var id: UUID {
+            switch self {
+            case .reminder(let item): item.reminderID
+            case .calendar(let draft): draft.id
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -21,38 +32,30 @@ struct ChannelFollowUpRow: View {
         }
         .buttonStyle(.borderless)
         .id(item.id)
-        .deferReminderNavigation(while: alert != nil || calendarDraft != nil || checking != nil)
-        .sheet(item: $calendarDraft) { draft in
-            CalendarEventEditor(draft: draft) { outcome in
-                guard calendarDraft?.id == draft.id else { return }
-                calendarDraft = nil
-                if let outcome {
-                    failed = !store.resolveCalendarDraft(
-                        draft.id, item: draft.item.id, in: draft.channel, as: outcome)
-                }
-            }.interactiveDismissDisabled()
-        }
-        .confirmationDialog(
-            "Did you find the event in Calendar?",
-            isPresented: Binding(get: { checking != nil }, set: { if !$0 { checking = nil } }),
-            titleVisibility: .visible, presenting: checking
-        ) { item in
-            Button("I found it") { reconcile(item, as: .found) }
-            Button("I checked and it’s missing") { reconcile(item, as: .absent) }
-            Button("Later", role: .cancel) {}
-        } message: { item in
-            Text(item.description + "\nCheck Calendar first to avoid a duplicate.")
-        }
-        .sheet(item: $alert) { item in
-            ReminderSheet(
-                id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
-                initial: item.due)
+        .deferReminderNavigation(while: presentation != nil || checking != nil)
+        .sheet(item: $presentation) { action in
+            switch action {
+            case .reminder(let item):
+                ReminderSheet(
+                    id: item.reminderID, prompt: item.text, channel: channel.name, previewOnly: store.tour,
+                    initial: item.due)
+            case .calendar(let draft):
+                CalendarEventEditor(draft: draft) { outcome in
+                    guard presentation?.id == draft.id else { return }
+                    presentation = nil
+                    if let outcome {
+                        failed = !store.resolveCalendarDraft(
+                            draft.id, item: draft.item.id, in: draft.channel, as: outcome)
+                    }
+                }.interactiveDismissDisabled()
+            }
         }
         .alert("Finish your current draft first", isPresented: $busy) { Button("OK") {} }
         .alert("Couldn’t save the change", isPresented: $failed) { Button("OK") {} }
     }
 
     private func reconcile(_ item: BriefItem, as outcome: Store.CalendarOutcome) {
+        checking = nil
         guard let receipt = item.calendarReceipt else { return }
         failed = !store.resolveCalendarDraft(receipt.id, item: item.id, in: channel.id, as: outcome)
     }
@@ -90,14 +93,14 @@ struct ChannelFollowUpRow: View {
                         item.calendarReceipt == nil, let due = item.due, due > .now
                     {
                         Button {
-                            guard calendarDraft == nil,
+                            guard presentation == nil,
                                 let draft = CalendarDraft(channel: channel.id, item: item),
                                 store.beginCalendarDraft(draft)
                             else {
                                 failed = true
                                 return
                             }
-                            calendarDraft = draft
+                            presentation = .calendar(draft)
                         } label: {
                             Image(systemName: "calendar.badge.plus")
                                 .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -107,7 +110,7 @@ struct ChannelFollowUpRow: View {
                             "Review the title, time and destination before adding an event.")
                     }
                     Button {
-                        alert = item
+                        presentation = .reminder(item)
                     } label: {
                         Image(systemName: "bell")
                             .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
@@ -174,8 +177,15 @@ struct ChannelFollowUpRow: View {
             }
             if let receipt = item.calendarReceipt {
                 if receipt.status == .unconfirmed {
-                    Button(receipt.label, systemImage: "questionmark.circle") { checking = item }
-                        .font(.subheadline).frame(minHeight: 44)
+                    if checking != nil {
+                        Text("Check Calendar first to avoid a duplicate.").font(.footnote)
+                        Button("I found it") { reconcile(item, as: .found) }
+                        Button("I checked and it’s missing") { reconcile(item, as: .absent) }
+                        Button("Later") { checking = nil }
+                    } else {
+                        Button(receipt.label, systemImage: "questionmark.circle") { checking = item }
+                            .font(.subheadline).frame(minHeight: 44)
+                    }
                 } else {
                     Label(receipt.label, systemImage: "calendar.badge.checkmark")
                         .font(.caption).foregroundStyle(.secondary)

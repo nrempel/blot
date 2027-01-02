@@ -224,9 +224,21 @@ struct AnswerReview: View {
     @State private var exporting = false
     @State private var failure = false
     @State private var document: AnswerFile?
-    @State private var capture: AnswerCapture?
-    @State private var outline: AnswerCapture?
-    @State private var reminder: Revisit?
+    @State private var action: AnswerAction?
+
+    private enum AnswerAction: Identifiable {
+        case capture(AnswerCapture)
+        case outline(AnswerCapture)
+        case reminder(Revisit)
+
+        var id: String {
+            switch self {
+            case .capture: "capture"
+            case .outline: "outline"
+            case .reminder: "reminder"
+            }
+        }
+    }
 
     var body: some View {
         Group {
@@ -244,20 +256,21 @@ struct AnswerReview: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .deferReminderNavigation(
-            while: capture != nil || outline != nil || reminder != nil || exporting || failure
-        )
-        .sheet(item: $reminder) { review in
-            if case .generation(let generation) = review.choice?.version {
-                ReminderSheet(
-                    id: review.id, prompt: review.turn.prompt, channel: review.name,
-                    previewOnly: false, generation: generation)
-            }
-        }
-        .sheet(item: $capture) { AnswerCaptureSheet(capture: $0, search: search) }
-        .sheet(item: $outline) { selection in
-            if let item = selection.outline {
-                BriefEditor(channelID: selection.route.channel, item: item, answer: selection)
+        .deferReminderNavigation(while: action != nil || exporting || failure)
+        .sheet(item: $action) { action in
+            switch action {
+            case .reminder(let review):
+                if case .generation(let generation) = review.choice?.version {
+                    ReminderSheet(
+                        id: review.id, prompt: review.turn.prompt, channel: review.name,
+                        previewOnly: false, generation: generation)
+                }
+            case .capture(let selection):
+                AnswerCaptureSheet(capture: selection, search: search)
+            case .outline(let selection):
+                if let item = selection.outline {
+                    BriefEditor(channelID: selection.route.channel, item: item, answer: selection)
+                }
             }
         }
         .fileExporter(
@@ -380,17 +393,17 @@ struct AnswerReview: View {
                                 }
                                 if case .generation = answer.id {
                                     Button("Remind me about this version", systemImage: "bell") {
-                                        reminder = proposal
+                                        action = .reminder(proposal)
                                     }
                                     .accessibilityIdentifier("remind-answer-version")
                                 }
                             }
                             Button("Make a follow-up", systemImage: "calendar.badge.plus") {
-                                capture = selection
+                                action = .capture(selection)
                             }
                             if selection.outline != nil {
                                 Button("Keep this outline", systemImage: "list.bullet.indent") {
-                                    outline = selection
+                                    action = .outline(selection)
                                 }
                                 .accessibilityIdentifier("keep-answer-outline")
                             }
@@ -535,7 +548,10 @@ struct TextComparisonReview: View {
                 Section {
                     Text(verbatim: draft.isEmpty ? TextComparison.question : draft)
                         .textSelection(.enabled)
-                    Toggle("Include both saved texts", isOn: $full)
+                    Picker("Include", selection: $full) {
+                        Text("First difference").tag(false)
+                        Text("Both saved texts").tag(true)
+                    }
                 } header: {
                     Text("Draft in " + store.channel.name)
                 }
