@@ -300,6 +300,16 @@ Pausing stops any automatic check in progress. The next eligible read starts fro
 
 If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
+### Let a computer task read from a connected server
+
+This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Your servers**. It has not been checked against OpenAI’s live service.
+
+Open the account under **Your servers** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in your own OpenAI API project. The one on your iPhone stays there.
+
+Nothing uses it yet. When you start a task from **Use a computer…**, switch the server on under **Let this task read from**. The card then says which server the task can read from.
+
+Turn the switch off to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Your servers** so you can try again.
+
 ## Return to a decision
 
 **Since you left** shows what finished while you were in another channel or reading a different thread. Tap a single update to open its thread. When several updates are waiting, tap the summary to see them grouped by request, with each task’s status and time. Tap a follow-up to open that entry in the brief.

@@ -434,6 +434,8 @@ private func demand(_ condition: Bool, _ message: String) {
     demand(
         ready.steps.first?.title == "Opened example.com" && ready.steps.first?.shot != nil, "step evidence")
     demand(ready.files.first?.name == "hours.csv", "artifact listed")
+    // The notice is posted from its own task.
+    await wait { notices.all.last == ComputerNotice(task: id, state: .ready) }
     demand(notices.all.last == ComputerNotice(task: id, state: .ready), "ready notice")
     await second.download(id, file: "art_1")
     demand(second.task(id)?.files.first?.saved != nil && files.names.count == 2, "file and screenshot saved")

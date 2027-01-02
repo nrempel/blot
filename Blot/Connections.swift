@@ -107,7 +107,7 @@ struct ConnectionList: View {
                     .accessibilityIdentifier("add-server")
             } footer: {
                 Text(
-                    "Blot connects from this iPhone straight to the server, using sign-in the server publishes. Read-only tools only. Blot doesn’t use these servers in conversations yet, so nothing from them is sent to OpenAI."
+                    "Blot connects from this iPhone straight to the server, using sign-in the server publishes. Read-only tools only. Blot doesn’t use these servers in conversations yet. A computer task on OpenAI reads from one only after you turn on Use in background jobs for it."
                 )
             }
         }
