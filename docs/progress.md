@@ -2890,6 +2890,15 @@ Launch screenshots bound when a control became visible, not when it became respo
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
 
+## Connections and the + sheet put personal sources first
+
+**Simulator-only.** Fixes P0-1, P0-2, P1-7 and P1-14 from the [product pass](research/product-pass-2027-01-02.md).
+
+- **One directory.** **Settings → Connections** and a channel’s **Channel options → Connections** now open the same page for the open channel: **On this iPhone** (Calendar, Reminders) with **Turn on**, then **Accounts** as equal rows for Google Calendar, Gmail, Microsoft 365, GitHub and the servers in `Blot/Directory.json`, then **Advanced** (a server by address, the OpenAI API key and any background sign-in left to remove). A provider without a client ID is hidden, with one Debug-only footnote. Connecting GitHub from the list uses the account in the open channel, as Google and Microsoft already did. A reviewed server is still bound only on its account’s page, and the footer says conversations don’t use those servers yet.
+- **The + sheet.** **Photo library** attaches the picked picture through the same preparation as **Camera**. **Paste a link** puts a copied web address in the draft. **Public GitHub** and **OpenAI Docs** move to **More** unless the draft links to one or the channel uses GitHub. **Keep going when I close Blot** needs a draft.
+- **Checked on an iPhone 17 Simulator (iOS 27.0)** in light mode, dark mode and the largest text size with fictional Google and Microsoft servers: `testConnectionsLeadWithThisIPhone`, `testConnectorRowConnectsForThisChannel`, `testAddSheetLeadsWithPersonalSources`.
+- **Unverified:** any real Google, Microsoft, GitHub, Linear or Sentry sign-in from these rows; Gmail’s row, which no test server turns on; spoken VoiceOver; a physical iPhone.
+
 ## Personal-tour screenshot refresh
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
