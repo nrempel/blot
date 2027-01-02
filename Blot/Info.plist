@@ -17,7 +17,7 @@
     <key>BlotCloudContainer</key>
     <string>$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Blot uses your microphone for on-device speech recognition during voice conversations.</string>
+    <string>Talk with Blot or dictate into a draft. Your voice is recognized on this iPhone and Blot saves no audio.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).public-history</string>
