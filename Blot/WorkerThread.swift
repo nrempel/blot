@@ -405,7 +405,7 @@ struct WorkerThread: View {
                 if demoReconnect {
                     Text("Demo only. There is nothing to reconnect in the tour.").font(.footnote)
                 }
-            }.padding(.top, 6)
+            }.padding(.top, 6).padding(.bottom, typeSize.isAccessibilitySize ? 52 : 0)
         } else {
             if worker.phase == .blocked || worker.phase == .paused {
                 Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
@@ -429,7 +429,7 @@ struct WorkerThread: View {
         .buttonStyle(.borderedProminent).tint(.primary)
         .accessibilityIdentifier("reconnect-access")
         Button("Skip this part") { store.resolve(worker, in: route.turn) }
-            .buttonStyle(.plain).frame(minHeight: 44)
+            .buttonStyle(.plain).foregroundStyle(.primary).frame(minHeight: 44)
             .accessibilityIdentifier("skip-part")
             .accessibilityHint("Closes this part without sending another request")
     }

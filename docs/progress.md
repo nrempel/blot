@@ -3023,3 +3023,11 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
+
+## Conversation product pass — Simulator-only
+
+On the iPhone 17 Simulator, checked the single Channels button, General and new-channel starters, answer menu and More, Working and Stopped rows, lost-access choices and Settings after switching channels. Reviewed fictional tour and local test-server screens in light mode, dark mode and at the largest accessibility text size. Long menus and transcripts can require scrolling at that size.
+
+The fake server required both messages and the partial answer to produce the follow-up. Relaunch showed one copy of each message. Stopping without sending kept the draft; the usage notice appeared under How this was made, not as a second failure. Settings opened Connections after returning through Channels from Studio and General.
+
+Not verified on a physical iPhone, with live ChatGPT streaming or with an expired live account. The tour demonstrates the recovery choices without connecting to a service.
