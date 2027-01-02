@@ -191,6 +191,8 @@ struct Channel: Codable, Identifiable {
     var deviceData: DeviceDataGrant?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Where this channel may publish after review. See GitHubWriteAccess.swift.
+    var writeAccess: GitHubWriteBinding?
     /// Saved instructions a trigger can start, and what happened each time. See RoutineTrigger.swift.
     var routines: [SavedRoutine]?
     var routineRuns: [RoutineRun]?
