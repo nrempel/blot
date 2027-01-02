@@ -412,14 +412,6 @@ protocol OAuthVault: AnyObject {
     func keys() throws -> [String]
 }
 
-final class MemoryVault: OAuthVault {
-    var items = [String: Data]()
-    func read(_ key: String) throws -> Data? { items[key] }
-    func write(_ key: String, _ value: Data) throws { items[key] = value }
-    func remove(_ key: String) throws { items[key] = nil }
-    func keys() throws -> [String] { items.keys.sorted() }
-}
-
 /// Discovery, registration, exchange, refresh and revocation. One actor
 /// serializes every read-modify-write of stored credentials.
 actor OAuthConnections {
@@ -505,6 +497,7 @@ actor OAuthConnections {
         var described: [String: Any]?
         for place in places {
             guard let data = try await fetch(place) else { continue }
+            guard data.count <= 65_536, Untrusted.withinDepth(data) else { throw OAuthFailure.invalid }
             described = OAuthText.object(data)
             break
         }

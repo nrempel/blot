@@ -218,7 +218,6 @@ struct AccountPicker: View {
             await reloadProfiles()
             loading = false
         }
-        .sheet(item: $login.browser, onDismiss: login.dismissed) { $0.ignoresSafeArea() }
         .confirmationDialog(
             "Stop local work and sign out? Paused tasks and earlier answers stay on this iPhone.",
             isPresented: $signingOutCurrent, titleVisibility: .visible
