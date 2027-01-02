@@ -150,6 +150,7 @@ struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
     var selectedModel: String?
+    var selectedProvider: String?
     var pinned = false
     var savedItems: [BriefItem]? {
         didSet {

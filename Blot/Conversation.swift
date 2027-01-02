@@ -149,6 +149,10 @@ struct Conversation: View {
                                 reviewSource: { router.present(.source()) }
                             ).id(id)
                         }
+                    case .addProviderKey(let provider):
+                        AddProviderKeyView(provider: provider) {
+                            if !router.path.isEmpty { router.path.removeLast() }
+                        }
                     case .worker(let route):
                         WorkerThread(route: route) {
                             if store.identityMismatch {
@@ -166,35 +170,7 @@ struct Conversation: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showSidebar()
-                        } label: {
-                            InkCountDrop(count: attention.needsYou.count)
-                        }
-                        .accessibilityLabel("Channels")
-                        .accessibilityValue("\(attention.needsYou.count) need you")
-                        .accessibilityIdentifier("channels")
-                    }
-                    ToolbarItem(placement: .principal) {
-                        Button {
-                            showChannelPage()
-                        } label: {
-                            HStack(spacing: 5) {
-                                if channel.id != store.state.channels.first?.id {
-                                    ChannelSeal(id: channel.id, name: channel.name, size: 25)
-                                }
-                                Text(channel.name + ((store.tour || store.sourceTour) ? " · Tour" : "")).font(
-                                    .headline
-                                ).lineLimit(
-                                    1)
-                                Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(
-                                    .secondary
-                                ).accessibilityHidden(true)
-                            }
-                        }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
-                            "details")
-                    }
+                    conversationToolbar(needsYouCount: attention.needsYou.count)
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { composer }
         }
@@ -278,7 +254,7 @@ struct Conversation: View {
         router.dismiss()
     }
 
-    private func showChannelPage(item: UUID? = nil) {
+    func showChannelPage(item: UUID? = nil) {
         focused = false
         router.path = [.channelPage(channel.id, item: item)]
     }
@@ -554,7 +530,7 @@ struct Conversation: View {
             }
     }
 
-    private func showSidebar(toggling: Bool = true) {
+    func showSidebar(toggling: Bool = true) {
         focused = false
         if horizontalSizeClass == .regular {
             columnVisibility = toggling && columnVisibility == .all ? .detailOnly : .all

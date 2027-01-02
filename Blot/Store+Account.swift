@@ -302,14 +302,20 @@ extension Store {
             && availableModel(in: channel) == nil
     }
 
-    func chooseModel(_ slug: String?) {
-        guard !locked, !loading, !identityMismatch, !suspended, label != nil,
-            !models.isEmpty,
-            slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
-        else { return }
+    func chooseModel(_ slug: String?, provider: ProviderID = .chatgpt) {
+        guard !locked else { return }
+        if provider == .chatgpt {
+            guard !loading, !identityMismatch, !suspended, label != nil,
+                !models.isEmpty,
+                slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
+            else { return }
+        } else {
+            guard let slug, !slug.isEmpty else { return }
+        }
         var next = state
         guard let index = next.channels.firstIndex(where: { $0.id == channel.id }) else { return }
         next.channels[index].selectedModel = slug
+        next.channels[index].selectedProvider = provider == .chatgpt ? nil : provider.rawValue
         guard checkpointState(next) else {
             scheduleSave()
             return

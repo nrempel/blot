@@ -81,17 +81,20 @@ extension BlotUITests {
         XCTAssertTrue(settings.waitForExistence(timeout: 8))
         settings.tap()
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["ChatGPT account"].isHittable)
+        XCTAssertTrue(app.staticTexts["Accounts"].isHittable)
         XCTAssertTrue(app.buttons["plan-model"].exists)
         XCTAssertTrue(app.staticTexts["Using ChatGPT plan · Manage usage"].isHittable)
         XCTAssertTrue(app.staticTexts["Privacy"].isHittable)
         XCTAssertTrue(app.staticTexts["About"].isHittable)
-        app.staticTexts["ChatGPT account"].tap()
+        app.staticTexts["Accounts"].tap()
+        XCTAssertTrue(app.navigationBars["Accounts"].waitForExistence(timeout: 8))
+        app.buttons["chatgpt-manage"].tap()
         XCTAssertTrue(
             app.staticTexts["Real ChatGPT accounts aren’t available in the fictional tour."]
                 .waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Sign out"].exists)
-        app.navigationBars["ChatGPT accounts"].buttons["Settings"].tap()
+        app.navigationBars["ChatGPT accounts"].buttons.firstMatch.tap()
+        app.navigationBars["Accounts"].buttons.firstMatch.tap()
         app.staticTexts["Connections"].tap()
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["connector-github"].exists)
@@ -102,7 +105,7 @@ extension BlotUITests {
         app.buttons["connections-advanced"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["add-server"].exists)
-        XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
+        XCTAssertFalse(app.staticTexts["OpenAI API key (optional)"].exists)
         XCTAssertFalse(app.buttons["Add API key"].exists)
     }
 
