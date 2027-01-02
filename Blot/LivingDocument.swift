@@ -374,9 +374,16 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
         var heading = ""
         var body = [String]()
         var fenced = false
+        var boldLine: String?
         func close() {
-            let text = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            var text = body.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             body = []
+            // A bold line with nothing under it is a sentence, not a heading.
+            if text.isEmpty, let line = boldLine {
+                let previous = sections.popLast()
+                heading = previous?.heading ?? ""
+                text = [previous?.body ?? "", line].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            }
             guard !text.isEmpty || !heading.isEmpty else { return }
             sections.append(
                 DocumentSection(heading: heading, body: text, citations: citations(in: text, now: now)))
@@ -391,6 +398,7 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
                 }
                 close()
                 heading = found.text
+                boldLine = found.bold ? line.trimmingCharacters(in: .whitespaces) : nil
             } else {
                 body.append(line)
             }
@@ -399,20 +407,20 @@ struct LivingDocument: Codable, Equatable, Identifiable, Sendable {
         return (title, unique(sections))
     }
 
-    private static func heading(_ line: String) -> (level: Int, text: String)? {
+    private static func heading(_ line: String) -> (level: Int, text: String, bold: Bool)? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         let marks = trimmed.prefix { $0 == "#" }.count
         if (1...6).contains(marks), trimmed.dropFirst(marks).first == " " {
             let text = DocumentDiff.plain(String(trimmed.dropFirst(marks)))
                 .trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-            return text.isEmpty ? nil : (marks, String(text.prefix(80)))
+            return text.isEmpty ? nil : (marks, String(text.prefix(80)), false)
         }
         if trimmed.count > 4, trimmed.count <= 84, trimmed.hasPrefix("**"), trimmed.hasSuffix("**"),
             !trimmed.dropFirst(2).dropLast(2).contains("*")
         {
             let text = trimmed.dropFirst(2).dropLast(2).trimmingCharacters(
                 in: CharacterSet(charactersIn: ": "))
-            return text.isEmpty ? nil : (2, text)
+            return text.isEmpty ? nil : (2, text, true)
         }
         return nil
     }

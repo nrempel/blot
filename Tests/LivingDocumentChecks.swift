@@ -48,6 +48,11 @@ struct LivingDocumentChecks {
         assert(DocumentDiff.plain("-5") == "-5" && DocumentDiff.plain("  - **Gate** 5") == "Gate 5")
         assert(DocumentDiff.plain("+5") != DocumentDiff.plain("-5"))
 
+        let bold = LivingDocument.parse("**The flight now leaves at 9.**", now: start).sections
+        assert(bold.map(\.heading) == [""] && bold.map(\.body) == ["**The flight now leaves at 9.**"])
+        let mixed = LivingDocument.parse("**Flights**\nTAP 9:00\n\n**Book soon.**", now: start).sections
+        assert(mixed.map(\.heading) == ["Flights"] && mixed[0].body == "TAP 9:00\n\n**Book soon.**")
+
         // No change: a dated receipt, the same version, and a separate checked time.
         assert(doc.propose(" no change. ", now: later(4)) == .noChanges)
         assert(doc.propose(answer, now: later(5)) == .noChanges)
