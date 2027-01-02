@@ -122,7 +122,7 @@ struct LivingDocumentPage: View {
             List {
                 status(document)
                 if !document.held.isEmpty { held(document) }
-                if let changes {
+                if let changes, changes.to == document.version {
                     Section("What changed") { DocumentChanges(diff: changes) }
                 }
                 ForEach(document.sections) { section in
@@ -152,13 +152,8 @@ struct LivingDocumentPage: View {
                 store.settleDocuments()
                 store.changeDocument(id) { $0.markViewed() }
             }
-            .onChange(of: document.version) { old, new in
-                // An update that lands while the page is open is shown as a change, not swapped in silently.
-                if document.latest.author == .agent, let diff = document.diff(for: new), !diff.isEmpty,
-                    new == old + 1
-                {
-                    changes = diff
-                }
+            .onChange(of: document.version) { old, _ in
+                changes = document.changesSinceViewing(old)
                 store.changeDocument(id) { $0.markViewed() }
             }
         } else {
