@@ -574,6 +574,12 @@ private func checkScheduleModel() {
             && store.routines(in: home).first { $0.id == job.id }?.receipts.map(\.id)
                 == routine?.receipts.map(\.id),
         "with stable IDs in the channel’s recent runs")
+    let missed = ComputerSchedule.Receipt(
+        id: "missed-1", started: .now, finished: .now, seen: .now, outcome: .missed)
+    demand(
+        missed.routine(job: job.id)?.id != missed.routine(job: UUID())?.id
+            && missed.routine(job: job.id)?.id == missed.routine(job: job.id)?.id,
+        "two jobs that missed the same time keep separate receipts")
     // Starting the job turned on the channel’s alerts for changes. In Blot only silences them.
     demand(store.channelAlerts(for: home) == .whenSomethingChanges, "alerts follow the channel’s setting")
 

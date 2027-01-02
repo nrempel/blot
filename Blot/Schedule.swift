@@ -691,7 +691,8 @@ struct StraySchedule: Identifiable, Equatable, Sendable {
 
 extension ComputerSchedule.Receipt {
     /// The same run in the log every routine shares. A run still under way has none.
-    var routine: RoutineReceipt? {
+    /// `job` keeps two jobs’ runs apart: a missed run is named only by its time.
+    func routine(job: UUID) -> RoutineReceipt? {
         let result: RoutineReceipt.Outcome
         switch outcome {
         case .waiting, .working, .needsYou, .paused: return nil
@@ -702,7 +703,7 @@ extension ComputerSchedule.Receipt {
         }
         // The run’s ID is text. The shared log wants a stable UUID for it.
         var halves: [UInt64] = [0xcbf2_9ce4_8422_2325, 0x8422_2325_cbf2_9ce4]
-        for byte in id.utf8 {
+        for byte in (job.uuidString + id).utf8 {
             halves[0] = (halves[0] ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
             halves[1] = (halves[1] &+ UInt64(byte)) &* 0x0000_0100_0000_01b3 ^ (halves[1] >> 29)
         }
@@ -726,7 +727,7 @@ extension Routine {
             paused: job.hold != nil || job.stranded != nil,
             alerts: muted ? .inBlotOnly : .whenSomethingChanges,
             trigger: .remoteSchedule(jobID: job.automation), runner: .openAIAgent(jobID: job.automation),
-            receipts: job.receipts.compactMap(\.routine))
+            receipts: job.receipts.compactMap { $0.routine(job: job.id) })
     }
 }
 
