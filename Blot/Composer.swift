@@ -458,10 +458,11 @@ extension Conversation {
             }
         } else if let purpose = store.microsoftOffer {
             MicrosoftOfferBar(purpose: purpose) { router.present(.microsoft(channel.id)) }
+        } else if store.gmailOffer {
+            // A draft that names Gmail gets Gmail first, even when it also mentions meetings.
+            GmailOfferBar { router.present(.gmail(channel.id)) }
         } else if store.googleOffer {
             GoogleOfferBar { router.present(.google(channel.id)) }
-        } else if store.gmailOffer {
-            GmailOfferBar { router.present(.gmail(channel.id)) }
         } else if channel.needsFollowUpReview && !channel.requestsStop {
             Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                 focused = false
