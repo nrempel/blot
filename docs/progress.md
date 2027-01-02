@@ -3057,6 +3057,10 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
 
+## 2027-01-02 · Change-only requests after a result
+
+The reminder fallback asks for explicit acceptance and links the saved date and Edit to the posted proposal. Portable tests cover cancellation, relaunch, ordinary reminders and the public GitHub check path. Strict Swift lint and project checks passed. The local Linux run passed RoutineChecks before the known WebPageChecks ISO-8859-1 assertion. Simulator verification pending. No device or notification delivery test.
+
 ## Household approval in the personal tour
 
 **Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.

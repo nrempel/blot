@@ -176,25 +176,33 @@ extension View {
     }
 }
 
-private struct SavedReminder: Codable {
-    let what: String
-    let schedule: ReminderSchedule
-    let version: String?
+struct ReminderProposalAction: View {
+    @EnvironmentObject private var store: Store
+    let turn: Turn
+    let review: () -> Void
+    @AppStorage private var records: Data?
 
-    @MainActor static func key(for store: Store) -> String {
-        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(store.channel.id)"
+    init(turn: Turn, key: String, review: @escaping () -> Void) {
+        self.turn = turn
+        self.review = review
+        _records = AppStorage(key)
     }
 
-    static func load(_ key: String) -> [UUID: Self] {
-        UserDefaults.standard.data(forKey: key)
-            .flatMap { try? JSONDecoder().decode([UUID: Self].self, from: $0) } ?? [:]
-    }
-
-    static func set(_ value: Self?, id: UUID, key: String) {
-        var reminders = load(key)
-        reminders[id] = value
-        if let data = try? JSONEncoder().encode(reminders) {
-            UserDefaults.standard.set(data, forKey: key)
+    var body: some View {
+        if let saved = SavedReminder.decode(records).first(where: { $0.value.proposalID == turn.id }) {
+            if store.channel.turns.contains(where: { $0.id == saved.key }) {
+                Text("Reminder set · " + saved.value.schedule.summary)
+                Button("Edit", action: review).frame(minHeight: 44)
+                    .accessibilityIdentifier("edit-proposal-reminder")
+            } else {
+                Text("Reminder removed. The original answer is unavailable.")
+            }
+        } else {
+            if RoutineSummary.onlyOnChange(turn.prompt) {
+                Text("I can’t check for changes here. I can offer a reminder instead.")
+            }
+            Button("Review reminder", action: review).frame(minHeight: 44)
+                .accessibilityIdentifier("review-local-proposal")
         }
     }
 }
@@ -208,6 +216,7 @@ struct ReminderSheet: View {
     let previewOnly: Bool
     private let due: Date?
     private let proposal: RecurringRevisit?
+    @State private var savedProposalID: UUID?
     @State private var version: String?
     @State private var what: String
     @State private var date: Date
@@ -229,7 +238,7 @@ struct ReminderSheet: View {
         self.proposal = proposal
         due = initial
         let now = Date.now
-        _what = State(initialValue: prompt)
+        _what = State(initialValue: proposal?.requiresSubstitution == true ? "Revisit this answer" : prompt)
         _version = State(initialValue: (generation ?? proposal?.sample.options.first?.generation)?.uuidString)
         _zone = State(initialValue: proposal?.timeZone ?? .current)
         _frequency = State(initialValue: proposal?.frequency ?? .once)
@@ -262,6 +271,14 @@ struct ReminderSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if proposal?.requiresSubstitution == true {
+                    Section {
+                        Text("I can’t check for changes here. A reminder comes due even if nothing changes.")
+                        Text(schedule.summary).font(.headline)
+                        Button(schedule.substitutionTitle) { Task { await save() } }
+                            .disabled(!canSave)
+                    }
+                }
                 Section {
                     TextField("What", text: $what, axis: .vertical)
                         .lineLimit(1...4)
@@ -278,6 +295,10 @@ struct ReminderSheet: View {
                             Text(choice.rawValue).tag(choice)
                         }
                     }
+                    .onChange(of: frequency) { previous, current in
+                        guard current == .once, date <= .now else { return }
+                        date = ReminderSchedule(date: date, frequency: previous, zone: zone).nextDate
+                    }
                 } footer: {
                     Text("Opens Blot. Doesn't run by itself.")
                 }
@@ -289,8 +310,10 @@ struct ReminderSheet: View {
                     if let pinned = store.reminderReview(id, version: version),
                         let selected = pinned.selectedVersion
                     {
-                        Text("Version \(selected.number) · " + selected.worker.title).foregroundStyle(
-                            .secondary)
+                        if proposal == nil {
+                            Text("Version \(selected.number) · " + selected.worker.title).foregroundStyle(
+                                .secondary)
+                        }
                     } else {
                         Text("This version is unavailable.").foregroundStyle(.secondary)
                     }
@@ -315,12 +338,17 @@ struct ReminderSheet: View {
                     Button("Cancel") { dismiss() }.disabled(saving)
                         .accessibilityIdentifier(previewOnly ? "Close" : "reminder-cancel")
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save() } }.disabled(!canSave)
+                if proposal?.requiresSubstitution != true {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { Task { await save() } }.disabled(!canSave)
+                    }
                 }
             }
             .interactiveDismissDisabled(saving)
             .task { await load() }
+            .onDisappear {
+                if let proposal { store.closeReminderReview(proposal) }
+            }
         }
     }
 
@@ -330,6 +358,7 @@ struct ReminderSheet: View {
         let key = SavedReminder.key(for: store)
         if let saved = SavedReminder.load(key)[id] {
             existing = true
+            savedProposalID = saved.proposalID
             what = saved.what
             if proposal == nil {
                 date = saved.schedule.date
@@ -364,7 +393,8 @@ struct ReminderSheet: View {
         let key = SavedReminder.key(for: store)
         let value = SavedReminder(
             what: what.trimmingCharacters(in: .whitespacesAndNewlines),
-            schedule: schedule, version: version)
+            schedule: schedule, version: version,
+            proposalID: proposal == nil ? savedProposalID : store.channel.localProposalDraft?.turn)
         let pending = trigger
         SavedReminder.set(value, id: id, key: key)
         var feedback: String?
