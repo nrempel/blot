@@ -26,6 +26,15 @@ extension GitHubWriteAccess {
     }
 }
 
+/// A Keychain in memory for the write grants.
+final class WriteVault: OAuthVault {
+    var items = [String: Data]()
+    func read(_ key: String) throws -> Data? { items[key] }
+    func write(_ key: String, _ value: Data) throws { items[key] = value }
+    func remove(_ key: String) throws { items[key] = nil }
+    func keys() throws -> [String] { items.keys.sorted() }
+}
+
 enum GitHubWriteChecks {
     static let owner = UUID()
     final class World: WriteTransport, @unchecked Sendable {
@@ -212,7 +221,7 @@ enum GitHubWriteChecks {
     }
 
     @MainActor static func access(
-        _ world: World, _ vault: MemoryVault = MemoryVault(), clock: Clock = Clock()
+        _ world: World, _ vault: WriteVault = WriteVault(), clock: Clock = Clock()
     )
         -> GitHubWriteAccess
     {
@@ -265,7 +274,7 @@ enum GitHubWriteChecks {
 
     @MainActor static func signIn() async throws {
         let world = World()
-        let vault = MemoryVault()
+        let vault = WriteVault()
         let access = Self.access(world, vault)
         world.slow = true
         let code = try await access.begin(repo: " \(repo) ")
@@ -310,10 +319,10 @@ enum GitHubWriteChecks {
 
     @MainActor static func refusals() async {
         func attempt(_ change: (World) -> Void, repo name: String = repo) async -> (
-            GitHubWriteFailure?, World, MemoryVault
+            GitHubWriteFailure?, World, WriteVault
         ) {
             let world = World()
-            let vault = MemoryVault()
+            let vault = WriteVault()
             change(world)
             let access = Self.access(world, vault)
             let problem = await failure { _ = try await connect(access, repo: name) }
@@ -364,11 +373,11 @@ enum GitHubWriteChecks {
             }
         }
         let access = GitHubWriteAccess(
-            config: GitHubWriteConfig(clientID: clientID)!, vault: MemoryVault(), transport: Redirect(lying))
+            config: GitHubWriteConfig(clientID: clientID)!, vault: WriteVault(), transport: Redirect(lying))
         ok(await failure { _ = try await access.begin(repo: repo) } == .unavailable)
         // Cancelling while waiting keeps nothing, even if GitHub grants a moment later.
         let world2 = World()
-        let vault2 = MemoryVault()
+        let vault2 = WriteVault()
         let access2 = Self.access(world2, vault2)
         let code = try! await access2.begin(repo: repo)
         world2.pending = 0
@@ -380,7 +389,7 @@ enum GitHubWriteChecks {
 
     @MainActor static func leases() async throws {
         let world = World()
-        let vault = MemoryVault()
+        let vault = WriteVault()
         let access = Self.access(world, vault)
         let account = try await connect(access)
         let me = account.identity
@@ -461,7 +470,7 @@ enum GitHubWriteChecks {
 
     @MainActor static func refresh() async throws {
         let world = World()
-        let vault = MemoryVault()
+        let vault = WriteVault()
         let clock = Clock()
         let access = Self.access(world, vault, clock: clock)
         let me = try await connect(access).identity
@@ -507,7 +516,7 @@ enum GitHubWriteChecks {
 
     @MainActor static func disconnect() async throws {
         let world = World()
-        let vault = MemoryVault()
+        let vault = WriteVault()
         let access = Self.access(world, vault)
         let finn = try await connect(access)
         world.next = .init(id: 2002, login: "rowan-example")
@@ -603,7 +612,7 @@ enum GitHubWriteChecks {
     @MainActor static func security() async throws {
         // Another ChatGPT workspace on the same iPhone never sees or uses a grant.
         let world = World()
-        let vault = MemoryVault()
+        let vault = WriteVault()
         let access = Self.access(world, vault)
         let mine = try await connect(access)
         let other = UUID()
@@ -677,7 +686,7 @@ enum GitHubWriteChecks {
         // An app given more than Issues and Pull requests is refused at sign-in and at every lease.
         for extra in ["contents", "administration", "workflows", "secrets"] {
             let world = World()
-            let vault = MemoryVault()
+            let vault = WriteVault()
             world.installs[0].permissions[extra] = "write"
             let problem = await failure { _ = try await connect(Self.access(world, vault)) }
             ok(problem == .excess && (try? vault.keys()) == [] && world.revoked.count == 2)
@@ -695,7 +704,7 @@ enum GitHubWriteChecks {
 
         // A sign-in that never expires is refused and revoked, at connect and at refresh.
         let forever = World()
-        let safe = MemoryVault()
+        let safe = WriteVault()
         forever.expiring = false
         let problem = await failure { _ = try await connect(Self.access(forever, safe)) }
         ok(problem == .permanent && (try? safe.keys()) == [] && forever.revoked == ["ghu_synthetic1"])
