@@ -321,7 +321,7 @@ struct ScheduleSheet: View {
                             + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
                     )
                     Text(
-                        "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you. Every run leaves a dated receipt here."
+                        "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you, following this channel’s alert setting and quiet hours. Starting a job turns on alerts for changes in a channel where you haven’t chosen. Every run leaves a dated receipt here."
                     )
                     Text(
                         "A run that needs a website waits for you to allow that site. Blot asks the agent only to read."

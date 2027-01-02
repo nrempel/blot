@@ -557,6 +557,26 @@ private func checkScheduleModel() {
     demand(job.receipts[2].line.hasPrefix("Couldn’t check."), "couldn’t check")
     demand(notices.value.count == 1, "a failure the person can’t fix doesn’t alert")
 
+    // The job is one of the channel’s routines: OpenAI’s clock triggers it and the shared log has its runs.
+    let home = store.state.channels[0].id
+    let routine = store.routines(in: home).first { $0.id == job.id }
+    demand(
+        routine?.trigger == .remoteSchedule(jobID: "auto_1")
+            && routine?.runner == .openAIAgent(jobID: "auto_1"),
+        "a scheduled job is a routine with a remote schedule")
+    demand(
+        routine?.receipts.map(\.outcome).sorted { $0.rawValue < $1.rawValue } == [
+            .failed, .succeeded, .unchanged,
+        ],
+        "its runs are routine receipts, and a failure is not a quiet one")
+    demand(
+        store.recentReceipts(in: home).filter { $0.outcome == .failed }.count == 1
+            && store.routines(in: home).first { $0.id == job.id }?.receipts.map(\.id)
+                == routine?.receipts.map(\.id),
+        "with stable IDs in the channel’s recent runs")
+    // Starting the job turned on the channel’s alerts for changes. In Blot only silences them.
+    demand(store.channelAlerts(for: home) == .whenSomethingChanges, "alerts follow the channel’s setting")
+
     // Three runs a day, Run now included. The fourth is refused before any request.
     let before = agents.count("POST", "/v1/agents/automations/auto_1/invocations")
     await computers.runNow(job.id)

@@ -157,6 +157,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - A schedule can outlive Blot’s record of it, after a reinstall or on another device. When the key is saved and when jobs are checked, Blot lists the key’s schedules and shows those carrying its name and a job ID that this iPhone has no job for, each with Delete. It never deletes one unasked. A schedule renamed or made elsewhere is not shown.
 - Run now waits for any check already in flight, then reads the run log itself before counting today’s runs, and starts one run per job at a time.
 - A run’s outcome is untrusted. “No changes reported” is recorded only for an explicit `Changed: no` from a completed turn with a final answer and no stated gap. Every other state is shown as a change, a request for the person or “Couldn’t check”.
+- Alerts follow the channel’s alert setting and quiet hours, like every other routine.
 - Alert text is fixed and carries no request, site, answer or job name. One notification per job replaces the earlier one.
 - A channel with a scheduled job cannot be erased until the job is deleted, because the job is the only control for a schedule that keeps billing.
 

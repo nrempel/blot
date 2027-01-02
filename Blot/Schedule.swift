@@ -689,6 +689,47 @@ struct StraySchedule: Identifiable, Equatable, Sendable {
     let paused: Bool
 }
 
+extension ComputerSchedule.Receipt {
+    /// The same run in the log every routine shares. A run still under way has none.
+    var routine: RoutineReceipt? {
+        let result: RoutineReceipt.Outcome
+        switch outcome {
+        case .waiting, .working, .needsYou, .paused: return nil
+        case .changed: result = .succeeded
+        case .unchanged: result = .unchanged
+        case .partial: result = .incomplete
+        case .failed, .skipped, .missed: result = .failed
+        }
+        // The run’s ID is text. The shared log wants a stable UUID for it.
+        var halves: [UInt64] = [0xcbf2_9ce4_8422_2325, 0x8422_2325_cbf2_9ce4]
+        for byte in id.utf8 {
+            halves[0] = (halves[0] ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+            halves[1] = (halves[1] &+ UInt64(byte)) &* 0x0000_0100_0000_01b3 ^ (halves[1] >> 29)
+        }
+        let bytes = halves.flatMap { half in (0..<8).map { UInt8(truncatingIfNeeded: half >> ($0 * 8)) } }
+        let key = UUID(
+            uuid: (
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8],
+                bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+            ))
+        return RoutineReceipt(
+            id: key, date: finished ?? started, outcome: result,
+            summary: outcome == .changed ? "Scheduled job found a change" : "Scheduled job ran")
+    }
+}
+
+extension Routine {
+    /// A scheduled job as a routine: OpenAI’s clock is the trigger and its agent the runner.
+    static func migrating(schedule job: ComputerSchedule, channelID: UUID, muted: Bool) -> Self {
+        Self(
+            id: job.id, channelID: channelID, title: "Scheduled job",
+            paused: job.hold != nil || job.stranded != nil,
+            alerts: muted ? .inBlotOnly : .whenSomethingChanges,
+            trigger: .remoteSchedule(jobID: job.automation), runner: .openAIAgent(jobID: job.automation),
+            receipts: job.receipts.compactMap(\.routine))
+    }
+}
+
 struct ScheduleDraft: Identifiable, Equatable {
     let id = UUID()
     let task: UUID
@@ -765,6 +806,11 @@ extension ComputerCenter {
             store.state.channels[place.channel].unread = true
             store.saveSoon()
         }
+        // The channel’s alert setting and quiet hours decide, as for every routine. The log keeps the run.
+        let channel = store.state.channels[place.channel].id
+        guard store.channelAlerts(for: channel).allows(kind: kind == .changed ? .changeDetected : .needsYou),
+            !store.quietHours.isQuiet(at: .now)
+        else { return }
         let notice = ComputerNotice(task: id, state: kind == .changed ? .ready : .needsYou, job: id)
         let notify = services.notify
         Task { await notify(notice) }
@@ -831,6 +877,12 @@ extension ComputerCenter {
             return "OpenAI didn’t save the schedule, so no job was created. " + failure.message
         } catch {
             // The job stays saved as sent. Its status says the outcome is unknown.
+        }
+        // The sheet promised alerts for changes. A setting the person chose is left alone.
+        if store.state.channels.first(where: { $0.id == draft.channel })?.alerts == nil,
+            store.channelAlerts(for: draft.channel) == .inBlotOnly
+        {
+            store.setChannelAlerts(.whenSomethingChanges, for: draft.channel)
         }
         scheduling = nil
         return nil

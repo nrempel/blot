@@ -569,6 +569,16 @@ Fixed and covered by portable tests only; none of this has run against OpenAI.
 - Run now waits for an in-flight check and allows one start per job at a time, so the three-a-day limit reads a fresh log.
 - Receipt links are shown only for public hosts.
 
+### Fit with routines and channel alerts (D7)
+
+Portable tests only.
+
+- A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
+- Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
+- Job alerts follow the channel’s alert setting and quiet hours. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
+- Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
+- Unverified: the Simulator interface for any of this.
+
 ## Let a hosted job read from a connected server through an OpenAI vault
 
 Stacked on the browser task above. Each account under **Your servers** has a **Background jobs** section with one row, **Use in background jobs**, off by default. It appears once an API key is connected. Opening it pushes a consent screen that names the server, the account, where the sign-in is stored, who refreshes it, the exact read-only tools a job may call, and what Blot cannot check. Then the browser opens for a second sign-in. That sign-in goes to a new [vault](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) in the person’s own OpenAI API project as one `mcp_oauth` credential (`static_bearer` when the server issues a token with no refresh and no expiry). Nothing is used until the person switches the server on for one task in the **Use a computer** sheet, which is also off by default. The session then carries `vault_ids` and one `mcp` tool with `allowed_tools`, `credential_id`, `connection_origin: "service"` and `required: true`. It never carries a token.
