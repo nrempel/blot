@@ -530,6 +530,13 @@ final class BlotUITests: XCTestCase {
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let authentication = system.alerts.containing(
+                NSPredicate(format: "label CONTAINS[c] %@", "to sign in")
+            ).firstMatch
+            if authentication.waitForExistence(timeout: 10) {
+                tapAuthenticationButton("Continue", in: authentication, through: app)
+            }
             let safari = XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")
             // The sheet and its controls may appear in different accessibility
             // trees. A page can also be replaced during the authorization redirect.
@@ -597,20 +604,19 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            // Safari uses .close. A Done button may belong to input controls.
-            // Require a unique native bar item outside the page and keyboard.
-            func closeControl() -> XCUIElement? {
+            func cancelControl() -> XCUIElement? {
                 let roots = safari.state == .runningForeground ? [safari, app] : [app]
-                let close = NSPredicate(format: "label == %@ OR identifier == %@", "Close", "Close")
+                let cancel = NSPredicate(
+                    format: "label IN %@ OR identifier IN %@", ["Cancel", "Close"], ["Cancel", "Close"])
                 for root in roots {
-                    guard !root.webViews.buttons.matching(close).firstMatch.exists,
-                        !root.alerts.buttons.matching(close).firstMatch.exists,
-                        !root.keyboards.buttons.matching(close).firstMatch.exists
+                    guard !root.webViews.buttons.matching(cancel).firstMatch.exists,
+                        !root.alerts.buttons.matching(cancel).firstMatch.exists,
+                        !root.keyboards.buttons.matching(cancel).firstMatch.exists
                     else { return nil }
                 }
                 for root in roots {
                     for bars in [root.navigationBars, root.toolbars] {
-                        let matches = bars.buttons.matching(close)
+                        let matches = bars.buttons.matching(cancel)
                         if matches.count == 1 && matches.firstMatch.isHittable {
                             return matches.firstMatch
                         }
@@ -618,12 +624,12 @@ final class BlotUITests: XCTestCase {
                 }
                 return nil
             }
-            guard let close = closeControl() else {
-                XCTFail("No accessible native Safari Close button")
+            guard let cancelSession = cancelControl() else {
+                XCTFail("No accessible native web authentication dismissal button")
                 return
             }
             print("BlotCheck browser-controls")
-            close.tap()
+            cancelSession.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.
             // The connecting indicator replaces the button until cancellation.

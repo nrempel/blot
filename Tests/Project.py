@@ -156,7 +156,7 @@ print("Portable file list and test suite registration order passed")
 
 # The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
 surface = {
-    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 34),
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 33),
     "alerts": (r"\.alert\(", 52),
     "confirmation dialogs": (r"\.confirmationDialog\(", 27),
     "toggles": (r"\bToggle\(", 45),
@@ -229,10 +229,10 @@ assert re.findall(r"-only-testing:(\S+)", handoff) == ["BlotUITests/BlotUITests/
 probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[1].split("#endif", 1)[0]
 assert "testSignedOutHandoff" in probe and "capture(" not in probe
 assert ".typeText(" not in probe.split("proceed.tap()", 1)[1]
-assert "browser.dismissButtonStyle = .close" in Path("Blot/Browser.swift").read_text()
-dismissal = probe.split("func closeControl()", 1)[1].split("close.tap()", 1)[0]
+assert "session.prefersEphemeralWebBrowserSession = false" in Path("Blot/Browser.swift").read_text()
+dismissal = probe.split("func cancelControl()", 1)[1].split("cancelSession.tap()", 1)[0]
 assert "root.navigationBars" in dismissal and "root.toolbars" in dismissal
-assert '"Close"' in dismissal and '"Done"' not in dismissal and '"Cancel"' not in dismissal
+assert '"Cancel"' in dismissal and '"Close"' in dismissal and '"Done"' not in dismissal
 assert "root.webViews" in dismissal and "root.keyboards" in dismissal and "root.alerts" in dismissal
 print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
 
