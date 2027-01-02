@@ -464,10 +464,12 @@ extension Inference {
         await store.loadAccount { _ in [model] }
         try await Responses.waitFor { !store.loading }
         let base = Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down))
-        func response(_ code: Int, _ value: String) -> HTTPURLResponse {
-            HTTPURLResponse(
+        func response(_ code: Int, _ value: String, retryDenied: Bool = false) -> HTTPURLResponse {
+            var headers = ["Retry-After": value]
+            if retryDenied { headers["x-should-retry"] = "false" }
+            return HTTPURLResponse(
                 url: URL(string: "https://api.openai.com/v1/responses")!,
-                statusCode: code, httpVersion: nil, headerFields: ["Retry-After": value])!
+                statusCode: code, httpVersion: nil, headerFields: headers)!
         }
         for value in ["0", "-1", "invalid", "3601"] {
             assert(Problem.limit.received(response(429, value), now: base).planRetryAfter == nil)
@@ -478,7 +480,8 @@ extension Inference {
         store.channel.parallelReview = true
         store.submit()
         try await Responses.waitFor { Responses.calls.count == 2 }
-        let delay = AccessFailure.throttled.problem.received(response(429, "120"), now: base)
+        let delay = AccessFailure.throttled.problem.received(
+            response(429, "120", retryDenied: true), now: base)
         let limit = Problem.limit.received(response(429, "60"), now: base)
         Responses.calls["Investigate"]!.deliver("Partial before rate limit")
         Responses.calls["Investigate-review"]!.deliver("Partial before usage limit")
@@ -504,6 +507,12 @@ extension Inference {
         reopened.resumePlan { _ in [model] }
         try await Responses.waitFor { !reopened.loading }
         assert(reopened.canRequest && reopened.state.planRetryAfter == nil && Responses.calls.isEmpty)
+        let turn = reopened.channel.turns[0]
+        let denied = turn.workers[0]
+        assert(denied.retryable == false && !denied.canRetry && !denied.canContinueAnswer)
+        assert(turn.workers[1].canRetry)
+        reopened.reviewRetry(denied, in: turn.id)
+        assert(reopened.pendingReview == nil && Responses.calls.isEmpty)
         let final = Store(localFolder: folder)
         assert(
             !final.suspended && final.state.planRetryAfter == nil && final.channel.draft == "Keep this draft")
@@ -513,6 +522,8 @@ extension Inference {
             final.channel.workers.map(\.answer) == [
                 "Partial before rate limit", "Partial before usage limit",
             ])
+        reopened.stop(denied)
+        assert(reopened.channel.workers[0].phase == .stopped && !reopened.channel.workers[0].canRetry)
         print(
             "Plan delays survive relaunch, honor the longer sibling wait and require explicit resume without replay"
         )
