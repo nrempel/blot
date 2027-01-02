@@ -2950,6 +2950,14 @@ On iPhone 17 / iOS 26.5, signed Debug, five process CPU readings starting after 
 - **Follow-up:** checked pasting a link and reviewing a library photo in light, dark and largest text without sending. Pasting no longer adds a trailing space that would leave an unchanged draft behind after starting a computer task.
 - **Unverified:** physical iPhone, real provider sign-ins, Gmail’s row (not enabled by the test server), real EventKit permissions, pasteboard permission, spoken VoiceOver and every below-fold disclosure at largest text. The Google and Microsoft **On here** state was seen only with fictional servers and a temporary local stand-in for a signed-in workspace.
 
+## Connector instructions before and after sign-in
+
+**Simulator-only.** Rechecked the [second live pass](research/product-pass-live-r2-2027-01-02.md) P2 finding. **Connected** describes the sign-in on this iPhone. Setup and the account page explain that chat can’t use these servers yet. With an API key saved, setup explains the separate approval and the account shows **Computer tasks → Use in background jobs** above the tool list. Each task also needs an account selection.
+
+Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and a fictional connected account on an iPhone 17 Simulator in light mode and in dark mode with the largest text size. The screenshots use presentation fixtures. The new copy wrapped cleanly. The existing field placeholders looked small and dim at the largest size.
+
+The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
+
 ## Full Simulator end-to-end pass (a6310da)
 
 Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.

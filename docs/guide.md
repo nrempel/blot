@@ -410,15 +410,15 @@ This is in progress: no real sign-in to Linear or Sentry has been verified, and 
 
 Open **Settings → Connections**. Linear and Sentry are in the same **Accounts** list as the other services. Tap **Connect** to see the publisher, what it reads and a link to its documentation, check the server, review the account, the read-only access requested and what reaches the model, then sign in through the browser. Blot asks a reviewed server only for the read-only access its entry was reviewed for. To use any other HTTPS server, choose **Advanced → Add a server**.
 
-A new sign-in is used by no channel. Open the account and tap each channel that may read from it; tap again to remove it. The sign-in stays in Keychain on this iPhone. **Disconnect** removes it from every channel. See [remote MCP servers with sign-in](providers.md#remote-mcp-servers-with-sign-in).
+**Connected** means this iPhone has saved the sign-in in Keychain. Open the account to choose channels under **Channels**. Blot saves those choices, but chat can’t read from this account yet. **Disconnect** removes it from every channel. See [remote MCP servers with sign-in](providers.md#remote-mcp-servers-with-sign-in).
 
 ### Let a computer task read from a connected server
 
-This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Settings → Connections**. It has not been checked against OpenAI’s live service.
+First connect the server and save your optional key under **Settings → Connections → Advanced → Add API key**. Only then does the account show **Computer tasks**. Access starts off and needs separate approval. The account must have a read-only tool available. This flow hasn’t been verified with a live account.
 
 Open the account under **Settings → Connections** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in the project tied to your key in your OpenAI account. The one on your iPhone stays there.
 
-Nothing uses it yet. When you start a task from **Use a computer…**, choose the server under **Let this task read from**. The card then says which server the task can read from.
+Choose the account separately for each task under **Use a computer… → Let this task read from**. The task card shows which server it can read from.
 
 Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Settings → Connections → Advanced** so you can try again.
 
