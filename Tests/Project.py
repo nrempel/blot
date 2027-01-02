@@ -132,6 +132,9 @@ conversation = "".join(text for source, text in app.items()
                        if re.search(r"(?:struct|extension) Conversation\b", text))
 assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
 assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
+assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
+    "Link to worker threads with Route.worker"
 assert len(app[Path("Blot/Blot.swift")].splitlines()) < 200, "Keep Blot.swift to the app and its lifecycle"
 for view in ("Conversation", "Composer", "Sidebar", "ChannelPage", "NewChannel", "FollowUp", "Settings", "Consent",
              "AccountNotices", "BrowserLab", "Reminders"):
