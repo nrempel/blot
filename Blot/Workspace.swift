@@ -176,6 +176,9 @@ struct Channel: Codable, Identifiable {
     var reference: ResultLink?
     var additionalReferences: [ResultLink]?
     var archived: Bool?
+    /// The Microsoft account this channel may read. A local identifier, never a token.
+    var microsoft: UUID?
+    var microsoftDeclined: Bool?
     var visited = Date()
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
@@ -1377,6 +1380,8 @@ struct Worker: Codable, Identifiable, Equatable {
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
     var readings: [ToolReading]?
+    /// Which connected account reads ran, never what they returned.
+    var connectorReads: [ConnectorReceipt]?
     var attempts: [EarlierAttempt]?
     var webGeneration: UUID?
     var webAnswer: WebAnswer?
@@ -1541,6 +1546,11 @@ struct Worker: Codable, Identifiable, Equatable {
         let cited = WebAnswer(parts: parts)
         webAnswer = cited
         answer = cited.plain
+    }
+
+    mutating func recordRead(_ receipt: ConnectorReceipt) {
+        connectorReads = Array(((connectorReads ?? []) + [receipt]).suffix(12))
+        note = "Read " + receipt.connector + ". Waiting for ChatGPT."
     }
 
     mutating func completeToolResponse() {

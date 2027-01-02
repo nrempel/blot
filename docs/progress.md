@@ -691,6 +691,14 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
+## Microsoft 365 calendar and mail, read-only
+
+Phase 1 of the [connector plan](connectors-plan.md). `Blot/Microsoft.swift` adds public-client sign-in with PKCE, per-account token storage and renewal, and three Graph reads behind the existing `Connector` and `ConnectorEvidence`. `Blot/MicrosoftDevice.swift` adds the Keychain vault, the system sign-in sheet, a **Connections · Microsoft 365** section in channel settings and an inline offer when a draft asks about Outlook mail or calendar. A channel reads only the account chosen for it. The client ID comes from `BLOT_MS_CLIENT_ID`, empty by default, so a fresh build shows **Not configured in this build**. See the [provider notes](providers.md#microsoft-365-calendar-and-mail).
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered PKCE and state, forged and duplicate callbacks, a swapped verifier and nonce, two accounts, wrong-account reconnect, expiry with shared renewal and rotation, `invalid_grant`, throttled renewal, 401, 403, 404, 429 with `Retry-After`, the two-page cap, partial against empty, a next-page link leaving Graph, hostile mail text, rejected arguments, a failed Keychain write, disconnect during a read and a sign-in finishing after disconnect. A worker check covered the model round trip, per-channel binding, receipts and that no token or code reaches a request, the archive or a receipt.
+
+Unverified: a real Entra registration, Microsoft’s sign-in sheet and consent, Keychain storage on a device, any live Graph read and the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in all four states, the consent sheet, the inline offer above the keyboard and the disconnect dialog.
+
 ## Curated remote MCP directory research
 
 Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.

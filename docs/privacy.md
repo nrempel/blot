@@ -94,6 +94,16 @@ Preparing the draft saves a new copy. Removing either original or stopping a che
 
 **Attach** saves the page title, URL, read time, excerpt and truncation status in the current draft. You can remove it before sending. Sending includes the excerpt, URL and coverage with your message. The text is treated as untrusted evidence. No documentation read uses a model request.
 
+## Microsoft 365
+
+Off until you connect an account and choose it for a channel. Blot offers it inline only when your draft asks about Outlook mail or calendar; that check runs on the phone and sends nothing.
+
+Signing in opens Microsoft’s page in a private system sheet. Microsoft receives the app’s client ID, the requested read-only permissions and your sign-in. Blot never sees your password. The resulting sign-in stays in this iPhone’s Keychain, is not synced or backed up to another device and is never sent to OpenAI.
+
+In a bound channel, ChatGPT can ask Blot for upcoming events in a date range, mail subjects and previews matching a search, or one message. Blot asks Microsoft Graph directly, so Microsoft receives the date range, search phrase or message ID, and your IP address. Blot keeps a few fields and sends them to OpenAI as untrusted evidence to answer that request. The answer stays in channel history. Blot saves a receipt of each read (tool, coverage and number of sources), not the mail or events themselves. Attachments, shared mailboxes and other people’s calendars are never read, and nothing is sent, changed or deleted.
+
+Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel and erases the sign-in from the phone. Microsoft gives apps like Blot no way to revoke it, so remove Blot on Microsoft’s consent page to end access there. Answers already in history and data already sent to OpenAI remain.
+
 ## GitHub
 
 **Check when I return** is off by default. After a complete review, you can authorize repeat public reads of that repository for this channel. Opening the channel or returning to it in the foreground can send the repository name and time window to GitHub, at most once every 24 hours while enabled. A separate **Also when another channel is open** switch permits the same read when Blot opens elsewhere in the same workspace. It starts off, including for existing permissions.
