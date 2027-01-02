@@ -16,6 +16,7 @@ enum ProactiveChecks {
 
     @MainActor static func run() async throws {
         checkAlertLevelsAndBundling()
+        checkQuietHoursAndAssignmentLifecycle()
         checkDueRemindersAndRoutines()
         checkPrivacyAndInterruptionLevels()
         checkDeepLinkRouting()
@@ -24,6 +25,36 @@ enum ProactiveChecks {
         print(
             "Proactive alerts scheduling, deduplication, lazy-history, privacy and deep-link routing passed"
         )
+    }
+
+    private static func checkQuietHoursAndAssignmentLifecycle() {
+        let now = makeDate(2027, 1, 11, 23, 0)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        var channel = Channel(name: "Work")
+        channel.alerts = .whenSomethingChanges
+        var worker = Worker(title: "Review", instructions: ["Review"])
+        worker.phase = .blocked
+        let turn = Turn(prompt: "Review this", workers: [worker])
+        channel.turns = [turn]
+        var workspace = Workspace(channel)
+        var scheduler = ProactiveScheduler()
+        let hours = QuietHours(enabled: true)
+        let pending = scheduler.evaluate(
+            workspace: workspace, now: now, inBackground: true, quietHours: hours, calendar: calendar)
+        assert(pending.schedule.count == 1)
+        assert(pending.schedule[0].deliverAt == makeDate(2027, 1, 12, 7, 0))
+        assert(
+            workspace.proactiveRoute(for: pending.schedule[0].tap()!)
+                == .workerThread(
+                    WorkerRoute(channel: channel.id, turn: turn.id, worker: worker.id)))
+        let restored = scheduler.evaluate(workspace: workspace, now: now, inBackground: true)
+        assert(restored.schedule.count == 1)
+        assert(restored.schedule[0].identifier == pending.schedule[0].identifier)
+        assert(restored.schedule[0].deliverAt == nil)
+        assert(!scheduler.claimAssignmentAlert(channelID: channel.id, turn: turn, now: now))
+        workspace.channels[0].turns[0].workers[0].phase = .finished
+        assert(scheduler.evaluate(workspace: workspace, now: now, inBackground: true).schedule.isEmpty)
     }
 
     private static func checkAlertLevelsAndBundling() {
@@ -58,6 +89,7 @@ enum ProactiveChecks {
         assert(needsMePlan.schedule.count == 1)
         assert(needsMePlan.schedule[0].kind == .needsDecision)
         assert(needsMePlan.schedule[0].itemID == decisionTurn.id)
+        assert(needsMePlan.schedule[0].identifier == "assignment.\(decisionTurn.id.uuidString)")
         assert(needsMePlan.schedule[0].attemptID == blocked.generation)
         assert(!needsMePlan.schedule[0].isPassive)
 
@@ -70,6 +102,7 @@ enum ProactiveChecks {
         assert(changesPlan.schedule.count == 1)
         assert(changesPlan.schedule[0].kind == .workFinished)
         assert(changesPlan.schedule[0].itemID == finishedTurn.id)
+        assert(changesPlan.schedule[0].identifier == "assignment.\(finishedTurn.id.uuidString)")
         assert(changesPlan.schedule[0].isPassive)
 
         // Deduplication: re-evaluating schedules nothing
@@ -250,7 +283,7 @@ enum ProactiveChecks {
                 }
             }
             if notice.kind == .workFinished {
-                assert(notice.body == "Something changed in Blot.")
+                assert(notice.body == "A result is ready in Blot.")
                 assert(notice.isPassive)
             } else {
                 assert(notice.body == "A channel needs you.")
@@ -290,9 +323,11 @@ enum ProactiveChecks {
                 == .workerThread(WorkerRoute(channel: channel.id, turn: doneTurn.id, worker: doneWorker.id)))
 
         let workTurnTap = ReminderTap(identifier: "proactive.work.\(doneTurn.id.uuidString)")!
-        assert(workspace.proactiveRoute(for: workTurnTap) == .turn(channel: channel.id, turn: doneTurn.id))
+        assert(
+            workspace.proactiveRoute(for: workTurnTap)
+                == .open(.assignment(channelID: channel.id, turnID: doneTurn.id)))
 
-        // Decision -> blocking worker thread, or turn if already resolved
+        // Decision -> blocking worker thread, or an explanation if already resolved
         let decisionTap = ReminderTap(
             identifier: "proactive.decision.\(blockedTurn.id.uuidString)",
             attempt: blockedWorker.generation.uuidString
@@ -305,11 +340,14 @@ enum ProactiveChecks {
         workspace.channels[1].turns[1].workers[0].phase = .finished
         assert(
             workspace.proactiveRoute(for: decisionTap)
-                == .turn(channel: channel.id, turn: blockedTurn.id))
+                == .resolved(
+                    title: "Decision resolved", detail: "This assignment no longer needs a decision."))
 
         // Due follow-up -> exact follow-up item, or resolved message when completed
         let dueTap = ReminderTap(identifier: "proactive.due.\(followUp.reminderID.uuidString)")!
-        assert(workspace.proactiveRoute(for: dueTap) == .followUp(channel: channel.id, item: followUp.id))
+        assert(
+            workspace.proactiveRoute(for: dueTap)
+                == .open(.followUp(channelID: channel.id, itemID: followUp.id)))
         workspace.channels[1].savedItems?[0].done = true
         if case .resolved = workspace.proactiveRoute(for: dueTap) {
         } else {
@@ -318,7 +356,9 @@ enum ProactiveChecks {
 
         // Due routine -> channel routine destination
         let routineTap = ReminderTap(identifier: "proactive.due.\(routine.id.uuidString)")!
-        assert(workspace.proactiveRoute(for: routineTap) == .routine(channel: channel.id))
+        assert(
+            workspace.proactiveRoute(for: routineTap)
+                == .open(.routine(channelID: channel.id, routineID: routine.id)))
 
         // Unknown ID -> unavailable (account isolation)
         let foreignTap = ReminderTap(identifier: "proactive.work.\(UUID().uuidString)")!
@@ -420,12 +460,12 @@ enum ProactiveChecks {
             return true
         }
         assert(promptCount == 2)
-        assert(reloaded.channel.alerts == nil)
+        assert(reloaded.channel.alerts == .inBlotOnly)
         assert(relaunchCancelled.contains(staleID))
         assert(!relaunchCancelled.contains(otherAccountID))
 
         // Saving a follow-up automatically reconciles proactive alerts
-        var autoScheduled = [ProactiveNotification]()
+        var autoScheduled = [ScheduledProactiveNotification]()
         var autoCancelled = [String]()
         reloaded.proactive.pending = { _, _ in [] }
         reloaded.proactive.post = { notice, _ in autoScheduled.append(notice) }

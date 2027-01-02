@@ -768,6 +768,16 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-proc
 
 Unverified: a real Entra registration, Microsoft’s sign-in sheet and consent, Keychain storage on a device, any live Graph read and the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in all four states, the consent sheet, the inline offer above the keyboard and the disconnect dialog.
 
+## Google Calendar, read-only (in progress)
+
+Phase 2 of the [connector plan](connectors-plan.md), built on the Microsoft 365 work. `Blot/Google.swift` adds Google’s installed-app sign-in with PKCE and no client secret, per-account token storage, renewal and revocation, and two reads through Google’s Calendar MCP server behind the existing `Connector` and `ConnectorEvidence`. `Blot/GoogleDevice.swift` adds the Keychain vault, a **Connections · Google Calendar** section in channel settings, a consent sheet and an inline offer when a draft asks about a Google calendar. A channel reads only the account chosen for it, and a channel bound to both providers offers both sets of reads. The client ID comes from `BLOT_GOOGLE_CLIENT_ID`, empty by default, so a fresh build shows **Not configured in this build**. See the [provider notes](providers.md#google-calendar).
+
+Checked against Google’s current documentation: the authorization, token and revocation endpoints, PKCE for iOS clients without a secret, the reversed-client-ID redirect, `calendar.readonly` as an accepted scope of the Calendar MCP server and a sensitive (not restricted) scope, the `/mcp/v1self` endpoint, the agent-client setting, and Testing-mode limits (100 test users, 7-day refresh tokens). Without credentials, the live server answered `initialize` and `tools/list` and refused `tools/call` with a bearer challenge; its `list_events` and `search_events` are marked read-only.
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered empty and malformed client IDs, PKCE and state, forged, repeated and refused callbacks, a declined calendar permission, two accounts, workspace isolation, wrong-account reconnect, shared renewal, `invalid_grant`, throttled renewal, a failed Keychain write, revocation and unconfirmed revocation, local-day ranges across a clock change with an explicit time zone, the two-page cap, partial against empty, repeated and invalid page tokens, 401, 403, 429 and a failed later page, hostile event text, foreign links, rejected arguments, write tools never offered or called, a read Google relabels as writing, and unbinding during a read. A worker check covered the model round trip with both providers bound, receipts, disconnect mid-read and that no token or code reaches a request, the archive or a receipt.
+
+Unverified: everything against real Google. No Google Cloud client was created, so Google’s sign-in sheet, the redirect, token issuance for the MCP endpoint with this scope, live result shapes, any approval Google may ask for, revocation, Keychain storage on a device and a live read are untested. Also unverified: the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in its states, the consent sheet, the inline offer above the keyboard (alone and with the Microsoft offer) and the disconnect dialog.
+
 ## Curated remote MCP directory research
 
 Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
@@ -2587,6 +2597,13 @@ Built the Apple-side path only. A channel keeps routines (name and instructions)
 Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
+
+## 2027-01-02 — D7: Routines, receipts and channel alerts
+
+- Return checks, weekly public GitHub checks, docs checks, and result reminders project into one Routine model. Shortcut and hosted job triggers and runners round-trip through the same model without enabling either capability. Receipts distinguish no change from failure.
+- The **Remind me** sheet and follow-up editor use What, When, and Repeat. Weekly review offers **Start**, **Change time**, and **Try once**. Each channel has one alert choice, and quiet hours remain. Assignment notification plans share one identifier and use fixed, content-free wording.
+- On Linux, `scripts/test.sh` compiled the portable suite and passed the D7 `RoutineChecks`: permission migration, private notification planning and deduplication, quiet-hour boundaries, receipt and attention persistence after notification denial, resolved links, and the Friday change-only proposal. The run then stopped at the known ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. `python3 Tests/Project.py` and strict Swift lint passed.
+- No iOS SDK build, Simulator run, device test, or visual verification was performed. The proposal card is in weekly review, not inline in the conversation; the resolved-link tests exercise the Store resolver, not notification-tap dispatch.
 
 ## 2027-01-02 — D8 Settings and consent
 

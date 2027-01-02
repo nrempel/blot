@@ -366,7 +366,10 @@ struct ChannelPage: View {
             }
             GitHubAccountsSection(connecting: $connectGitHub)
             GitHubWriteSection()
-            if !store.tour { MicrosoftConnection() }
+            if !store.tour {
+                MicrosoftConnection()
+                GoogleConnection()
+            }
             if !store.tour && !store.sourceTour {
                 if channel.archived != true { DeviceDataSettings() }
             }

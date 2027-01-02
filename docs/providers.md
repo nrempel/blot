@@ -279,6 +279,31 @@ Each list reads at most two pages of ten and reports **partial** when more remai
 
 Unverified: a real registration, Microsoft’s sign-in sheet, consent in a work tenant, Keychain storage and any live Graph read on an iPhone.
 
+## Google Calendar
+
+`Blot/Google.swift` reads Google Calendar through Google’s [Calendar MCP server](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server) at `https://calendarmcp.googleapis.com/mcp/v1self`, the endpoint Google documents for clients without form elicitation, directly from the iPhone using the existing `MCPServer` client. Phase 2 of the [connector plan](connectors-plan.md). It is in progress and not in the curated directory because no sign-in or live read on a physical iPhone has been recorded.
+
+**Client.** Google’s MCP servers offer no dynamic client registration, so a build needs a static OAuth client, and Blot commits none. `BLOT_GOOGLE_CLIENT_ID` is empty in `Config/Base.xcconfig` and can be set in the ignored `Config/Local.xcconfig`. Empty, malformed or unexpanded values leave the connector showing **Not configured in this build**. The [README](../README.md#optional-google-calendar) lists the Google Cloud steps: enable the Calendar API and the Calendar MCP API, create an OAuth client of type **iOS** for the bundle ID with **Use this client for an AI-powered agent** selected, and add `calendar.readonly`. There is no client secret and no Blot server.
+
+**Testing mode.** A self-builder’s project normally stays in Google’s [Testing](https://support.google.com/cloud/answer/15549945) publishing status: only listed test users (at most 100) can sign in, Google shows an unverified-app notice, and refresh tokens [expire after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration) because a non-profile scope is requested. Blot then shows the account as **Reconnect**. `calendar.readonly` is a [sensitive scope](https://developers.google.com/workspace/calendar/api/auth), not a restricted one, so publishing requires Google’s sensitive-scope verification but no CASA security assessment.
+
+**Sign-in.** [Authorization code with PKCE for installed apps](https://developers.google.com/identity/protocols/oauth2/native-app) in a private `ASWebAuthenticationSession`: `https://accounts.google.com/o/oauth2/v2/auth`, S256, a random state and nonce, `prompt=consent select_account`, and the redirect `com.googleusercontent.apps.<client number>:/oauth2redirect` derived from the client ID. The scopes are `openid email https://www.googleapis.com/auth/calendar.readonly`. A reply is accepted once, only on that exact scheme and path with the matching state and no repeated fields. The code is exchanged at `https://oauth2.googleapis.com/token` with the verifier and no secret. The ID token comes straight from the token endpoint over TLS; Blot requires the audience, Google issuer, expiry and nonce to match and uses `sub` to identify the account. If the person unticks the calendar permission, nothing is kept and the partial grant is revoked. Reconnect must return the same `sub`.
+
+**Tokens.** One Keychain item per account under a Google-only service (see [security](security.md#keychain)), tied to the ChatGPT workspace that connected it. An access token is renewed shortly before it expires or once after a 401, by one shared request per account. `invalid_grant` erases the tokens and leaves the account row asking to reconnect. Nothing falls back to another account. **Disconnect** erases the Keychain item first, then posts the refresh token to `https://oauth2.googleapis.com/revoke`. If Google does not confirm, Blot says so and links to Google’s third-party connections page. Revoking ends the whole grant, so it is skipped while another ChatGPT workspace on the same iPhone still uses that Google account. A sign-in Blot refuses or cannot save is revoked too, unless a saved sign-in uses the same account.
+
+**Reads.** Google’s server also lists tools that create, change and answer events. Blot never forwards Google’s tool list, descriptions or schemas to the model. It offers two definitions of its own, only in a channel bound to a connected account, and calls a Google tool only if Google lists it exactly once and does not mark it as writing:
+
+| Tool | Google MCP tool | Fields kept |
+| --- | --- | --- |
+| `gcal__list_events` | `list_events` on the primary calendar, local day start to local day end inclusive, at most 31 days, with the device’s IANA time zone and every event type, including birthdays and working locations | title, start, end, all-day, location, organizer, link |
+| `gcal__search_events` | `search_events` with a query of at most 200 characters | the same |
+
+Each read fetches at most two pages of 25 and reports **partial** when more remained, an item was malformed or a later page failed, distinct from **empty**. A page token that repeats or is not text fails the read. Only structured output is read; Google’s free text, descriptions, guests, attachments and conference data are dropped. Source links are kept only on Google Calendar’s web hosts. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No other or shared calendars and no changes.
+
+**Test server.** A Debug Simulator build launched with `--google-test-server` and a `BLOT_UI_TEST` identifier replaces Google with an in-process stand-in that holds fictional events, keeps its sign-in in memory and is labelled **Test server · Not Google**. Portable checks use the same stand-in. It proves nothing about a real account.
+
+Unverified: a real Google Cloud client, Google’s sign-in sheet and the custom-scheme redirect, that Google issues a token for `/mcp/v1self` to this client type with `calendar.readonly` alone, the exact shape of live tool results, whether Google asks for approval on these reads, revocation, Keychain storage and any live read on an iPhone.
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.
