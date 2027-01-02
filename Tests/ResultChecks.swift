@@ -596,7 +596,8 @@ func checkSnapshots() async throws {
     let worker = preview.submit()!
     let input = try restored.state.input(for: worker, in: preview)
     let review = DraftReview(
-        snapshot: restored.channel, account: "Test", owner: nil, model: "Fixture", excerpts: [])
+        snapshot: restored.channel, account: "Test", owner: nil,
+        model: ModelReview(selected: "Fixture", catalog: []), excerpts: [])
     assert(review.history.isEmpty)
     assert(!input.description.contains("Private answer") && !input.description.contains("Original prompt"))
     assert(input.description.contains("Shared fact"))
