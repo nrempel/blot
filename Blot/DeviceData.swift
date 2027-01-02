@@ -52,25 +52,31 @@ struct DeviceCoverage {
     private static func combined(_ text: String) -> Bool {
         guard text.contains("reminders"),
             text.firstMatch(of: #/\b(not|never|without|skip|ignore|don['’]t|avoid|no)\b/#) == nil,
-            text.firstMatch(of: #/\b(google|outlook|microsoft|create|delete|explain|difference|sync)\b/#)
-                == nil,
-            text.firstMatch(of: #/\b(check|read|list|show|look|review|today|tomorrow|week|which)\b/#) != nil
-                || text.firstMatch(
-                    of: #/\b(what(['’]s| is) on|do i have|are due|what (calendar|events|reminders))\b/#)
-                    != nil
+            text.firstMatch(
+                of:
+                    #/\b(google|outlook|microsoft|create|delete|explain|difference|sync|enable|disable|settings|permissions?)\b/#
+            ) == nil
         else { return false }
-        if text.firstMatch(of: #/\bhow\b/#) != nil {
-            guard text.contains("how many "),
-                text.firstMatch(of: #/\b(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
-            else { return false }
-        }
         let join =
             #"(?:\s+(?:for\s+)?(?:today|tomorrow))?,?\s*(?:\band\b|[+&])\s*"#
             + #"(?:(?:check|read|list|show|review|look at)\s+)?(?:my\s+)?"#
         let events = #"(?:calendars?(?: events)?|events)"#
-        return text.range(
-            of: #"\b(?:"# + events + join + "reminders|reminders" + join + events + #")\b"#,
-            options: .regularExpression) != nil
+        guard
+            let pair = text.range(
+                of: #"\b(?:"# + events + join + "reminders|reminders" + join + events + #")\b"#,
+                options: .regularExpression)
+        else { return false }
+        let lead = text[..<pair.lowerBound]
+        let tail = text[pair.upperBound...]
+        if lead.firstMatch(of: #/\bhow many\s+(?:of my\s+)?$/#) != nil {
+            return tail.firstMatch(of: #/^\s+(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
+        }
+        if lead.firstMatch(of: #/\bhow\b/#) != nil { return false }
+        let read =
+            #/\b(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have) on|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*$/#
+        if lead.firstMatch(of: read) != nil { return true }
+        guard lead.wholeMatch(of: #/\s*(?:(?:what|which|my|upcoming)\s+)*/#) != nil else { return false }
+        return tail.firstMatch(of: #/\b(today|tomorrow|week|do i have|are due|are scheduled)\b/#) != nil
     }
 
     init?(_ worker: Worker) {
