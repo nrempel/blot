@@ -2695,6 +2695,34 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
 
+## Full Simulator end-to-end pass (540b254)
+
+Retested `main` at `540b254` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `540b254`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | Pass, 8 of 8 |
+| `BlotUITests/AccessibilityTests` | | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | | 29 of 32. `testSwitchUnsentDraftsAfterRelaunch` fails every run (bug 2), `testUnconfirmedWriteIsChecked` fails 3 of 3 (bug 3), `testDraftSurvivesConsentCancellationAndRelaunch` fails 2 of 3 (bug 2) |
+| Router (#67): sidebar, new channel, channel page, options, voice, documents and routines sheets | real UI | Pass. No stuck or overlapping sheet |
+| Home Screen widget (#22): `--widget-preview`, empty state, dark mode, tap-through | real UI, preview content | Pass |
+| Live Activity (#22) | preview content | Pass for the preview on the lock screen and Dynamic Island. A populated activity from non-preview work was not confirmed |
+| Continue with ChatGPT: browser sheet, cancel twice, draft kept | real UI | Pass to `auth.openai.com`. No login |
+| Reviewed GitHub writes (#69): edit, decline, timeout | fixture | Pass. **Check GitHub** after a timeout never confirms in the tour (bug 3). Nothing was sent again |
+| GitHub write setup | real UI | Absent in the default build, as designed. Real authorization and publishing not tested |
+| Write review in dark mode | fixture | **Fixed.** Open PR and Post comment labels are readable |
+| Living documents: restore | real UI, fixture content | Content and history correct; **What changed** still stale (bug 1) |
+| Shortcuts: Run a Blot Routine, New Task, draft intent | real Shortcuts, signed-out app | Pass |
+| Scheduled jobs, hosted computer UI, API key entry | | Not on main at `540b254` |
+
+Bugs:
+
+1. **What changed is still stale after restoring a living document.** Same steps as the `187ddad` pass. `Blot/LivingDocumentView.swift` lines 117 to 160: `changes` is set on open and after an update from Blot, not after a restore or manual edit. Screenshot: `.build/pass3/manual/16-v3-stale-diff.png`.
+2. **The Connections and context menu still opens with New channel from draft out of view.** Type a draft, relaunch, open **Connections and context**; the item needs a drag to reach and the action works. `testDraftSurvivesConsentCancellationAndRelaunch` (`BlotUITests/ComposerTests.swift:38`) fails on some runs for this reason. `testSwitchUnsentDraftsAfterRelaunch` (`BlotUITests/ChannelPageTests.swift:45`) fails every run looking up `set-aside` by identifier although **Set draft aside** is visible and works by hand. Likely `Blot/Composer.swift` lines 18 and 113 (the menu) and the two tests. Screenshots: `.build/pass3/manual/02-menu-no-scroll.png`, `.build/pass3/manual/19-menu-after-scroll.png`.
+3. **Check GitHub never confirms in the write tour.** Launch `--tour --write-tour --write-timeout`, approve the pull request card, wait for `Not confirmed. It may have gone through.`, tap **Check GitHub**. The card shows `GitHub couldn’t be checked right now. Nothing was sent again.` and never reaches the demo receipt, so `testUnconfirmedWriteIsChecked` fails at `BlotUITests/BlotUITests.swift:403`. Likely `Blot/WriteApproval.swift`: `rows` (lines 643 to 652) requires a `Date` response header, and the fictional `TourWriteWire` (lines 946 to 974) answers with no headers. This is a fixture and test problem; GitHub sends `Date`, but the real check was not run. Screenshot: `.build/pass3/manual/12-check-no-replay.png`.
+
+Still unverified: everything listed under the earlier passes, plus a Live Activity driven by real work, a widget showing live signed-in state, and any real GitHub write authorization, publish or check.
+
 ## Live Simulator regression pass — redesign batch 1 (261861a)
 
 Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
