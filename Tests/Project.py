@@ -11,8 +11,20 @@ from xml.etree import ElementTree
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
 ElementTree.parse("Design/Blot.svg")
 info = plistlib.loads(Path("Blot/Info.plist").read_bytes())
+suggester = Path("Blot/OnDeviceSuggester.swift").read_text()
+assert "SystemLanguageModel.default" in suggester and suggester.count("canImport(FoundationModels)") == 2
+models = [path.name for path in Path(".").glob("*/*.swift") if "FoundationModels" in path.read_text()]
+assert models == ["OnDeviceSuggester.swift"], "Keep Apple model use in one reviewed file"
+for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
+    assert banned not in suggester, "Channel suggestions must stay on device"
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+# The maintainer supplies the GitHub registration at build time. Never commit a real one.
+assert info["BlotGitHubClientID"] == "$(BLOT_GITHUB_CLIENT_ID)"
+assert info["BlotGitHubAppSlug"] == "$(BLOT_GITHUB_APP_SLUG)"
+github = Path("Config/Base.xcconfig").read_text().splitlines()
+assert "BLOT_GITHUB_CLIENT_ID =" in github and "BLOT_GITHUB_APP_SLUG =" in github
+assert "BLOT_GITHUB" not in Path("Blot.xcodeproj/project.pbxproj").read_text()
 assert info["NSMicrophoneUsageDescription"]
 assert Path("Blot.xcodeproj/project.pbxproj").read_text().count("INFOPLIST_FILE = Blot/Info.plist;") == 2
 camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().splitlines()

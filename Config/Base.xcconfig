@@ -22,4 +22,9 @@ BLOT_FREE_TEAM_FLAGS = $(BLOT_FREE_TEAM_FLAGS_$(BLOT_FREE_TEAM))
 // Set your own in Local.xcconfig. It is not a secret, and no client secret exists.
 BLOT_MS_CLIENT_ID =
 
+// Private GitHub is off until a fork supplies its own GitHub App registration.
+// The client ID is public. Device flow uses no client secret.
+BLOT_GITHUB_CLIENT_ID =
+BLOT_GITHUB_APP_SLUG =
+
 #include? "Local.xcconfig"

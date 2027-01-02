@@ -876,8 +876,10 @@ struct Details: View {
     @Binding var historyRequest: Revisit?
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
+    @State private var connectGitHub = false
     @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
@@ -925,6 +927,23 @@ struct Details: View {
         if store.channel.muteResults == true {
             Text(
                 "No new result badges, summaries or alerts. Unmuting leaves change alerts off. Decisions and scheduled reminders still appear."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
+    /// Appears only after the first inline request has been answered.
+    @ViewBuilder private var webPages: some View {
+        if store.channel.webPages != nil {
+            Toggle(
+                "Open public web pages",
+                isOn: Binding<Bool>(
+                    get: { store.channel.webPages == true },
+                    set: { store.allowWebPages($0) })
+            )
+            .accessibilityIdentifier("web-pages-toggle")
+            .accessibilityHint("Lets ChatGPT ask Blot to read public pages you mention in this channel.")
+            Text(
+                "Read-only. No cookies, sign-in or forms. Page text goes to ChatGPT as untrusted evidence and each page appears in Review activity."
             ).font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -1077,7 +1096,9 @@ struct Details: View {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
                 if let repo = store.channel.repo,
-                    store.channel.onReturn != nil || store.channel.nextReview(for: repo, now: .now) != nil
+                    store.channel.onReturn != nil
+                        || (github.account(for: store.channel.id) == nil
+                            && store.channel.nextReview(for: repo, now: .now) != nil)
                 {
                     NavigationLink {
                         ReturnCheckSettings(channel: store.channel.id, repo: repo)
@@ -1186,6 +1207,7 @@ struct Details: View {
             Section("Channel") {
                 channelSettings
                 notifications
+                webPages
                 preferenceSettings
             }
             if store.channel.archived != true { DeviceDataSettings() }
@@ -1193,6 +1215,7 @@ struct Details: View {
             contextSettings
             connections
             if !store.tour { MicrosoftConnection() }
+            GitHubAccountsSection(connecting: $connectGitHub)
             SyncSettingsRow()
             localStorage
         }
@@ -1204,6 +1227,7 @@ struct Details: View {
         }
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
+        .sheet(isPresented: $connectGitHub) { GitHubConnect(channel: nil, reconnecting: nil) }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
@@ -1828,6 +1852,7 @@ private struct NewChannel: View {
                     )
                 }
             }
+            ChannelSuggestionSection(draft: $draft)
         }
         .onChange(of: draft.role.isEmpty) { _, empty in
             if empty { draft.useInReplies = false }
