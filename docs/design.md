@@ -121,7 +121,7 @@ Both groups come from one value in one file, so the sidebar, the pill, a notific
 One scrolling page, pushed from the title.
 
 1. **About this channel.** Large serif text, edited in place. Beneath it: "Sent to OpenAI with your messages in this channel."
-2. **Coming up.** Routines, follow-ups and saved requests, soonest first. Each row shows its next date and last receipt.
+2. **Coming up.** Checks and follow-ups, soonest first, then Reminders and Saved requests. Saved requests have no schedule of their own.
 3. **Remembers.** Decisions, preferences and facts, with source and **Forget**.
 4. **Can use.** Connections and files, with the account named.
 5. **Results.** The latest three, then **All results** with search. Opening one shows the answer first, with its version in the title, **Copy**, **Share** and one **…** menu.

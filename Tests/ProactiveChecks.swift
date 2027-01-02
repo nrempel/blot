@@ -440,7 +440,12 @@ enum ProactiveChecks {
         assert(store.channel.alerts == .whenSomethingChanges)
 
         // Settings persist across relaunch
-        let reloaded = Store(localFolder: dir)
+        let full = dir.appending(path: "full")
+        let archive = Archive(file: dir.appending(path: "workspace.json")) { data, url, options in
+            if FileManager.default.fileExists(atPath: full.path) { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to: url, options: options)
+        }
+        let reloaded = Store(localFolder: dir, localArchive: archive)
         assert(reloaded.channel.alerts == .whenSomethingChanges)
 
         // Turning alerts back to `.inBlotOnly` does NOT request permission and cancels
@@ -486,23 +491,28 @@ enum ProactiveChecks {
         assert(autoCancelled == [autoScheduled[0].identifier])
 
         // Choosing an alert on a muted channel turns it back on and saves the choice
-        reloaded.muteResults(true)
-        assert(reloaded.setChannelAlerts(.inBlotOnly, for: channelID))
+        try await reloaded.setChannelAlerts(.inBlotOnly, in: channelID, muted: true) { false }
+        assert(Store(localFolder: dir).channel.muteResults == true)
+        assert(!reloaded.setChannelAlerts(.whenSomethingChanges, for: channelID))
         try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }
         assert(reloaded.channel.alerts == .whenItNeedsMe)
         assert(reloaded.channel.muteResults != true)
         assert(Store(localFolder: dir).channel.alerts == .whenItNeedsMe)
 
         // A refused save says so, keeps the earlier choice and leaves quiet hours alone
-        let hours = reloaded.quietHours
-        reloaded.away = true
+        let originalHours = reloaded.quietHours
+        defer { reloaded.quietHours = originalHours }
+        let hours = QuietHours(enabled: true)
+        reloaded.quietHours = hours
+        try Data().write(to: full)
         do {
             try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }
             assertionFailure("Expected a refused save to throw")
         } catch {
-            assert(error.localizedDescription == "Couldn’t save. Try again.")
+            assert(error.localizedDescription == "Couldn't save. Try again.")
         }
-        reloaded.away = false
+        try FileManager.default.removeItem(at: full)
+        assert(reloaded.issue == nil)
         assert(reloaded.channel.alerts == .whenItNeedsMe)
         assert(reloaded.quietHours == hours)
         try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }

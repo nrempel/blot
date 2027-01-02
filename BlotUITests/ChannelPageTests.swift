@@ -24,6 +24,8 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
+        XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["describe-channel"].exists)
         XCTAssertTrue(
             app.staticTexts["Sent to OpenAI with your messages in this channel."]
                 .waitForExistence(timeout: 8))

@@ -2,11 +2,11 @@ import Foundation
 
 extension Store {
     func setChannelAlerts(
-        _ updated: ChannelAlerts, in channelID: UUID,
+        _ updated: ChannelAlerts, in channelID: UUID, muted: Bool = false,
         authorize: () async throws -> Bool
     ) async throws {
         let gone = Problem("This channel changed. Go back and open Alerts again.")
-        let refused = Problem("Couldn’t save. Try again.")
+        let refused = Problem("Couldn't save. Try again.")
         func open() -> Bool {
             state.channels.contains { $0.id == channelID && $0.archived != true }
         }
@@ -20,7 +20,9 @@ extension Store {
             }
         }
         guard owner == state.owner, open() else { throw gone }
-        guard !Task.isCancelled, setChannelAlerts(updated, for: channelID) else { throw refused }
+        guard !Task.isCancelled, setChannelAlerts(updated, for: channelID, muted: muted) else {
+            throw refused
+        }
         await flushProactiveReconcile()
     }
 

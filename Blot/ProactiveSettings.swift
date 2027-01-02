@@ -34,18 +34,8 @@ struct ChannelAlertsSection: View {
                 row(choice.label, selected: choice == alerts && !muted) { changeAlerts(choice) }
                     .accessibilityIdentifier(identifier(for: choice))
             }
-            if store.channel.id == channel {
-                row("Muted", selected: muted) {
-                    guard !requesting, !muted else { return }
-                    notice = nil
-                    guard store.setChannelAlerts(.inBlotOnly, for: channel) else {
-                        notice = "Couldn’t save. Try again."
-                        return
-                    }
-                    store.muteResults(true)
-                }
+            row("Muted", selected: muted) { changeAlerts(.inBlotOnly, mute: true) }
                 .accessibilityIdentifier("alerts-muted")
-            }
         } footer: {
             Text(
                 notice
@@ -94,14 +84,14 @@ struct ChannelAlertsSection: View {
         .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 
-    private func changeAlerts(_ selection: ChannelAlerts) {
-        guard !requesting, selection != alerts || muted else { return }
+    private func changeAlerts(_ selection: ChannelAlerts, mute: Bool = false) {
+        guard !requesting, selection != alerts || muted != mute else { return }
         requesting = true
         notice = nil
         Task {
             defer { requesting = false }
             do {
-                try await store.setChannelAlerts(selection, in: channel) {
+                try await store.setChannelAlerts(selection, in: channel, muted: mute) {
                     try await ReminderDelegate.requestDueAccess()
                 }
             } catch {

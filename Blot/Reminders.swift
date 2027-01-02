@@ -478,13 +478,14 @@ struct ChannelReminders: View {
     }
 
     private var canCompose: Bool {
-        store.canChangeDraft && store.channel.archived != true && store.channel.draft.isEmpty
+        store.canChangeDraft && store.channel.archived != true && store.draft.isEmpty
+            && store.channel.target == nil && store.channel.carriesOnlyText
     }
 
     /// Starts a reminder request in the composer. Nothing is sent or scheduled.
     private func compose() {
         guard canCompose else { return }
-        store.channel.draft = "Remind me "
+        store.draft = "Remind me "
         close()
     }
 

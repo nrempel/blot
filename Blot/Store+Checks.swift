@@ -1045,18 +1045,15 @@ private struct RoutineLocalState: Codable {
 }
 
 extension Store {
-    /// A tour or test workspace keeps its quiet hours in memory, away from the person's own setting.
-    private static var fictionalQuietHours: QuietHours?
-
     var quietHours: QuietHours {
         get {
-            if usesFictionalIntentWorkspace, let held = Self.fictionalQuietHours { return held }
+            if usesFictionalIntentWorkspace { return proactive.fictionalQuietHours }
             return UserDefaults.standard.data(forKey: QuietHours.settingsKey)
                 .flatMap { try? JSONDecoder().decode(QuietHours.self, from: $0) } ?? QuietHours()
         }
         set {
             guard !usesFictionalIntentWorkspace else {
-                Self.fictionalQuietHours = newValue
+                proactive.fictionalQuietHours = newValue
                 return
             }
             guard let data = try? JSONEncoder().encode(newValue) else { return }
@@ -1105,28 +1102,31 @@ extension Store {
         return Routine.migrating(returnCheck: rule, channelID: channelID, muted: false).alerts
     }
 
-    @discardableResult func setChannelAlerts(_ alerts: ChannelAlerts, for channelID: UUID) -> Bool {
+    @discardableResult func setChannelAlerts(
+        _ alerts: ChannelAlerts, for channelID: UUID, muted: Bool? = nil
+    ) -> Bool {
         guard !locked, !identityMismatch, !away,
             let index = state.channels.firstIndex(where: { $0.id == channelID }),
             state.channels[index].archived != true
         else { return false }
-        // Choosing an alert is also how a muted channel is turned back on.
-        if usesFictionalIntentWorkspace || sourceTour {
-            // Tours and test workspaces keep the choice and never schedule a notification.
-            state.channels[index].alerts = alerts
-            if state.channels[index].muteResults == true { state.channels[index].muteResults = false }
-            return tour || sourceTour || save()
-        }
         let origin = state.channels[index]
+        // Only an explicit choice in Alerts may unmute a channel, not a schedule's default.
+        guard !alerts.isEnabled || !(muted ?? origin.muteResults ?? false) else { return false }
         let previous = origin.alerts ?? .inBlotOnly
         var next = state
         next.channels[index].alerts = alerts
-        if origin.muteResults == true { next.channels[index].muteResults = false }
+        if let muted { next.channels[index].muteResults = muted }
         if let rule = origin.onReturn, rule.owner == state.owner, rule.repo == origin.repo {
             next.channels[index].onReturn?.alert = CheckAlert.forChannel(alerts, preserving: rule.alert)
         }
-        guard checkpointState(next) else { return false }
+        let previousIssue = issue
+        guard tour || sourceTour || checkpointState(next) else {
+            // The Alerts page reports the failure inline, without a second blocking alert.
+            issue = previousIssue
+            return false
+        }
         state = next
+        if usesFictionalIntentWorkspace { return true }
         if origin.onReturn?.alert != next.channels[index].onReturn?.alert {
             clearPublicChange(origin.repositoryCheck?.id)
         }

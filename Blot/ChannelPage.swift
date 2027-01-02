@@ -196,10 +196,10 @@ struct ChannelPage: View {
                     }
                 }
                 if showReminders {
-                    NavigationLink("Reminders") { ChannelReminders(close: close) }
+                    NavigationLink("Reminders", value: Route.reminders(channel.id))
                 }
                 if !store.sourceTour {
-                    NavigationLink("Saved requests") { ChannelRoutines(close: close) }
+                    NavigationLink("Saved requests", value: Route.savedRequests(channel.id))
                         .accessibilityIdentifier("routines")
                 }
             }

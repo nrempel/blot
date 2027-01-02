@@ -15,7 +15,7 @@
                     ContentUnavailableView(
                         "No saved requests", systemImage: "bookmark",
                         description: Text(
-                            "Save something you ask often, like “What’s on this week?”. Tap it to ask again."
+                            "Save something you ask often, like “What’s on this week?” Tap it to ask again."
                         )
                     ).listRowBackground(Color.clear)
                 } else {

@@ -510,6 +510,7 @@ struct ProactiveScheduler {
 
 /// The notification hooks proactive updates use. Checks replace them.
 struct ProactiveDesk {
+    var fictionalQuietHours = QuietHours()
     var scheduler = ProactiveScheduler()
     var reconcile: Task<Void, Never>?
     var post: (ScheduledProactiveNotification, UUID?) async throws -> Void = { notice, owner in

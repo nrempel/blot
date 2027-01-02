@@ -95,7 +95,7 @@ You can also search for a channel name in iPhone Search (Spotlight) and tap its 
 
 ### Saved requests
 
-A saved request is a name and a request kept in one channel, for something you ask often. Open the channel title and choose **Coming up → Saved requests**, then **+**. Tap a saved request to ask it now; tap **…** to edit or delete it. A saved request does not repeat on its own, and saving one sends and schedules nothing. For something Blot should bring back at a time, ask in the channel, for example “Remind me Friday to call the plumber”, or use **Remind me** on a result.
+A saved request is a name and a request kept in one channel, for something you ask often. Open the channel title and choose **Coming up → Saved requests**, then **+**. Tap a saved request to ask it now; tap **…** to edit or delete it. A saved request does not repeat on its own, and saving one sends and schedules nothing. For something Blot should bring back at a time, ask in the channel, for example “Remind me Friday to call the plumber”, or use **Remind me** on a result. A computer task can repeat on a schedule; see [Repeat a computer task on a schedule](#repeat-a-computer-task-on-a-schedule).
 
 To repeat a saved request on a schedule, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your saved request selected.
 
@@ -417,7 +417,7 @@ This is optional, unverified against OpenAI, and needs the API key from [Use a c
 2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
 3. The job appears under the conversation with one status word, its schedule and the next run.
 
-A job is one of the channel’s routines, so its finished runs also appear in the channel’s **Recent runs**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
+Its finished runs also appear under **Recent runs** in **Coming up → Saved requests**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
 
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 
