@@ -11,6 +11,21 @@ extension BlotUITests {
         let approval = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Connect first.'"))
         XCTAssertEqual(approval.firstMatch.exists, savedKey)
         XCTAssertFalse(app.descendants(matching: .any)["background-use"].exists)
+        if !savedKey {
+            let address = app.textFields["server-address"]
+            let name = app.textFields["server-account-name"]
+            for _ in 0..<4 where !(address.exists && address.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(app.staticTexts["Example: https://example.com/mcp"].exists)
+            address.tap()
+            address.typeText("https://example.com/mcp\n")
+            // Next should focus the name without a second tap or a discovery request.
+            XCTAssertTrue(name.waitForExistence(timeout: 5))
+            name.typeText("Home\n")
+            XCTAssertEqual(name.value as? String, "Home")
+            XCTAssertTrue(app.staticTexts["Account name (optional)"].exists)
+            XCTAssertTrue(app.staticTexts["Example: Work"].exists)
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+        }
         app.buttons["Cancel"].tap()
         XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
     }

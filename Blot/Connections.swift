@@ -406,6 +406,7 @@ struct ConnectionSetup: View {
     @Environment(\.webAuthenticationSession) private var browser
     @State private var address = ""
     @State private var label = ""
+    @FocusState private var naming: Bool
     @State private var plan: OAuthPlan?
     @State private var busy = false
     @State private var problem: String?
@@ -444,6 +445,7 @@ struct ConnectionSetup: View {
             }
             .navigationTitle(reconnecting != nil ? "Sign in again" : listing?.name ?? "Add a server")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") {
@@ -464,7 +466,7 @@ struct ConnectionSetup: View {
             LabeledContent("Reads", value: listing.reads.joined(separator: ". "))
             LabeledContent("Sign-in", value: listing.auth.label)
             Link("Publisher’s documentation", destination: listing.docs)
-            TextField("Name for this account, such as Work", text: $label)
+            accountName
         } header: {
             Text("Reviewed \(listing.reviewed)")
         } footer: {
@@ -475,18 +477,40 @@ struct ConnectionSetup: View {
         }.accessibilityIdentifier("connection-listing")
     }
 
+    private var accountName: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Account name (optional)").font(.headline)
+            TextField("", text: $label)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Account name (optional)")
+                .accessibilityIdentifier("server-account-name")
+                .focused($naming)
+                .submitLabel(.done)
+                .onSubmit { naming = false }
+            Text("Example: Work").font(.subheadline)
+        }
+    }
+
     @ViewBuilder private var entry: some View {
         Section {
             if let reconnecting {
                 Text(reconnecting.endpoint.absoluteString).textSelection(.enabled)
             } else {
-                TextField("https://example.com/mcp", text: $address)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .accessibilityIdentifier("server-address")
-                TextField("Name for this account, such as Work", text: $label)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Server address").font(.headline)
+                    TextField("", text: $address)
+                        .textFieldStyle(.roundedBorder)
+                        .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityLabel("Server address")
+                        .accessibilityIdentifier("server-address")
+                        .submitLabel(.next)
+                        .onSubmit { naming = true }
+                    Text(verbatim: "Example: https://example.com/mcp").font(.subheadline)
+                }
+                accountName
             }
         } header: {
-            Text("Server address")
+            if reconnecting != nil { Text("Server address") }
         } footer: {
             Text(
                 "An HTTPS address of a remote MCP server. Blot first asks it, without any credentials, how it signs people in. Nothing is saved until you approve."
