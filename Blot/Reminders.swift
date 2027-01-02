@@ -146,8 +146,14 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     }
 
     static func pendingManualReminderIDs() async -> Set<UUID> {
-        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
-        return Set(requests.compactMap { UUID(uuidString: $0.identifier) })
+        let center = UNUserNotificationCenter.current()
+        let pending = await center.pendingNotificationRequests().compactMap {
+            UUID(uuidString: $0.identifier)
+        }
+        let delivered = await center.deliveredNotifications().compactMap {
+            UUID(uuidString: $0.request.identifier)
+        }
+        return Set(pending).union(delivered)
     }
 }
 

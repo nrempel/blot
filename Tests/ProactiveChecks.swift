@@ -181,6 +181,8 @@ enum ProactiveChecks {
             workspace: workspace, now: now, suppressedReminders: [followUp.reminderID])
         assert(suppressedPlan.schedule.count == 1)
         assert(suppressedPlan.schedule[0].itemID == rule.id)
+        // Once the manual reminder's due time passes and it is no longer pending, no duplicate fires
+        assert(manualScheduler.evaluate(workspace: workspace, now: afterDue).schedule.isEmpty)
         // Installing a manual due alert later cancels an already-scheduled proactive alert
         var laterManualScheduler = ProactiveScheduler()
         _ = laterManualScheduler.evaluate(workspace: workspace, now: now)

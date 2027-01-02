@@ -174,10 +174,12 @@ struct ProactiveScheduler {
 
     private(set) var deliveredKeys = Set<String>()
     private(set) var scheduled = [String: ProactiveNotification]()
+    private var suppressedManualDue = [String: Date]()
 
     mutating func reset() {
         deliveredKeys.removeAll()
         scheduled.removeAll()
+        suppressedManualDue.removeAll()
     }
 
     /// Record existing live turns as already seen so turning on alerts
@@ -212,6 +214,10 @@ struct ProactiveScheduler {
                 scheduled.removeValue(forKey: identifier)
             }
         }
+        for (key, dueDate) in suppressedManualDue where dueDate <= now {
+            deliveredKeys.insert(key)
+            suppressedManualDue.removeValue(forKey: key)
+        }
 
         var desired = [String: ProactiveNotification]()
 
@@ -222,10 +228,19 @@ struct ProactiveScheduler {
             // 1. Due reminders and routines (part of "Needs you" items).
             if alerts.alertsForNeedsMe {
                 for item in channel.upcoming {
-                    guard let dueDate = item.due, !suppressedReminders.contains(item.reminderID)
-                    else { continue }
+                    guard let dueDate = item.due else { continue }
                     let key =
                         "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
+                    if suppressedReminders.contains(item.reminderID) {
+                        if dueDate <= now {
+                            deliveredKeys.insert(key)
+                            suppressedManualDue.removeValue(forKey: key)
+                        } else {
+                            suppressedManualDue[key] = dueDate
+                        }
+                        continue
+                    }
+                    suppressedManualDue.removeValue(forKey: key)
                     let deliverAt: Date?
                     if dueDate <= now {
                         if !inBackground && workspace.selected == channel.id {
