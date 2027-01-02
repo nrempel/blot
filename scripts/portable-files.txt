@@ -10,6 +10,7 @@ Blot/Ink/InkCore.swift
 Blot/IntentRouting.swift
 Blot/Protocol.swift
 Blot/Results.swift
+Blot/RoutineTrigger.swift
 Blot/Session.swift
 Blot/ShareInbox.swift
 Blot/Storage.swift

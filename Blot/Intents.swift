@@ -233,6 +233,12 @@
                     "What needs me in \(.applicationName)",
                     "Check what needs me in \(.applicationName)",
                 ], shortTitle: "What Needs Me", systemImageName: "tray")
+            AppShortcut(
+                intent: RunRoutineIntent(),
+                phrases: [
+                    "Run a \(.applicationName) routine",
+                    "Run \(\.$routine) in \(.applicationName)",
+                ], shortTitle: "Run Routine", systemImageName: "bolt")
         }
     }
 #endif

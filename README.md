@@ -40,7 +40,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 - **[Keep a specialist](docs/guide.md#keep-a-specialist).** When a follow-up gets the approach just right, save the instructions you want to use again. Give the next task a fresh thread.
 - **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Capture a photo with the camera (downscaled with location metadata removed), choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
 - **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
-- **[Jump in from iPhone Search or Shortcuts](docs/guide.md#open-blot-from-shortcuts-or-search).** Open a channel, prepare a draft to review and send yourself, or go straight to **Needs you**.
+- **[Jump in from iPhone Search or Shortcuts](docs/guide.md#open-blot-from-shortcuts-or-search).** Open a channel, prepare a draft to review and send yourself, or go straight to **Needs you**. A Shortcuts automation (time, Focus, arriving somewhere) can [start a saved routine](docs/guide.md#run-a-routine-from-a-shortcuts-automation) once Blot is open and unlocked. Nothing runs in the background or on a schedule yet.
 
 <details>
 <summary><strong>See more screenshots</strong> · Channels, worker threads, evidence and results</summary>

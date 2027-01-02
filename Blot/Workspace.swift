@@ -182,6 +182,9 @@ struct Channel: Codable, Identifiable {
     var muteResults: Bool?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Saved instructions a trigger can start, and what happened each time. See RoutineTrigger.swift.
+    var routines: [SavedRoutine]?
+    var routineRuns: [RoutineRun]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []

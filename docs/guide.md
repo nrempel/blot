@@ -53,8 +53,23 @@ Find **Ask Blot in Channel**, **Open Channel** and **What Needs Me** under Blot 
 - **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+- **Run a Blot Routine** starts instructions you saved in a channel. See [Run a routine from a Shortcuts automation](#run-a-routine-from-a-shortcuts-automation).
 
 You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
+### Run a routine from a Shortcuts automation
+
+A routine is a name and instructions saved in one channel. Open the channel title, choose **Routines**, then **New routine**. Saving a routine sends and schedules nothing.
+
+To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
+
+- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run routines in the background or while the phone is locked.
+- By default the instructions are placed in the composer for you to review and send. Shortcuts reports **Needs you**.
+- Turn on **Let Shortcuts send this** for a routine to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
+- If you are signed out or Blot cannot ask right now, nothing is sent and the instructions wait in the composer. A text draft that was there moves to **Saved drafts**. If the composer holds an attachment or a selected answer, nothing changes.
+- **Routines** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
+
+Shortcuts only tells Blot which routine to run. It cannot change the instructions. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
 
 ## Send and steer
 

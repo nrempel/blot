@@ -8,7 +8,7 @@ Blot asks for microphone access when you tap **Start voice**. Apple’s on-devic
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
 
-Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot.
+Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **Run a Blot Routine** shows Shortcuts the names of your saved routines and their channels, and receives only which routine to run. Its instructions stay in Blot. It sends them to ChatGPT without a tap only for a routine where you turned on **Let Shortcuts send this**, and only after Blot is open and unlocked. Blot keeps a short local record of each run: the routine name, time, outcome and the request it started.
 
 ## Optional simulator web search
 
