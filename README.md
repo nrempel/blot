@@ -90,7 +90,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 | **Use a computer (unverified)** | With an optional API key from your own OpenAI API organization, the composer menu can send one read-only browser task to a computer OpenAI hosts through the [Agents API](docs/providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for it. Blot asks the agent only to read and tells it not to submit, buy or post, but once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block an action there. Each site is allowed for one task only. Built and tested only against a scripted transport and a local test server. No live OpenAI session has been run. |
 
-Blot runs no server and doesn’t run scheduled investigations. Chat never uses the optional API key. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot runs no server, doesn’t run scheduled investigations and doesn’t change anything in a connected service. Chat never uses the optional API key. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only. It stays off until a separate write-capable connection exists. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 
@@ -138,6 +138,6 @@ To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcc
 
 ## Contribute
 
-Read the [contributing guide](CONTRIBUTING.md) for setup, the `--tour` demo, `scripts/test.sh`, swift-format and what a pull request needs. It summarizes the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
+Read the [contributing guide](CONTRIBUTING.md) for setup, the `--tour` demo, `scripts/test.sh`, `scripts/benchmark.sh`, swift-format and what a pull request needs. It summarizes the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in the [security policy](SECURITY.md). Use the [issue templates](https://github.com/nrempel/blot/issues/new/choose) for bugs and feature ideas. Keep credentials and real conversations out of issues, screenshots and logs.
