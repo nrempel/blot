@@ -4442,6 +4442,32 @@ final class Store: ObservableObject {
         return WorkerRoute(channel: home.channel, turn: turn.id, worker: worker.id)
     }
 
+    /// Ask for one living-document update as an ordinary request in the open channel.
+    /// The rest of living documents is in LivingDocument.swift.
+    func startDocumentRefresh(_ id: UUID, manual: Bool, now: Date = .now) -> Bool {
+        let index = resolvedSelectedIndex()
+        guard !tour, !locked, canRequest, !state.channels[index].turnsDeferred,
+            let document = state.channels[index].document(id), document.refresh == nil
+        else { return false }
+        var worker = Worker(title: "Living document", instructions: [document.updateRequest])
+        worker.requestWithheld = true
+        let turn = Turn(prompt: "Update “" + document.title + "”", omitFromContext: true, workers: [worker])
+        var next = state
+        next.channels[index].turns.append(turn)
+        next.channels[index].changeDocument(id) {
+            $0.begin(
+                DocumentRefresh(
+                    turn: turn.id, worker: worker.id, started: now, base: document.version, manual: manual))
+        }
+        guard checkpointState(next) else {
+            scheduleSave()
+            return false
+        }
+        state = next
+        run(worker, in: next.channels[index], review: nil)
+        return true
+    }
+
     private func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
         allowSecondTool: Bool = false
@@ -4599,6 +4625,7 @@ final class Store: ObservableObject {
                     worker.id, generation: worker.generation, reading: self.reading,
                     reviewingUpdates: self.reviewingUpdates, edit)
                 {
+                    self.state.settleDocuments(now: .now)
                     self.scheduleSave()
                 }
             }
