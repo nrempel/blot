@@ -2746,3 +2746,39 @@ Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 c
 - **#91 sign-in and draft retention on cancel: Skipped.** The existing `Blot Sign-In` session was preserved. Opening and cancelling the new sign-in sheet and completing a fresh authorization were not verified; completing authorization requires the maintainer to sign in.
 - **Dark mode at AX5: Pass with a composer layout issue.** Contrast was legible, but the empty composer truncated `Message Blot` to `Mes...`, and the **+** icon touched the bottom edge of the composer pill. Reduce Transparency was not verified.
 - **Computer-task alert routing (#105): Not tested.** The change was not on `main` at `261861a`.
+
+## Full Simulator end-to-end pass (88d7d11)
+
+Retested `main` at `88d7d11` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). `BLOT_TEST_OPENAI_API_KEY` was available for the first time; it was pasted from the Simulator pasteboard into the masked field, never shown, and deleted afterwards. No app code changed. File and line references are as of `88d7d11`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **2 of 8** (8 of 8 at `540b254`). Only the usage-limit test and one other pass (bug 1) |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** (bug 1) |
+| `BlotUITests/BlotUITests` | | Stopped after 55 minutes: 3 passed, 8 failed of the first 11; each failure waits out its timeouts (bug 1) |
+| Streaming, two workers, Stop and draft after relaunch, clock tool receipt, revocation, usage-limit pause and resume | fixture, by hand | Pass. The features are present; the automated failures are timing and changed presentation |
+| Steering one worker | fixture, by hand | Partial: the main worker revised; the steering text was entered twice by the test driver and the review worker was not proven unchanged |
+| Signed-out login gate, sidebar, Attention list (D3) | real UI and tour | Pass visually, slow to respond in the tour (bug 1) |
+| Use a computer: setup copy, key check, dark mode at the largest text size, delete key | **live API key check**, real UI | Pass. Chat stayed gated on Continue with ChatGPT |
+| Use a computer: read `example.com` then `iana.org` | live | **Not run** (bug 4). No OpenAI session or automation was created |
+| Scheduled jobs | | Not on main at `88d7d11` |
+| Continue with ChatGPT to `auth.openai.com`, cancel, draft kept | real UI | Pass. No login |
+| Proactive updates, quiet hours, `blot://` routing to Attention (#14) | real UI and tour | Partial: settings and routing pass; delivery, Focus suppression and notification taps not verified |
+| Ink gallery (D2): light, dark, largest text, Reduce Motion, Reduce Transparency, Increase Contrast | fixture | Pass |
+| Explicit sends and local instruction proposals (D6) | real composer, fixture workspace | Pass for a role change |
+| Evidence card (D5) and pushed channel page (D4) | fixture | Pass for the paths opened |
+| Write review in dark mode; timeout handling | fixture | Pass. **Check GitHub** still cannot confirm in the tour (bug 3 of the `540b254` pass) |
+| Living document restore | real UI, fixture content | Still stale (bug 2) |
+| MCP sign-in to `mcp.linear.app`, Microsoft gate, iCloud toggle | real UI | Pass, stopped before authorization |
+| GitHub device flow | real UI | Incomplete: Connect returned to chat, no code screen seen |
+| Live Activity preview, voice and camera fallbacks | real UI, preview | Pass |
+| Widget, Shortcuts intents, Calendar and Reminders prompts | | Not retested at this revision |
+
+Bugs:
+
+1. **The app uses a full CPU core while idle in the tour, and taps take tens of seconds to register.** Launch with `--tour` (or `--tour --brief-tour`) and touch nothing: the process stays at 99 to 100% CPU on both Simulators, with the second Simulator shut down and the Mac otherwise idle. A plain signed-out launch sits at 0%. In the tour, tapping Back, selecting **Studio** in Channels or expanding the assignment can leave the old screen up for tens of seconds, and the accessibility tree is intermittently empty. This is the likely cause of the automated suites collapsing at this revision; they completed in about 15 minutes at `540b254`. A main-thread sample shows continuous SwiftUI layout and `Conversation.body` re-evaluation. Likely `Blot/Conversation.swift` lines 83 to 106 and the time-driven views at `Blot/Assignment.swift:249` and `Blot/WorkerThread.swift:204`; the sample does not prove which view. Not measured with a signed-in account or on a device. Screenshots: `.build/pass4/manual/37-sidebar.png`, `.build/pass4/manual/38-expanded-evidence.png`; samples `.build/pass4/tour.sample`, `.build/pass4/idle-tour.sample`.
+2. **What changed is still stale after restoring a living document.** Same steps as the `187ddad` pass. `Blot/LivingDocumentView.swift` lines 117 and 151 to 160. Screenshot: `.build/pass4/manual/30-restored-stale-diff.png`.
+3. **The Connections and context menu still opens with New channel from draft out of view.** Same steps as the `187ddad` pass. Likely `Blot/Composer.swift` lines 125 and 155. Screenshot: `.build/pass4/manual/menu-before-after.png`.
+4. **Use a computer accepts the key and a task, then does nothing, in a workspace where it cannot run.** In a test workspace, open **Use a computer**, paste a valid key, check it, enter a task and tap Start. The sheet closes, the prompt is untouched and no task or origin prompt appears. `Blot/ComputerCenter.swift` line 213 returns for fictional workspaces unless the computer test server is in use, and the ordinary signed-out workspace has no composer behind the login gate (`Blot/Conversation.swift` lines 80 and 211). The guard is correct; the missing piece is any explanation. A live run needs a Simulator signed in to ChatGPT, which this machine does not have. Screenshots: `.build/pass4/manual/04-computer-cost.png` to `.build/pass4/manual/07-no-live-task.png`.
+
+Still unverified: everything listed under the earlier passes, plus a live computer task, scheduled jobs, notification delivery and quiet hours, the GitHub device-code screen, and whether bug 1 appears outside the tour.
