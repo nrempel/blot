@@ -177,6 +177,7 @@ extension View {
 }
 
 struct ReminderProposalAction: View {
+    @EnvironmentObject private var store: Store
     let turn: Turn
     let review: () -> Void
     @AppStorage private var records: Data?
@@ -188,10 +189,14 @@ struct ReminderProposalAction: View {
     }
 
     var body: some View {
-        if let saved = SavedReminder.decode(records).values.first(where: { $0.proposalID == turn.id }) {
-            Text("Reminder set · " + saved.schedule.summary)
-            Button("Edit", action: review).frame(minHeight: 44)
-                .accessibilityIdentifier("edit-proposal-reminder")
+        if let saved = SavedReminder.decode(records).first(where: { $0.value.proposalID == turn.id }) {
+            if store.channel.turns.contains(where: { $0.id == saved.key }) {
+                Text("Reminder set · " + saved.value.schedule.summary)
+                Button("Edit", action: review).frame(minHeight: 44)
+                    .accessibilityIdentifier("edit-proposal-reminder")
+            } else {
+                Text("Reminder removed. The original answer is unavailable.")
+            }
         } else {
             if RoutineSummary.onlyOnChange(turn.prompt) {
                 Text("I can’t check for changes here. I can offer a reminder instead.")
