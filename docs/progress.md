@@ -504,6 +504,89 @@ Known limits: read-only browsing is an instruction, since OpenAI does not confir
 
 Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
 
+## Scheduled jobs on Agents API automations with the person’s own API key
+
+Stacked on the hosted computer work above. It reuses that key storage, client, environment and card.
+
+Added **Do this every…** to a finished computer result, and **Repeat a computer task…** to the composer menu once a channel has such a result. A job is offered only on a task that is Ready with an answer, so the first success always comes first. The one new sheet asks for a time of day and **Every day**, **Weekdays** or **Weekly**, shows the time zone, and says who pays, the limit and that alerts may be late. **Start** saves the job as sent, then creates one `periodic` automation with a `new_session` target. The job sits under the conversation with one of the five status words, its schedule, the next run and a dated log. **Run now**, **Pause**, **Resume**, **Check now** and **Delete job…** each make one request and are settled by reading OpenAI’s state.
+
+How a run is judged:
+
+- Each receipt records the scheduled time, when the run started, when OpenAI says it ended, the outcome, the cost when OpenAI reports one (otherwise “Cost not reported by OpenAI”, never $0), the addresses the answer cited and the agent’s “Couldn’t check” list.
+- An unchanged run leaves a receipt, “No changes reported”, with no alert and no card. That needs a completed turn with a final answer, an explicit `Changed: no` line and no stated gap.
+- A change posts the result as a card, marks the channel unread and sends one alert.
+- A failed run, a failed or skipped delivery, a status Blot does not know and a scheduled time with no record are logged as “Couldn’t check”. The job then reads **Stopped**, never Ready.
+- A run waiting on a site approval or a limit is **Needs you** or **Paused** and alerts once per cause.
+- Alert text is fixed and shared with every routine: “Something changed in Blot.” or “A channel needs you.” One notification per job replaces the earlier one.
+- Blot keeps no dollar total for a job, because OpenAI reported none. Every run’s target carries a spend limit of about $5 for OpenAI to apply, and a job starts at most three runs a day, counting **Run now**. The sheet says to set a project spend limit at platform.openai.com.
+
+Jobs are reconciled on launch, on return to the foreground, on **Check now** and in Background App Refresh, which is requested for shortly after the next expected run. Instant push needs a webhook server, which Blot does not have, so alerts may be late. The sheet, the card, the guide and the README say so.
+
+Checked with portable tests (`Tests/ScheduleChecks.swift`, run by `scripts/test.sh` on Linux):
+
+- The cron expression, time zone and next run for daily, weekday and weekly schedules.
+- No job before a first success, and no request without a key.
+- One creation with a lost response, adopted by identifier and never sent twice. A refusal leaves no job.
+- Run now with an unchanged, a changed and a failed run. The unchanged run produced a receipt, no alert and no card, and its session was deleted.
+- Failed, skipped, unknown and missing runs never read as no change. A failure is never Ready.
+- The limit in every run’s target. A `400` creates no job, is not sent again without the limit, and leaves the draft open.
+- A channel deleted on another device: sync keeps its job in a surviving channel as Needs you, and Blot deletes the schedule, pauses it when deletion fails, and says it may still run when neither is confirmed.
+- Three runs a day in the job’s time zone: failed runs count, skipped ones do not, the day’s scheduled run always holds one place whether or not Blot has seen it, Run now reads OpenAI’s log first, and a fourth Run now starts nothing.
+- A run with no reported cost reads “Cost not reported by OpenAI”.
+- **Stop tasks, then delete key** deletes schedules first, so a run found at that moment is stopped before the key goes.
+- Pause, resume, a resume made elsewhere, key deletion, relaunch and delete.
+- No key in request bodies or saved files, and alert text with no content.
+- The same create, Run now three times, pause, resume and delete over real HTTP against `scripts/agents-test-server.py`, started by the test on a free port. The server follows the live shapes: create answers `201`, Run now answers `queued` with no session and a later list shows it delivered, lists carry `object`, `first_id`, `last_id` and `has_more`, a deleted session answers `agent.session.deleted` and `consumed` is null. Its manual runs follow a fixed script: no change, a change, a delivery failure.
+
+Live probe (2027-01-01, by the maintainer’s session, not this one): `curl` on Linux with Blot’s exact request bodies at `69e2be8`, and one Run now.
+
+- Create answered `201`. Get, list, Run now, invocations, pause, resume and delete worked. The expression and time zone were preserved.
+- Run now answered `queued` with no `session_id`; a later invocations list showed `completed` with the session. Blot’s fixture had answered `completed` at once and now follows the live order.
+- The session reported `spend_control: {limit: null, consumed: null}` and about 21,000 tokens, with no dollar figure. The dollar limit per job was removed for that reason.
+- The run’s `Changed: no` was read as unchanged.
+
+Unverified:
+
+- Runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
+- `spend_control` inside a target. It is not in the documentation and was added after the probe. A later Simulator run at `171d29a` reported that OpenAI refused this field on the target. Blot never schedules runs without the limit, so while OpenAI refuses it no job can be created against OpenAI: the sheet says why and stays open.
+- Token usage on receipts. The probe saw it, but this session did not see where OpenAI reports it, so Blot does not read it.
+- Whether a restricted key with the three listed permissions may create automations. The probe’s run used Blot’s body with `web_search` beside `computer_use` and completed.
+- Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.
+- Background App Refresh timing on a device.
+- The interface. `testScheduledJobAgainstLocalTestServer` was written but not run, because this session had no Mac. Nothing was looked at on a simulator or a phone.
+
+Decisions that differ from a plain reading of the brief, per the documentation (details in [providers](providers.md#scheduled-jobs-through-agents-api-automations)):
+
+- OpenAI documents no spend limit on a schedule or on its new-session target, and reported no cost for a live run. Blot therefore keeps no dollar limit per job: it asks for a limit on each run and caps runs per day.
+- OpenAI asks for approval of every website in every session. Scheduled runs therefore also get `web_search` and are told to prefer it. A run that opens the browser waits for the person.
+- Change detection is the agent’s own statement, compared with the last result Blot showed, which is sent back as data.
+- Blot deletes a finished run’s session from OpenAI after saving its result.
+
+Also fixed a race in `Tests/ComputerChecks.swift` from the stacked branch: the check read a screenshot name before it was saved.
+
+Not built: changing a saved job’s time, one-time jobs, a job that continues one session, schedules the agent creates itself, and a per-channel choice of alerts.
+
+Visual checks still to do on a phone: the schedule sheet and the job card at large Dynamic Type and in dark mode, the log with a long address, the **More** menu in each held state, and a Ready card with three controls.
+
+### Security review at 349163d
+
+Fixed and covered by portable tests only; none of this has run against OpenAI.
+
+- The previous result is a separate input message inside a per-call random boundary. A test sends a previous result containing `<<<`, `>>>` and the boundary itself.
+- Blot lists the key’s schedules when the key is saved and when jobs are checked, and shows its own that this iPhone has no job for, with Delete. Nothing is deleted unasked. Unverified: the `name` and `metadata` fields on a live list beyond the earlier probe, and the Simulator UI for this card.
+- Run now waits for an in-flight check and allows one start per job at a time, so the three-a-day limit reads a fresh log.
+- Receipt links are shown only for public hosts.
+
+### Fit with routines and channel alerts (D7)
+
+Portable tests only.
+
+- A scheduled job is one of its channel’s routines: the trigger is `remoteSchedule` with OpenAI’s automation ID and the runner is `openAIAgent`. `ComputerSchedule` stays as the saved record, the way a public check and a docs check keep theirs.
+- Settled runs appear as routine receipts in the channel’s **Recent runs**. A failed, skipped or missed run is a failed receipt, never an unchanged one.
+- Job alerts follow the channel’s alert setting and quiet hours, through the same `ComputerNotice.notification` plan as computer tasks (#105), with the shared fixed text. An alert due in quiet hours is not posted later; the run stays in the log and the channel is marked unread.
+- Starting a job switches a channel with no chosen setting from In Blot only to When something changes, and the sheet says so. A setting the person chose is left alone.
+- Unverified: the Simulator interface for any of this.
+
 ## Let a hosted job read from a connected server through an OpenAI vault
 
 Stacked on the browser task above. Each account under **Your servers** has a **Background jobs** section with one row, **Use in background jobs**, off by default. It appears once an API key is connected. Opening it pushes a consent screen that names the server, the account, where the sign-in is stored, who refreshes it, the exact read-only tools a job may call, and what Blot cannot check. Then the browser opens for a second sign-in. That sign-in goes to a new [vault](https://developers.openai.com/api/docs/guides/agents-api/tools/vaults) in the person’s own OpenAI API project as one `mcp_oauth` credential (`static_bearer` when the server issues a token with no refresh and no expiry). Nothing is used until the person switches the server on for one task in the **Use a computer** sheet, which is also off by default. The session then carries `vault_ids` and one `mcp` tool with `allowed_tools`, `credential_id`, `connection_origin: "service"` and `required: true`. It never carries a token.
@@ -2521,7 +2604,6 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.
-
 ## Live Simulator pass on main (ca8fa25)
 
 Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`). These results are Simulator-only; none were verified on a physical device.
@@ -2715,6 +2797,14 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 - `InkTests.swift` launches the Debug-only `--ink-gallery` to attach light, dark, largest text, Reduce Motion, Reduce Transparency and Increase Contrast captures, and taps **Confirm activity** in the default appearance. Native compile and Simulator captures were not run on Linux; the gallery remains visually unverified.
 - D5 handoff: remove the Copy haptic from `CopyAnswer` in `Blot/Assignment.swift` (`.sensoryFeedback(.success, trigger: copied)`, line 488).
 
+## Reviewed server list in Connections
+
+Added a bundled list of reviewed remote servers (`Blot/Directory.json`: Linear’s read-only address and Sentry) to **Settings → Connections → Your servers**. Connect opens the existing consent card and sign-in and asks only for the entry’s read-only scopes. A new account is bound to no channel; the person picks the channels that may read from it on the account’s page. Adding a server by address moved behind **Advanced**. The inline Connect row for a draft that names a reviewed server is held back until conversations can read from these servers: the local match (`ServerDirectory.offer`) is tested but nothing shows it. Details are in [docs/providers.md](providers.md#reviewed-server-list).
+
+- Verified with `scripts/test.sh` on Linux: the bundled file parses; entries with HTTP, private, local, credentialed, ported or query-carrying endpoints, unknown sign-in types or non-read-only scopes are refused; through the existing planner against the stub authorization server a challenge naming a write scope is narrowed to the read scope, no write acceptance is needed, the authorization request carries only the read scope, a wider token reply is discarded, and a server that stops offering the reviewed scope is refused; channel bindings encode, stay per channel and suppress the held-back draft match.
+- Verified on Linux on 2027-01-01 with `.build/check --live-directory`: unauthenticated discovery for both real servers yields `read` for Linear and `org:read`, `dashboard:read`, `saved_query:read` for Sentry. Endpoints were checked against [Linear’s](https://linear.app/docs/mcp) and [Sentry’s](https://docs.sentry.io/ai/mcp/) documentation the same day.
+- Unverified: strict `swift-format` lint and `xcodebuild build-for-testing` locally (no Mac in this session, left to CI); every new screen in a simulator or on an iPhone, including Dynamic Type, dark mode and VoiceOver; a real sign-in, token exchange, refresh, revocation or tool listing for Linear or Sentry; whether either issues a token for the narrowed scopes. No UI test covers the list. Bindings are recorded only: nothing reads from these servers in conversations yet, so the inline row connects an account the task can’t use yet.
+
 ## 2027-01-02 — Keep going when I close Blot
 
 - Added opt-in per-task **Keep going when I close Blot** reusing `Blot/Computer.swift` and `Blot/ComputerCenter.swift` (OpenAI Agents API, user-owned Keychain API key). Progressive disclosure: hidden everywhere without a saved API key; with a key, placed in the Add sheet’s **More** section and on a running task card’s expanded actions, with a per-task consent sheet (task text only by default, optional transcript opt-in, OpenAI/project recipient, per-use API key billing, per-run spend cap, **Continue** / **Not now**).
@@ -2836,6 +2926,98 @@ Launch screenshots bound when a control became visible, not when it became respo
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
 
+## Full Simulator end-to-end pass (a6310da)
+
+Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **2 of 8**, the same six failures as `88d7d11` |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 6: 1 passed, 5 failed (bug 1) |
+| Idle CPU: signed-out launch; fake-server workspace, empty and after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 96 to 100%** (bug 1) |
+| Routines and receipts (D7): create, Run now, Working then Ready receipt | real UI, fixture replies | Pass |
+| Remind me sheet (D7), light and dark at the largest text size | real UI, fixture workspace | Pass for the sheet; Save is disabled in a test workspace, so scheduling was not verified |
+| Change-only alerts and quiet hours (D7) | real settings and iOS prompt, fixture workspace | Partial: three choices and the 10 PM to 7 AM window shown; saving is refused in a test workspace with `This channel changed. Review alert settings again.` Delivery and deferral not verified |
+| Gmail (#89) | real UI, self-builder configuration | Pass to the gate: `Sign in with ChatGPT first` and the read-only disclosure. No Google sign-in |
+| GitHub read-only device flow | tour fixture | Pass: consent, then `TOUR-0000`, Copy code, Open GitHub, Waiting for approval. The `88d7d11` return to chat did not reproduce |
+| Home Screen widget: add, empty state, `--widget-preview`, tap-through | real widget, preview content | Pass |
+| Shortcuts: built-in **New Task** and **Run Routine** tiles | real Shortcuts, signed-out app | **Fail** (bug 3). A shortcut built from the **New Task in Blot** action opens Blot |
+| Calendar and Reminders: inline disclosure, then the iOS prompts | fixture request, real EventKit prompt | Pass; Don’t Allow chosen on both |
+| Streaming and Stop | fixture | Pass for what is shown; CPU after Stop is bug 1 |
+| Use a computer setup sheet | real UI, fixture workspace | Pass to setup; Start not retried |
+
+Bugs:
+
+1. **The app uses a full CPU core while idle, not only in the tour.** Case A: launch with `--tour` and touch nothing; 96 to 100% CPU. Case B: against the fake Responses server, send a slow request, tap **Stop**, leave the stopped conversation on screen; 99 to 100% CPU. A signed-out launch, an empty fake-server workspace and the same workspace after a normally completed answer all sit at 0%. Samples are dominated by `_UIHostingView.layoutSubviews`; in the tour the Blot frames seen are `Assignment.body` (`Blot/Assignment.swift` lines 30 and 48), `Channels.channelRows` (`Blot/Sidebar.swift` lines 133 and 160) and `Conversation` navigation (`Blot/Conversation.swift` lines 85 to 105). Something keeps the assignment or status view invalidating for work that is stopped or needs attention; the samples do not prove which. Not measured on a signed-in conversation or a device. Screenshots: `.build/pass5/manual/02-tour-idle.png`, `.build/pass5/manual/08-stopped.png`; data in `.build/pass5/cpu.txt`, `.build/pass5/tour.sample`, `.build/pass5/fake-stopped.sample`.
+2. **The sign-in button is not reachable as `signin`.** Plain launch; XCTest sees `Button, identifier: 'sign-in-gate', label: 'Continue with ChatGPT'`. `Blot/Conversation.swift` line 872 sets `signin` on the button and line 889 sets `sign-in-gate` on its container, which wins. This is why `testAuditSignInAndEmptyConversation` fails. The button itself works. Screenshot: `.build/pass5/manual/01-real-login.png`.
+3. **The Blot tiles in Shortcuts fail with “Unable to run App Shortcut.”** Open Shortcuts, **All Shortcuts → Blot**, tap **New Task** or **Run Routine**. The system log says `Couldn't find AppShortcutsProvider`. Repeated after reinstalling and relaunching Shortcuts. Likely `BlotShortcuts` in `Blot/Intents.swift` lines 227 to 255; a Simulator registration cache is not ruled out. Screenshots: `.build/pass5/manual/25-newtask-error.png` to `.build/pass5/manual/28-shortcuts-routine-picker.png`; log `.build/pass5/shortcuts.txt`.
+4. **What changed is still stale after restoring a living document.** `Blot/LivingDocumentView.swift` lines 117 and 151 to 160. Screenshot: `.build/pass5/manual/19-restored-stale.png`.
+5. **The Connections and context menu still opens with New channel from draft out of view.** `Blot/Composer.swift` lines 125 and 155. Screenshot: `.build/pass5/manual/menu-before-after.png`.
+
+Still unverified: everything listed under the earlier passes, plus reminder and alert delivery, quiet-hour deferral, any Gmail read, and a routine run started from Shortcuts.
+
+## Full Simulator end-to-end pass (ba9d8e6)
+
+Retested `main` at `ba9d8e6` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used signed Debug and Release builds on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `ba9d8e6`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **2 of 8**, the same six failures as `88d7d11` and `a6310da` |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 7: 1 passed, 6 failed |
+| Idle CPU after #118: signed out, fake-server empty, after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU after #118: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 98 to 114%**, unchanged by #118 |
+| Release build (#111): plain launch, and `--tour` (ignored in Release, shows the sign-in gate) | real app | Pass, 0% idle |
+| Release build with the tour fixture compiled in | fixture | Launches; **100% idle CPU**, so the spin is not a Debug artifact |
+| Always keep going (#113): off by default, persists across relaunch; light, dark, largest text | real settings | Pass |
+| Keep going when I close Blot (#113): consent shows task, recipient, API project, who pays, spend limit, read-only boundary | real UI, loopback Agents test server | Pass; no hosted task started |
+| Backgrounding mid-answer (#112): Home, wait, return | fixture | Pass for recovery: partial answer kept, `Needs you · Paused in background`, Review retry, no automatic retry. iOS continued-processing scheduling and handoff not verified |
+| Long transcript (#118), 500-turn fixture | fixture | Partial (bug 1) |
+| Sign-in identifier, Shortcuts tiles, document restore diff, draft menu | | Still failing as recorded for `a6310da`; Shortcuts tiles also fail after reinstall and Simulator reboot |
+
+Bugs new in this pass (the five recorded for `a6310da` all remain):
+
+1. **Show earlier messages does not hold an earlier page in a long transcript.** Open the 500-turn archive fixture, scroll to the top of the loaded window (turns 461 and 462 and **Show earlier messages**), tap it: the view shows turn 500 again rather than a stable earlier page. No data loss was shown; turn 1 and the pages between were not reached. Likely scroll anchoring in `Blot/Conversation.swift` lines 1095 and 1117 to 1168 and `Blot/TranscriptWindow.swift` line 21. Screenshots: `.build/pass6/manual/17-change500.png`, `.build/pass6/manual/18-first-window.png`.
+
+Idle CPU evidence for this revision: `.build/pass6/cpu.txt`, `.build/pass6/debug-tour.sample`, `.build/pass6/fake-stop.sample`, `.build/pass6/release-tour.sample`; screenshots `.build/pass6/manual/02-debug-tour.png`, `.build/pass6/manual/05-stop.png`. Tour frames seen: `Blot/Assignment.swift` lines 30, 75 and 322.
+
+Still unverified: everything listed under the earlier passes, plus continued processing and its Live Activity on a device, the handoff to a hosted task, the Gmail read receipt (#117), and typing latency in a long transcript with Needs-you items.
+
 ## Personal-tour screenshot refresh
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
+
+## Full Simulator end-to-end pass (09d2fac)
+
+Retested `main` at `09d2fac` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `09d2fac`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | **9 of 10** (was 2 of 8). Only `testSteersOnlyOneWorker` fails, at `BlotUITests/FakeResponsesUITests.swift` line 157, waiting for the independent review to finish |
+| `BlotUITests/AccessibilityTests` | | **0 of 2** |
+| `BlotUITests/BlotUITests` | | Stopped after the first 6: 1 passed, 5 failed |
+| Idle CPU: signed out, fake-server empty, after a completed answer | real app, fixture | Pass, 0% |
+| Idle CPU: `--tour` untouched; fake-server conversation after **Stop** | fixture | **Fail, 97 to 100%**, unchanged |
+| Dropped stream (#119): partial text kept, paused, completes only after Review retry then Retry this task | fixture | Pass |
+| Stop with the server down (#119): stays Stopped, no later output | fixture | Pass |
+| Force-quit while working, relaunch (#119): draft kept, work marked interrupted, not restarted | fixture | Pass |
+| HTTP 429 (#119): allowance pause; Resume does not replay | fixture | Pass; a later successful send not checked |
+| `401 invalid_grant` (#119): `Test server access was revoked`, Reconnect test server | fixture | Pass for revocation; a successful token refresh was not exercised |
+| Archive write fault (#119) | | Not reachable by hand; covered only in `Tests/WorkerChecks.swift` |
+| Steering one of two workers by hand | fixture | Pass: Main revised, Independent finished its original review |
+| Computer-task alerts (#105): three alert choices and quiet hours shown; loopback task reached Needs you, Allow once, Ready with `No browser ran` | real UI, loopback Agents test server, dummy key | Partial: changing the choice is refused in a test workspace; notification copy, delivery and quiet-hour suppression not verified |
+| Show earlier messages, 500-turn fixture | fixture | Partial: the earlier page loads (reached turn 421) but the view first jumps to turn 500 |
+| Sign-in identifier, Shortcuts tiles, document restore diff, draft menu | | Still failing as recorded for `a6310da` |
+
+No new bugs. Still present, with this revision’s evidence under `.build/pass7/manual/`:
+
+1. Idle CPU spin in `--tour` and after Stop: `02` and `12` screenshots, `.build/pass7/cpu.txt`, `.build/pass7/tour.sample`, `.build/pass7/fake-stop.sample`.
+2. Show earlier messages jumps to the latest turn before the earlier page can be read: `21` to `23`; `Blot/Conversation.swift`, `Blot/TranscriptWindow.swift`.
+3. `signin` identifier: `01`; `Blot/Conversation.swift` lines 875 and 892.
+4. Shortcuts tiles fail with “Unable to run App Shortcut”: `25`; `Blot/Intents.swift` lines 227 to 255.
+5. Stale What changed after restore: `24`; `Blot/LivingDocumentView.swift` lines 117 and 151 to 160.
+6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
+
+Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.

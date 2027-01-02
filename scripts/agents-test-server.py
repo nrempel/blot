@@ -11,6 +11,11 @@ Shapes and timing follow one live probe of the Agents API (see docs/providers.md
 every create makes a new session even with a repeated Idempotency-Key, the list
 filters on metadata, approval and cancel answer an empty 202 before they take
 effect, the event stream stays open with no events, and `consumed` is null.
+
+It also stands in for `/v1/agents/automations`, which no live probe has covered.
+Nothing runs on a clock here: only **Run now** creates a run. Manual runs follow
+a fixed script so a check can see each outcome: the first reports no change, the
+second a change, the third fails to start, and later ones report no change.
 """
 
 import json
@@ -22,9 +27,96 @@ from urllib.parse import parse_qs, urlsplit
 
 BASE = "/v1/agents/sessions"
 # Seconds an answered approval is still listed, a turn runs, and a cancel takes to land.
-LAG = {"approval": 1.0, "work": 4.0, "cancel": 2.0, "stream": 120.0}
+LAG = {"approval": 1.0, "work": 4.0, "cancel": 2.0, "stream": 120.0, "deliver": 0.3}
 sessions = {}
 lock = threading.Lock()
+
+
+AUTOMATIONS = "/v1/agents/automations"
+automations = {}
+invocations = {}
+runs = {}
+counter = {"automation": 0, "run": 0}
+
+
+def automation(body):
+    counter["automation"] += 1
+    found = {
+        "id": "auto_test%d" % counter["automation"], "object": "agent.automation", "type": "periodic",
+        "status": "active", "pause_reason": None, "created_at": int(time.time()),
+        "created_by": {"type": "developer"}, "name": body.get("name", ""),
+        "expression": body.get("expression", ""), "timezone": body.get("timezone", ""),
+        "metadata": body.get("metadata") or {}, "target": body.get("target") or {},
+    }
+    automations[found["id"]] = found
+    invocations[found["id"]] = []
+    return found
+
+
+def invoke(owner):
+    counter["run"] += 1
+    number = counter["run"]
+    record = {
+        "id": "ainv_test%d" % number, "object": "agent.automation.invocation", "automation_id": owner,
+        "created_at": int(time.time()), "scheduled_at": None, "source": {"type": "manual"},
+        "status": "queued", "session_id": None, "skip_reason": None, "error": None,
+    }
+    invocations[owner].insert(0, record)
+    # The answer is a copy: the live service answered `queued` with no session.
+    return dict(record)
+
+
+def deliver(owner):
+    """A later read finds a queued run delivered, as the live list did."""
+    for record in invocations[owner]:
+        if record["status"] != "queued" or time.time() - record["created_at"] < LAG["deliver"]:
+            continue
+        number = int(record["id"][len("ainv_test"):])
+        if number == 3:
+            record.update(status="failed", error={"code": "server_error", "message": "Test server: scripted"})
+            continue
+        record.update(status="completed", session_id="asess_testrun%d" % number)
+        verdict = "yes" if number == 2 else "no"
+        limit = (automations[owner]["target"].get("spend_control") or {}).get("limit")
+        runs[record["session_id"]] = {
+            "limit": limit, "started": int(time.time()),
+            "text": "Test server run %d. No browser ran. https://example.com/\nChanged: %s" % (number, verdict),
+        }
+
+
+def page(rows, kind="list"):
+    return {"object": kind, "data": rows, "first_id": rows[0]["id"] if rows else None,
+            "last_id": rows[-1]["id"] if rows else None, "has_more": False}
+
+
+def run_reply(handler, name, rest, method, body):
+    """A scripted scheduled run: one completed turn with an answer."""
+    run = runs[name]
+    if method == "DELETE":
+        del runs[name]
+        return handler.reply({"id": name, "object": "agent.session.deleted", "deleted": True})
+    if method == "POST" and rest == "":
+        run["limit"] = (body.get("spend_control") or {}).get("limit")
+    if rest == "":
+        return handler.reply({"id": name, "object": "agent.session", "status": "idle", "required_actions": [],
+                              "spend_control": {"limit": run["limit"], "consumed": None}})
+    if rest == "/items":
+        return handler.reply({"data": [{
+            "id": "item_" + name, "type": "message", "role": "assistant", "phase": "final_answer",
+            "status": "completed", "turn_id": "turn_" + name,
+            "content": [{"type": "output_text", "text": run["text"]}]}], "has_more": False})
+    if rest == "/turns":
+        return handler.reply({"data": [{"id": "turn_" + name, "status": "completed",
+                                        "created_at": run["started"], "completed_at": run["started"] + 1}]})
+    if rest == "/artifacts":
+        return handler.reply({"data": [], "has_more": False})
+    if rest == "/events" and method == "GET":
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.end_headers()
+        handler.wfile.write(b": test server\n\n")
+        return None
+    return handler.reply({}, 202 if method == "POST" else 404)
 
 
 def status(entry, now=None):
@@ -103,6 +195,22 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return
         url = urlsplit(self.path)
+        path = url.path
+        if path == AUTOMATIONS:
+            return self.reply(page(list(automations.values())))
+        if path.startswith(AUTOMATIONS + "/"):
+            parts = path[len(AUTOMATIONS) + 1:].split("/")
+            if parts[0] not in automations:
+                return self.reply({"error": {"code": "not_found_error"}}, 404)
+            if len(parts) == 1:
+                return self.reply(automations[parts[0]])
+            if parts[1:] == ["invocations"]:
+                deliver(parts[0])
+                return self.reply(page(invocations[parts[0]]))
+            return self.reply({}, 404)
+        name = path[len(BASE) + 1:].split("/")[0]
+        if name in runs:
+            return run_reply(self, name, path[len(BASE) + 1 + len(name):], "GET", {})
         if url.path == BASE:
             wanted = {name[len("metadata["):-1]: values[0] for name, values in parse_qs(url.query).items()
                       if name.startswith("metadata[") and name.endswith("]")}
@@ -146,6 +254,27 @@ class Handler(BaseHTTPRequestHandler):
             return
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         path = urlsplit(self.path).path
+        if path == AUTOMATIONS:
+            return self.reply(automation(body), 201)
+        if path.startswith(AUTOMATIONS + "/"):
+            parts = path[len(AUTOMATIONS) + 1:].split("/")
+            if parts[0] not in automations:
+                return self.reply({"error": {"code": "not_found_error"}}, 404)
+            found = automations[parts[0]]
+            if len(parts) == 1:
+                found.update({k: body[k] for k in ("expression", "timezone", "target", "name") if k in body})
+            elif parts[1:] == ["pause"]:
+                found["status"] = "paused"
+            elif parts[1:] == ["resume"]:
+                found["status"] = "active"
+            elif parts[1:] == ["invocations"]:
+                return self.reply(invoke(parts[0]))
+            else:
+                return self.reply({}, 404)
+            return self.reply(found)
+        name = path[len(BASE) + 1:].split("/")[0]
+        if name in runs:
+            return run_reply(self, name, path[len(BASE) + 1 + len(name):], "POST", body)
         if path == BASE:
             # A repeated Idempotency-Key still makes a second session.
             with lock:
@@ -170,7 +299,15 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         if not self.authorized():
             return
-        entry, rest = self.find(urlsplit(self.path).path)
+        path = urlsplit(self.path).path
+        if path.startswith(AUTOMATIONS + "/"):
+            name = path[len(AUTOMATIONS) + 1:]
+            if automations.pop(name, None) is None:
+                return self.reply({"error": {"code": "not_found_error"}}, 404)
+            return self.reply({"id": name, "object": "agent.automation.deleted", "deleted": True})
+        if path[len(BASE) + 1:] in runs:
+            return run_reply(self, path[len(BASE) + 1:], "", "DELETE", {})
+        entry, rest = self.find(path)
         if entry is None:
             return
         if rest != "":
@@ -188,5 +325,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-    print("Agents API TEST server on 127.0.0.1:%d. Not OpenAI." % port)
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    # Port 0 picks a free port, so the line below is how a test learns it.
+    print("Agents API TEST server on 127.0.0.1:%d. Not OpenAI." % server.server_address[1], flush=True)
+    server.serve_forever()

@@ -171,9 +171,10 @@ extension Store {
                 else { return }
                 let hours = await ReminderDelegate.quietHours
                 guard let alert = notice.notification(quietHours: hours, at: .now) else {
-                    // An earlier alert for this task no longer describes it.
-                    UNUserNotificationCenter.current().removeDeliveredNotifications(
-                        withIdentifiers: [notice.identifier])
+                    if notice.clearsEarlierAlert {
+                        UNUserNotificationCenter.current().removeDeliveredNotifications(
+                            withIdentifiers: [notice.identifier])
+                    }
                     return
                 }
                 try? await UNUserNotificationCenter.current().add(

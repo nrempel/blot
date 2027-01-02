@@ -7,10 +7,11 @@ struct ComputerTasks: View {
 
     var body: some View {
         if let computers = store.computers {
-            ForEach(channel.computerTasks ?? []) { task in
+            ForEach(channel.shownComputerTasks) { task in
                 ComputerCard(
                     task: task, computers: computers, folder: store.computerFolder, channel: channel.id)
             }
+            ComputerJobs(channel: channel)
         }
     }
 }
@@ -227,7 +228,7 @@ private struct ComputerCard: View {
         }
     }
 
-    private var choices: some View {
+    @ViewBuilder private var choices: some View {
         HStack(spacing: 16) {
             if task.state == .paused || task.state == .working {
                 Button("Check again") { run { await computers.check(task.id) } }
@@ -243,6 +244,12 @@ private struct ComputerCard: View {
             }
         }
         .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
+        if computers.canRepeat(task) {
+            // On its own line so three controls never crowd one row.
+            Button("Do this every…", systemImage: "calendar.badge.clock") { computers.offer(task.id) }
+                .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
+                .accessibilityIdentifier("computer-repeat")
+        }
     }
 }
 
@@ -643,6 +650,10 @@ private struct ComputerSetupPresenter: ViewModifier {
         content.onChange(of: computers.setup, initial: true) { _, setup in
             router.dismiss { if case .computer(let shown) = $0 { shown != setup } else { false } }
             if let setup { router.present(.computer(setup)) }
+        }
+        .onChange(of: computers.scheduling, initial: true) { _, draft in
+            router.dismiss { if case .computerSchedule(let shown) = $0 { shown != draft } else { false } }
+            if let draft { router.present(.computerSchedule(draft)) }
         }
     }
 }

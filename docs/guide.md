@@ -391,6 +391,14 @@ Pausing stops any automatic check in progress. The next eligible read starts fro
 
 If there’s nothing new, look under **Results**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
+### Sign in to a reviewed server
+
+This is in progress: no real sign-in to Linear or Sentry has been verified, and conversations don’t read from these servers yet.
+
+Open **Settings → Connections → Your servers**. Blot lists a short reviewed set of remote servers (Linear and Sentry), each with its publisher, what it reads and a link to its documentation. Tap **Connect** to check the server, review the account, the read-only access requested and what reaches the model, then sign in through the browser. Blot asks a reviewed server only for the read-only access its entry was reviewed for. To use any other HTTPS server, enter its address under **Advanced**.
+
+A new sign-in is used by no channel. Open the account and tap each channel that may read from it; tap again to remove it. The sign-in stays in Keychain on this iPhone. **Disconnect** removes it from every channel. See [remote MCP servers with sign-in](providers.md#remote-mcp-servers-with-sign-in).
+
 ### Let a computer task read from a connected server
 
 This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Your servers**. It has not been checked against OpenAI’s live service.
@@ -400,6 +408,31 @@ Open the account under **Your servers** and turn on **Use in background jobs**. 
 Nothing uses it yet. When you start a task from **Use a computer…**, choose the server under **Let this task read from**. The card then says which server the task can read from.
 
 Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Your servers** so you can try again.
+
+## Repeat a computer task on a schedule
+
+This is optional, unverified against OpenAI, and needs the API key from [Use a computer](providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for every run.
+
+1. Run the task once with **+ → Use a computer…** and wait for **Ready**. A job is only offered on a result that worked.
+2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
+3. The job appears under the conversation with one status word, its schedule and the next run.
+
+A job is one of the channel’s routines, so its finished runs also appear in the channel’s **Recent runs**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
+
+OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
+
+- **Nothing changed.** No alert and no card. The log gets a dated line: “No changes reported.” That is the agent’s own statement.
+- **Something changed.** One alert, “Something changed in Blot”, if the channel’s alert setting allows it and it isn’t quiet hours, and the result as a card in the channel.
+- **Couldn’t check.** A failed, skipped or missing run is logged as “Couldn’t check” and the job reads **Stopped** until a later run works. It is never logged as no change.
+- **Needs you.** A run that opens a website waits for you to allow it, like any computer task.
+
+**Run now** starts one extra run. **More** has **Pause**, **Resume**, **Check now** and **Delete job…**. Open **Log** for each run’s start, end, outcome, reported cost, cited addresses and anything it couldn’t check.
+
+A job starts at most three runs a day, counting **Run now**. OpenAI is asked to stop each run at about $5, on a best-effort basis. OpenAI may not report what a run cost. The log then says **Cost not reported by OpenAI**, and Blot can’t add up a total for the job. Set a spend limit for your project at platform.openai.com. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
+
+If OpenAI refuses a schedule, no job is created. The sheet says why and stays open so you can change it and try again. Blot never creates a job without a spend limit on each run.
+
+If you delete a job’s channel on another device, the job moves to your first channel as **Needs you**. Blot deletes its schedule on OpenAI, or pauses it if that fails, and the job says which. Delete the job to dismiss it.
 
 ## Return to a decision
 
