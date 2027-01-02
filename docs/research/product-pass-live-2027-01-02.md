@@ -1,5 +1,7 @@
 # Blot live product experience pass — 2027-01-02 (Simulator-only)
 
+[Round two: schedules, handoff and personal tasks](product-pass-live-r2-2027-01-02.md)
+
 > **Environment:** Simulator-only (`Blot Sign-In`, iOS 27.0 Simulator, Xcode 26.6), built from `origin/main` at `68b8a68` (`Scheduled jobs on Agents API automations with the person's own API key (#74)`). Live ChatGPT sign-in was preserved across reinstall (`session-renewed`, `models-loaded`); no credentials were entered or logged. Live OpenAI Agents API checks used a personal spend-limited test key entered only via secret reference and deleted from Blot's Keychain at the end. No physical iPhone was used; Simulator-only results are not device-verified.
 
 This pass complements [docs/research/product-pass-2027-01-02.md](product-pass-2027-01-02.md) by judging the live flows that the first pass could not reach: real ChatGPT answers, stopping mid-stream, adding and using an OpenAI API key, running a real hosted computer task end to end, saved-key Settings, reviewed Connections, and Alerts with a real sign-in.
