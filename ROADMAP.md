@@ -9,10 +9,11 @@ Blot is a free, open-source personal assistant for iPhone. [Install from source]
 - **Connectors:** [Google Calendar](docs/install.md#optional-google-calendar) and [Gmail](docs/install.md#optional-gmail-your-own-google-client-only) are read-only for self-builders; neither is verified on a physical iPhone. Reviewed GitHub writes are gated and stub-tested only.
 - **iOS 26 continued processing ([#112](https://github.com/nrempel/blot/pull/112)):** merged with fixture coverage. The actual iOS scheduler and its recovery behavior still need physical-device verification.
 - **Keep going on your key ([#113](https://github.com/nrempel/blot/pull/113)):** opt-in handoff to OpenAI for read-only work after closing Blot, with a separate off-by-default setting for iOS background expiration. The live API path was exercised; physical-device verification remains open.
+- **Computer-task alerts ([#105](https://github.com/nrempel/blot/pull/105)):** follow each channel’s alert setting and quiet hours. Covered by portable tests; notification delivery and taps still need Simulator and device verification.
 
 ## Still open
 
-- [Scheduled jobs (#74)](https://github.com/nrempel/blot/pull/74) and [computer-task alerts (#105)](https://github.com/nrempel/blot/pull/105).
+- [Scheduled jobs (#74)](https://github.com/nrempel/blot/pull/74).
 - [Connector directory (#72)](https://github.com/nrempel/blot/pull/72), with GitHub as one generic MCP connector option among others.
 - [D9 cut and polish](docs/design.md#d9-cut-and-polish), [physical-iPhone verification](docs/device-checks.md), and [TestFlight](docs/release.md).
 

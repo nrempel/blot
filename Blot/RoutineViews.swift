@@ -67,6 +67,7 @@
             }
             .sheet(item: $editing) { RoutineEditor(channel: store.channel.id, routine: $0) }
             .sheet(isPresented: $creating) { RoutineEditor(channel: store.channel.id, routine: nil) }
+            .deferReminderNavigation(while: editing != nil || creating)
         }
     }
 
