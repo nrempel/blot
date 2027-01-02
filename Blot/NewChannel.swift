@@ -5,11 +5,31 @@ struct NewChannel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draft = NewChannelDraft()
     @State private var failed = false
-    @FocusState private var naming: Bool
+    @FocusState private var describing: Bool
     let created: () -> Void
 
     var body: some View {
         Form {
+            Section {
+                TextField(
+                    "What should this channel look after?", text: $draft.responsibility, axis: .vertical
+                )
+                .focused($describing)
+                .lineLimit(2...6).accessibilityIdentifier("new-channel-role")
+                if !draft.role.isEmpty {
+                    Toggle("Use in replies", isOn: $draft.useInReplies)
+                }
+            } footer: {
+                if draft.role.count > 600 {
+                    Text("Use 600 characters or fewer. Current length is \(draft.role.count).")
+                } else if !draft.role.isEmpty {
+                    Text(
+                        draft.useInReplies
+                            ? "Sent to OpenAI with your messages in this channel. This grants no access and schedules nothing."
+                            : "Private · Not sent with your messages."
+                    )
+                }
+            }
             Section {
                 HStack(spacing: 12) {
                     ChannelSeal(id: draft.id, name: draft.title, size: 40)
@@ -17,40 +37,20 @@ struct NewChannel: View {
                         .animation(
                             reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4),
                             value: draft.title.isEmpty)
-                    TextField("Channel name", text: $draft.name)
-                        .focused($naming).submitLabel(.done)
+                    TextField(
+                        "Channel name", text: $draft.name,
+                        prompt: Text(draft.suggestedTitle.isEmpty ? "Channel name" : draft.suggestedTitle)
+                    ).submitLabel(.done)
                         .accessibilityIdentifier("new-channel-name")
                 }
                 if !draft.title.isEmpty && !store.state.availableName(draft.title) {
                     Text("A channel already uses this name.").font(.footnote)
                 }
             }
-            Section {
-                TextField("What should Blot look after?", text: $draft.responsibility, axis: .vertical)
-                    .lineLimit(2...6).accessibilityIdentifier("new-channel-role")
-                if !draft.role.isEmpty {
-                    Toggle("Use in replies", isOn: $draft.useInReplies)
-                }
-            } header: {
-                Text("Role · Optional")
-            } footer: {
-                if draft.role.count > 600 {
-                    Text("Use 600 characters or fewer. Current length is \(draft.role.count).")
-                } else if !draft.role.isEmpty {
-                    Text(
-                        draft.useInReplies
-                            ? "OpenAI receives this role with messages you send here. It grants no access and schedules no work."
-                            : "This role stays on your iPhone. Turn on Use in replies to include it in messages to Blot."
-                    )
-                }
-            }
             ChannelSuggestionSection(draft: $draft)
         }
-        .onChange(of: draft.role.isEmpty) { _, empty in
-            if empty { draft.useInReplies = false }
-        }
         .navigationTitle("New channel").navigationBarTitleDisplayMode(.inline)
-        .defaultFocus($naming, true)
+        .defaultFocus($describing, true)
         .scrollDismissesKeyboard(.interactively)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
@@ -74,7 +74,7 @@ struct ChannelFromDraft: View {
     @State private var name = ""
     @FocusState private var naming: Bool
     @State private var role = false
-    @State private var shared = false
+    @State private var shared = true
     @State private var failed = false
 
     private var tooLong: Bool {
