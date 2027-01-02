@@ -482,18 +482,19 @@ struct ChannelPage: View {
         let saved = SavedReminder.load(key)[item.reminderID]
         var updated = item
         updated.done = complete
-        if !complete { updated.due = snoozed(alert?.schedule.date ?? item.due ?? .now) }
+        let next = complete ? nil : snoozed(alert?.schedule.date ?? item.due ?? .now)
+        if let next { updated.due = max(item.due ?? next, next) }
         guard saveEntry(updated, replacing: item) else { return }
-        SavedReminder.set(nil, id: item.reminderID, key: key)
-        if !complete, let alert, let moved = channel.upcoming.first(where: { $0.id == item.id }),
-            let next = moved.due
-        {
+        if let alert, let next, let moved = channel.upcoming.first(where: { $0.id == item.id }) {
+            let replacedAlert = moved.reminderID != item.reminderID
+            if replacedAlert { SavedReminder.set(nil, id: item.reminderID, key: key) }
             let schedule = ReminderSchedule(date: next, frequency: .once, zone: alert.schedule.zone)
             let reminder = ChannelReminder(
-                id: moved.reminderID, prompt: moved.text, due: next, schedule: schedule)
-            snoozeReminder(reminder, schedule: schedule, saved: saved)
+                id: moved.reminderID, prompt: moved.text, due: moved.due, schedule: schedule)
+            snoozeReminder(reminder, schedule: schedule, saved: saved, keepOnFailure: replacedAlert)
             return
         }
+        SavedReminder.set(nil, id: item.reminderID, key: key)
         changingReminder = true
         Task {
             defer { changingReminder = false }
@@ -523,7 +524,9 @@ struct ChannelPage: View {
         snoozeReminder(row, schedule: schedule, saved: saved)
     }
 
-    private func snoozeReminder(_ row: ChannelReminder, schedule: ReminderSchedule, saved: SavedReminder?) {
+    private func snoozeReminder(
+        _ row: ChannelReminder, schedule: ReminderSchedule, saved: SavedReminder?, keepOnFailure: Bool = false
+    ) {
         let key = SavedReminder.key(for: store)
         let updated = SavedReminder(
             what: saved?.what ?? row.prompt, schedule: schedule, version: saved?.version,
@@ -552,7 +555,7 @@ struct ChannelPage: View {
                 guard key == SavedReminder.key(for: store),
                     channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
                 else { return }
-                if row.due != nil {
+                if keepOnFailure {
                     SavedReminder.set(updated, id: row.id, key: key)
                     issue = "Snoozed in Blot, but this iPhone couldn’t move the alert."
                 } else {
