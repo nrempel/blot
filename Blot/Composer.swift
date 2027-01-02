@@ -609,6 +609,12 @@ extension Conversation {
                 || pageSuggestion != nil || format != nil || multipleRepos || suggestedRepo != nil
                 || correction != nil,
             plan: store.planReady && channel.turns.isEmpty && channel.emptyComposer)
+        let accessibilityLayout = typeSize.isAccessibilitySize
+        let layout =
+            accessibilityLayout
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .bottom, spacing: 8))
+        let showsAdd = !store.tour && channel.target == nil
         return ComposerStack(dictation: dictation) {
             Group {
                 switch line {
@@ -628,8 +634,8 @@ extension Conversation {
                     EmptyView()
                 }
             }.lineLimit(1)
-            HStack(alignment: .bottom, spacing: 8) {
-                if !store.tour && channel.target == nil { addButton }
+            layout {
+                if !accessibilityLayout && showsAdd { addButton }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
                     text: $store.draft, axis: .vertical
@@ -637,102 +643,25 @@ extension Conversation {
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12
                 )
-                .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
-                    "draft"
-                )
+                .padding(.leading, accessibilityLayout || !showsAdd ? 14 : 0)
+                .padding(.trailing, accessibilityLayout ? 14 : 0)
+                .accessibilityIdentifier("draft")
                 .contextMenu {
                     if !focused {
                         draftActions { action in action() }
                     }
                 }
-                DictationKey(dictation: dictation) { focused = false }
-                if !dictation.active,
-                    (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
-                {
-                    Button {
-                        focused = false
-                        router.present(.voice(channel.id))
-                    } label: {
-                        Image(systemName: "waveform")
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                HStack(alignment: .bottom, spacing: 8) {
+                    if accessibilityLayout {
+                        if showsAdd { addButton }
+                        Spacer(minLength: 0)
                     }
-                    .accessibilityIdentifier("voice-mode")
-                    .accessibilityLabel("Voice conversation")
+                    composerControls(
+                        available: available, enabled: enabled, key: key, answerToStop: answerToStop,
+                        stop: stop, hasInstruction: instruction != nil)
                 }
-                ComposerKey(
-                    available: available, enabled: enabled, icon: key.icon, label: key.label,
-                    identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
-                ) {
-                    if let answerToStop {
-                        store.stop(answerToStop)
-                    } else if stop {
-                        let options = channel.stopOptions
-                        let reads = store.readStops
-                        if reads != nil || options.count > 1
-                            || (!options.isEmpty && channel.asksWhichTaskToStop)
-                        {
-                            focused = false
-                            router.present(
-                                .picker(
-                                    TaskChoice(
-                                        direction: nil, options: options, message: channel.draft,
-                                        reads: reads)))
-                        } else {
-                            store.sendFromComposer()
-                        }
-                    } else {
-                        if instruction != nil { focused = false }
-                        store.sendFromComposer(skips: composerSkips)
-                    }
-                }
-                .alert(
-                    "Check public changes?",
-                    isPresented: Binding(
-                        get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
-                    ), presenting: questionReview
-                ) { review in
-                    Button("Save question and check") {
-                        do { try store.checkChanges(review) } catch {
-                            store.issue = error.localizedDescription
-                        }
-                    }
-                    Button("Edit source or dates") {
-                        router.present(.source(continuing: review.prior == nil ? nil : review.source.repo))
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: { review in
-                    Text(verbatim: review.explanation)
-                }
-                .alert(
-                    "This check can’t run here",
-                    isPresented: Binding(
-                        get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
-                    ), presenting: checkRefusal
-                ) { offer in
-                    Button("Change source or dates") {
-                        // Keep the unchecked dates of the refused check, however old.
-                        router.present(.source(continuing: offer.continuing))
-                    }
-                    Button("Dismiss check", role: .cancel) {}
-                } message: { offer in
-                    if case .unavailable(_, let reason) = offer {
-                        Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
-                    }
-                }
-                .alert(
-                    timing?.prompt ?? "Automatic checks",
-                    isPresented: Binding(
-                        get: { timing != nil }, set: { if !$0 { timing = nil } }
-                    ), presenting: timing
-                ) { proposal in
-                    Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
-                        PublicRefresh.apply(proposal, to: store)
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: { proposal in
-                    Text(proposal.explanation)
-                }
+                .padding(.horizontal, accessibilityLayout ? 8 : 0)
+                .padding(.bottom, accessibilityLayout ? 4 : 0)
             }
             .padding(5).modifier(WritingSurface())
             .onChange(of: channel.id) { _, _ in
@@ -750,6 +679,100 @@ extension Conversation {
                 separateQuestions = []
             }
         }.padding(.horizontal, 16).padding(.vertical, 8)
+    }
+
+    @ViewBuilder private func composerControls(
+        available: Bool, enabled: Bool, key: (icon: String, label: String), answerToStop: Worker?,
+        stop: Bool, hasInstruction: Bool
+    ) -> some View {
+        DictationKey(dictation: dictation) { focused = false }
+        if !dictation.active,
+            (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
+        {
+            Button {
+                focused = false
+                router.present(.voice(channel.id))
+            } label: {
+                Image(systemName: "waveform")
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("voice-mode")
+            .accessibilityLabel("Voice conversation")
+        }
+        ComposerKey(
+            available: available, enabled: enabled, icon: key.icon, label: key.label,
+            identifier: answerToStop == nil ? "send" : "composer-stop", focus: $focused
+        ) {
+            if let answerToStop {
+                store.stop(answerToStop)
+            } else if stop {
+                let options = channel.stopOptions
+                let reads = store.readStops
+                if reads != nil || options.count > 1
+                    || (!options.isEmpty && channel.asksWhichTaskToStop)
+                {
+                    focused = false
+                    router.present(
+                        .picker(
+                            TaskChoice(
+                                direction: nil, options: options, message: channel.draft,
+                                reads: reads)))
+                } else {
+                    store.sendFromComposer()
+                }
+            } else {
+                if hasInstruction { focused = false }
+                store.sendFromComposer(skips: composerSkips)
+            }
+        }
+        .alert(
+            "Check public changes?",
+            isPresented: Binding(
+                get: { questionReview != nil }, set: { if !$0 { questionReview = nil } }
+            ), presenting: questionReview
+        ) { review in
+            Button("Save question and check") {
+                do { try store.checkChanges(review) } catch {
+                    store.issue = error.localizedDescription
+                }
+            }
+            Button("Edit source or dates") {
+                router.present(.source(continuing: review.prior == nil ? nil : review.source.repo))
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { review in
+            Text(verbatim: review.explanation)
+        }
+        .alert(
+            "This check can’t run here",
+            isPresented: Binding(
+                get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
+            ), presenting: checkRefusal
+        ) { offer in
+            Button("Change source or dates") {
+                // Keep the unchecked dates of the refused check, however old.
+                router.present(.source(continuing: offer.continuing))
+            }
+            Button("Dismiss check", role: .cancel) {}
+        } message: { offer in
+            if case .unavailable(_, let reason) = offer {
+                Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
+            }
+        }
+        .alert(
+            timing?.prompt ?? "Automatic checks",
+            isPresented: Binding(
+                get: { timing != nil }, set: { if !$0 { timing = nil } }
+            ), presenting: timing
+        ) { proposal in
+            Button(proposal.label, role: proposal.action == .stop ? .destructive : nil) {
+                PublicRefresh.apply(proposal, to: store)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { proposal in
+            Text(proposal.explanation)
+        }
     }
 }
 
