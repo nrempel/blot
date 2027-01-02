@@ -24,9 +24,9 @@ enum EvidenceCardChecks {
         assert(waiting.age == nil)
         var requestedStop = Worker(title: prompt, instructions: [prompt], phase: .stopped)
         requestedStop.note = requestedStop.stoppedNotice
-        assert(WorkStatus(worker: requestedStop, now: now).statusLine == "Stopped · By you")
+        assert(WorkStatus(worker: requestedStop, now: now).statusLine == "Stopped · You stopped this")
         requestedStop.answer = "Partial finding"
-        assert(WorkStatus(worker: requestedStop, now: now).fact.isEmpty)
+        assert(WorkStatus(worker: requestedStop, now: now).fact == "You stopped this")
         requestedStop.note = "Connection lost"
         assert(WorkStatus(worker: requestedStop, now: now).fact == "Connection lost")
         var permission = Worker(

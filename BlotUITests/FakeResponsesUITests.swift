@@ -510,9 +510,9 @@ final class FakeResponsesUITests: XCTestCase {
         let app = try launch("cancel-draft")
         send("Stop before answer", in: app)
         tap(app.buttons["working-stop"], in: app)
-        let stopped = status("Stop before answer, Stopped, By you", in: app)
+        let stopped = status("Stop before answer, Stopped, You stopped this", in: app)
         XCTAssertTrue(stopped.waitForExistence(timeout: 8))
-        let retry = app.buttons["Review retry"]
+        let retry = app.buttons["try-again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
         tap(retry, in: app)
         XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
