@@ -67,6 +67,14 @@ import Foundation
     assert(run.outcome == .held && store.channel.turns.isEmpty && run.status(in: store.channel) == .needsYou)
     store.channel.parallelReview = nil
 
+    // Instructions that read as a stop command are never submitted for the person.
+    let halt = SavedRoutine(name: "Halt", instructions: "Stop that", shortcutsMaySend: true)
+    try store.editRoutine(halt, replacing: nil, in: home)
+    run = store.startRoutine(halt.id, in: home, trigger: .shortcuts)!
+    assert(run.outcome == .draft && store.channel.draft == "Stop that" && store.channel.turns.isEmpty)
+    try store.editRoutine(nil, replacing: halt.id, in: home)
+    store.channel.draft = ""
+
     var allowed = morning
     allowed.shortcutsMaySend = true
     try store.editRoutine(allowed, replacing: morning.id, in: home)
@@ -74,7 +82,7 @@ import Foundation
     assert(run.outcome == .sent && store.channel.draft.isEmpty && store.channel.turns.count == 1)
     assert(store.channel.turns[0].id == run.turn && store.channel.turns[0].prompt == "Summarize my day")
     assert(run.dialog(in: store.channel) == "Started Morning in \(store.channel.name). Blot is working.")
-    assert(store.channel.routineRuns?.count == 4)
+    assert(store.channel.routineRuns?.count == 5)
     // Each start is its own request with its own record.
     let evening = SavedRoutine(name: "Evening", instructions: "Plan tomorrow", shortcutsMaySend: true)
     try store.editRoutine(evening, replacing: nil, in: home)
@@ -119,7 +127,7 @@ import Foundation
     // Older saved channels without routines still load, and a saved record holds no instructions.
     let data = try JSONEncoder().encode(store.state)
     let decoded = try JSONDecoder().decode(Workspace.self, from: data)
-    assert(decoded.channels[0].routineRuns?.count == 5)
+    assert(decoded.channels[0].routineRuns?.count == 6)
     let records = String(decoding: try JSONEncoder().encode(store.channel.routineRuns), as: UTF8.self)
     assert(!records.contains("Summarize my day"))
     print("Routine triggers passed")

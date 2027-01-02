@@ -193,11 +193,16 @@ extension Channel {
                 routine: id, name: routine.name, trigger: trigger, date: now, outcome: outcome)
             run.turn = turn
             run.reason = reason
+            var stored = true
             if let index = state.channels.firstIndex(where: { $0.id == channelID }) {
                 state.channels[index].record(run)
-                save()
+                stored = save()
             }
-            if let reason, outcome != .sent { issue = reason }
+            if !stored {
+                issue = "Couldn’t save the record of this routine run. Check available storage."
+            } else if let reason, outcome != .sent {
+                issue = reason
+            }
             return run
         }
         let name = routine.name
@@ -217,6 +222,10 @@ extension Channel {
         let waiting = "\(name) is in the composer in \(home.name). "
         if trigger == .shortcuts, routine.shortcutsMaySend != true {
             return finish(.draft, waiting + "Review it and send it. Nothing was sent.")
+        }
+        guard !channel.requestsStop else {
+            return finish(
+                .draft, waiting + "It reads as a stop command, so Blot didn’t send it. Nothing was stopped.")
         }
         guard canRequest else {
             let next =
