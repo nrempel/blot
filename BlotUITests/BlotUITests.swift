@@ -489,7 +489,9 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 8))
         for _ in 0..<6 where !calendarRow.isHittable { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(calendarRow.isHittable)
+        keep(name + "-marketplace", after: calendarRow)
         calendarRow.tap()
+        keep(name + "-detail-hero", after: app.buttons["connector-disconnect-calendar"])
         let change = app.buttons["Change Calendar access"].firstMatch
         _ = change.waitForExistence(timeout: 4)
         for _ in 0..<8 where !(change.exists && change.isHittable) { app.swipeUp(velocity: .slow) }
@@ -505,7 +507,7 @@ final class BlotUITests: XCTestCase {
         app.buttons["Cancel"].firstMatch.tap()
         XCTAssertTrue(change.waitForExistence(timeout: 8))
         let disconnect = app.buttons["connector-disconnect-calendar"].firstMatch
-        for _ in 0..<6 where !disconnect.isHittable { app.swipeUp() }
+        for _ in 0..<8 where !disconnect.isHittable { app.swipeDown(velocity: .slow) }
         disconnect.tap()
         app.buttons["Confirm disconnect"].tap()
         XCTAssertTrue(change.waitForNonExistence(timeout: 8))
@@ -516,6 +518,7 @@ final class BlotUITests: XCTestCase {
                 for _ in 0..<6 where !row.isHittable { app.swipeUp(velocity: .slow) }
                 XCTAssertTrue(row.isHittable)
                 XCTAssertEqual(row.value as? String, "Connect")
+                if kind == "reminders" { XCTAssertTrue(row.label.contains("Because you use Calendar")) }
                 app.buttons["connector-action-" + kind].tap()
                 app.buttons["marketplace-device-request"].tap()
                 let choice = app.switches["device-data-" + id].firstMatch

@@ -4,14 +4,14 @@ import UIKit
 private enum MarketFilter: String, CaseIterable {
     case all = "All"
     case connected = "Connected"
-    case yourDay = "Your day"
+    case iPhone = "iPhone"
+    case productivity = "Productivity"
     case email = "Email"
     case files = "Files"
-    case
-        work = "Work"
+    case work = "Work"
+    case developer = "Developer"
     case home = "Home"
     case money = "Money"
-    case developer = "Developer"
 }
 
 struct MarketConnector: Identifiable {
@@ -36,6 +36,20 @@ struct MarketConnector: Identifiable {
         if case .community(let server) = kind { return server }
         return nil
     }
+
+    var isDevice: Bool {
+        if case .device = kind { return true }
+        return false
+    }
+
+    var isRemote: Bool {
+        switch kind {
+        case .reviewed, .community: true
+        default: false
+        }
+    }
+
+    var mark: String { community?.brand ?? id }
 
     var starter: [String] {
         switch kind {
@@ -68,6 +82,7 @@ struct ConnectionDirectory: View {
     @State private var page: Page?
     @State private var setup: Setup?
     @State private var problem: String?
+    @State private var remoteStorageUnavailable = false
     @State private var fresh: MarketConnector?
     @State private var burst = 0.0
     @State private var celebrating = false
@@ -79,18 +94,22 @@ struct ConnectionDirectory: View {
         case detail(String)
         case authorize(String)
         case account(UUID)
+        case advanced
+        case github
     }
 
     private enum Setup: Identifiable {
         case device(DeviceDataKind, UUID?)
         case reviewed(ServerListing)
         case community(RegistryServer)
+        case custom
 
         var id: String {
             switch self {
             case .device(let kind, _): kind.rawValue
             case .reviewed(let listing): listing.id
             case .community(let server): server.id
+            case .custom: "custom-server"
             }
         }
     }
@@ -104,7 +123,9 @@ struct ConnectionDirectory: View {
             items += DeviceDataKind.allCases.map { kind in
                 let count = store.state.deviceData?.allowed(kind)?.count ?? 0
                 return MarketConnector(
-                    id: kind.rawValue, name: kind.name, summary: kind.fields, category: .yourDay,
+                    id: kind.rawValue, name: kind.name,
+                    summary: kind == .calendar ? "Events and times" : "Lists and due dates",
+                    category: .yourDay,
                     kind: .device(kind), connected: count > 0,
                     account: count == 0
                         ? nil
@@ -117,7 +138,7 @@ struct ConnectionDirectory: View {
                 let account = store.googleAccounts.first { $0.id == store.state.google && $0.calendar }
                 items.append(
                     .init(
-                        id: "google", name: "Google Calendar", summary: "Events and availability",
+                        id: "google", name: "Google Calendar", summary: "Calendar events",
                         category: .yourDay,
                         kind: .google, connected: account?.connected == true,
                         reconnect: account?.connected == false,
@@ -127,7 +148,7 @@ struct ConnectionDirectory: View {
                 let account = store.googleAccounts.first { $0.id == store.state.gmail && $0.mail }
                 items.append(
                     .init(
-                        id: "gmail", name: "Gmail", summary: "Find and read messages", category: .email,
+                        id: "gmail", name: "Gmail", summary: "Email and threads", category: .email,
                         kind: .gmail, connected: account?.connected == true,
                         reconnect: account?.connected == false,
                         account: account?.username))
@@ -136,7 +157,7 @@ struct ConnectionDirectory: View {
                 let account = store.microsoftAccounts.first { $0.id == store.state.microsoft }
                 items.append(
                     .init(
-                        id: "microsoft", name: "Microsoft 365", summary: "Outlook calendar and mail",
+                        id: "microsoft", name: "Microsoft 365", summary: "Mail and calendar",
                         category: .work,
                         kind: .microsoft, connected: account?.connected == true,
                         reconnect: account?.connected == false,
@@ -147,7 +168,7 @@ struct ConnectionDirectory: View {
             let account = github.accounts.first { $0.id == github.selectedAccount }
             items.append(
                 .init(
-                    id: "github", name: "GitHub", summary: "Commits and pull requests", category: .developer,
+                    id: "github", name: "GitHub", summary: "Commits and PRs", category: .developer,
                     kind: .github, connected: account?.needsReconnect == false,
                     reconnect: account?.needsReconnect == true,
                     account: account.map { "@" + $0.login }))
@@ -155,7 +176,8 @@ struct ConnectionDirectory: View {
         if !fictional {
             items += ServerDirectory.bundled.listings.map { listing in
                 remote(
-                    id: listing.id, name: listing.name, summary: listing.reads.first ?? "",
+                    id: listing.id, name: listing.name,
+                    summary: listing.id == "sentry" ? "Errors and alerts" : "Issues and projects",
                     category: listing.id == "sentry" ? .developer : .work, kind: .reviewed(listing),
                     endpoint: listing.endpoint)
             }
@@ -186,12 +208,39 @@ struct ConnectionDirectory: View {
     }
 
     private func visible(_ item: MarketConnector) -> Bool {
-        if filter == .connected, !item.connected { return false }
-        if filter != .all, filter != .connected, filter.rawValue != item.category.title { return false }
+        switch filter {
+        case .all: break
+        case .connected: guard item.connected else { return false }
+        case .iPhone: guard item.isDevice else { return false }
+        case .productivity:
+            guard [.yourDay, .work, .files, .email].contains(item.category) else { return false }
+        default: guard filter.rawValue == item.category.title else { return false }
+        }
         if let server = item.community { return server.matches(query, category: nil) }
         return query.split(whereSeparator: \.isWhitespace).allSatisfy {
             item.name.localizedStandardContains($0) || item.summary.localizedStandardContains($0)
         }
+    }
+
+    private func recommendations(_ peers: [MarketConnector]) -> [(item: MarketConnector, reason: String)] {
+        guard filter == .all, query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+        let related = [
+            ("calendar", ["google", "reminders"]), ("google", ["gmail"]), ("gmail", ["google"]),
+            ("github", ["linear", "sentry"]), ("linear", ["github", "sentry"]),
+        ]
+        let available = peers.filter { !$0.connected && !$0.reconnect }
+        var picks: [(MarketConnector, String)] = []
+        for (source, targets) in related {
+            guard let connection = peers.first(where: { $0.id == source && $0.connected }) else { continue }
+            for item in available
+            where targets.contains(item.id) && !picks.contains(where: { $0.0.id == item.id }) {
+                picks.append((item, "Because you use " + connection.name))
+            }
+        }
+        for item in available where picks.count < 2 && !picks.contains(where: { $0.0.id == item.id }) {
+            picks.append((item, item.isDevice ? "On this iPhone" : "Popular"))
+        }
+        return Array(picks.prefix(3))
     }
 
     var body: some View {
@@ -199,80 +248,89 @@ struct ConnectionDirectory: View {
         let catalog = fictional ? [] : community
         let all = peers + catalog
         let connected = all.filter(\.connected)
-        let visiblePeers = peers.filter(visible)
+        let picks = recommendations(peers)
+        let visiblePeers = peers.filter(visible).filter { item in !picks.contains { $0.item.id == item.id } }
         let visibleCatalog = catalog.filter(visible)
         ScrollViewReader { proxy in
-            List {
-                hero(connected)
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .id("marketplace-hero")
-                if store.deviceTour {
-                    Text("Fictional example · no device data is read")
-                        .font(.footnote).foregroundStyle(ReviewDetailStyle())
-                }
-                if let fresh, connected.contains(where: { $0.id == fresh.id }) {
-                    Section {
-                        Label("\(fresh.name) connected", systemImage: "checkmark.circle.fill").font(.headline)
-                        if !fresh.starter.isEmpty { MarketplaceTryIt(item: fresh, use: starter) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    chips.id("marketplace-top")
+                    if store.deviceTour {
+                        Text("Fictional example · no device data is read")
+                            .font(.footnote).foregroundStyle(ReviewDetailStyle()).padding(.vertical, 4)
+                    } else if fictional {
+                        Text("Real server connections aren’t available in the fictional tour.")
+                            .font(.footnote).foregroundStyle(ReviewDetailStyle()).padding(.vertical, 4)
                     }
-                }
-                chips.listRowBackground(Color.clear).listRowSeparator(.hidden)
-                if !visiblePeers.isEmpty {
-                    Section("Featured") { ForEach(visiblePeers, content: row) }
-                }
-                if !fictional {
-                    Section {
-                        if registry.loading && registry.servers.isEmpty {
-                            ProgressView("Loading catalog…")
-                        } else if registry.unavailable {
-                            Button("Catalog unavailable · Try again") {
-                                Task { await registry.load(refresh: true) }
-                            }
-                        } else if visibleCatalog.isEmpty, visiblePeers.isEmpty {
-                            Text("No matching connections.").foregroundStyle(.secondary)
+                    if let fresh, connected.contains(where: { $0.id == fresh.id }) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("\(fresh.name) connected", systemImage: "checkmark.circle.fill").font(
+                                .headline)
+                            if !fresh.starter.isEmpty { MarketplaceTryIt(item: fresh, use: starter) }
                         }
-                        ForEach(visibleCatalog.prefix(catalogLimit), content: row)
+                        .padding(.vertical, 8)
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !picks.isEmpty {
+                            sectionHeading("For you")
+                            ForEach(picks, id: \.item.id) { pick in row(pick.item, reason: pick.reason) }
+                        }
+                        if !visiblePeers.isEmpty {
+                            sectionHeading("Featured")
+                            ForEach(visiblePeers) { row($0) }
+                        }
+                    }
+                    if !fictional, filter != .iPhone, filter != .connected || !visibleCatalog.isEmpty {
+                        sectionHeading("Full catalog")
+                        ForEach(visibleCatalog.prefix(catalogLimit)) { row($0) }
                         if visibleCatalog.count > catalogLimit {
-                            Button("Show more servers") { catalogLimit += 25 }
+                            Button("Show more servers") { catalogLimit += 25 }.frame(minHeight: 44)
+                        } else if registry.loading {
+                            ProgressView("Loading catalog…").frame(minHeight: 44)
+                        } else if registry.unavailable {
+                            Button("Refresh catalog") { Task { await registry.load(refresh: true) } }
                                 .frame(minHeight: 44)
                         }
-                    } header: {
-                        Text("Full catalog")
-                    } footer: {
                         Link("Catalog data and terms · MCP Registry", destination: MCPRegistry.terms)
+                            .font(.footnote).frame(minHeight: 44)
                     }
-                }
-                if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
-                Section {
-                    if !github.configured,
-                        hasPublishing || github.unreadable || !github.accounts.isEmpty
-                            || store.channel.repo != nil
-                    {
-                        NavigationLink("Manage saved GitHub access") { GitHubPage() }
+                    if picks.isEmpty, visiblePeers.isEmpty, visibleCatalog.isEmpty {
+                        Text(
+                            filter == .connected && query.isEmpty
+                                ? "No connected services yet." : "No matching connections."
+                        )
+                        .foregroundStyle(ReviewDetailStyle()).padding(.vertical, 12)
                     }
-                    NavigationLink("Advanced") { AdvancedConnections() }
-                        .accessibilityIdentifier("connections-advanced")
+                    if let problem { Text(problem).font(.footnote).foregroundStyle(.secondary) }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
             }
-            .onChange(of: filter) { catalogLimit = 10 }
+            .onChange(of: filter) {
+                catalogLimit = 10
+                proxy.scrollTo("marketplace-top", anchor: .top)
+            }
             .onChange(of: query) {
                 catalogLimit = 10
-                proxy.scrollTo("marketplace-hero", anchor: .top)
+                proxy.scrollTo("marketplace-top", anchor: .top)
             }
             .onChange(of: celebration) {
                 if reduceMotion {
-                    proxy.scrollTo("marketplace-hero", anchor: .top)
+                    proxy.scrollTo("marketplace-top", anchor: .top)
                 } else {
                     withAnimation(.easeOut(duration: 0.25)) {
-                        proxy.scrollTo("marketplace-hero", anchor: .top)
+                        proxy.scrollTo("marketplace-top", anchor: .top)
                     }
                 }
             }
         }
-        .listStyle(.insetGrouped)
         .navigationTitle("Connections")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(size.isAccessibilitySize ? .inline : .large)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { hero(connected) }
+                .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .topBarTrailing) { options }
+        }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) { search }
         .navigationDestination(item: $page) { destination($0) }
@@ -296,10 +354,35 @@ struct ConnectionDirectory: View {
         }
     }
 
-    private func row(_ item: MarketConnector) -> some View {
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            .padding(.top, 10).padding(.bottom, 2)
+    }
+
+    private var options: some View {
+        Menu {
+            if !fictional {
+                Button("Add custom server", systemImage: "plus") {
+                    searching = false
+                    setup = .custom
+                }
+            }
+            if !github.configured,
+                hasPublishing || github.unreadable || !github.accounts.isEmpty || store.channel.repo != nil
+            {
+                Button("Manage saved GitHub access") { page = .github }
+            }
+            Button("Advanced", systemImage: "gearshape") { page = .advanced }
+        } label: {
+            Label("Connections options", systemImage: "ellipsis").labelStyle(.iconOnly)
+        }
+        .accessibilityIdentifier("connections-advanced")
+    }
+
+    private func row(_ item: MarketConnector, reason: String? = nil) -> some View {
         let state = item.community.map { registry.status($0) }
         return MarketplaceRow(
-            item: item, status: state,
+            item: item, reason: reason, status: state,
             checking: item.community.map { registry.checking.contains($0.id) } ?? false,
             open: {
                 searching = false
@@ -334,6 +417,8 @@ struct ConnectionDirectory: View {
             if let item = (featured + community).first(where: { $0.id == id }) {
                 MarketplaceDetail(
                     item: item, support: item.community.map { registry.status($0) },
+                    storageUnavailable: item.isRemote && remoteStorageUnavailable,
+                    retry: { Task { await reload() } },
                     check: { if let server = item.community { Task { await registry.check(server) } } },
                     connect: { act(item) }, choose: { setup = .device($0, store.state.owner) },
                     account: { page = .account($0) }, starter: starter)
@@ -350,6 +435,8 @@ struct ConnectionDirectory: View {
             default: EmptyView()
             }
         case .account(let id): ConnectionDetail(id: id, changed: reload)
+        case .advanced: AdvancedConnections()
+        case .github: GitHubPage()
         }
     }
 
@@ -368,14 +455,15 @@ struct ConnectionDirectory: View {
             }
         case .reviewed(let listing): ConnectionSetup(reconnecting: nil, listing: listing)
         case .community(let server): ConnectionSetup(reconnecting: nil, community: server)
+        case .custom: ConnectionSetup(reconnecting: nil)
         }
     }
 
     private func reload() async {
         do {
             grants = try await store.serverAccounts()
-            problem = nil
-        } catch { problem = error.localizedDescription }
+            remoteStorageUnavailable = false
+        } catch { remoteStorageUnavailable = true }
     }
 
     private func celebrate(_ item: MarketConnector) {
@@ -401,31 +489,29 @@ struct ConnectionDirectory: View {
             searching = false
             filter = filter == .connected ? .all : .connected
         } label: {
-            let layout =
-                size.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
-                : AnyLayout(HStackLayout(spacing: 12))
-            layout {
-                HStack(spacing: -8) {
-                    if connected.isEmpty { Image(systemName: "link").frame(width: 32, height: 32) }
+            HStack(spacing: 5) {
+                HStack(spacing: -7) {
+                    if connected.isEmpty { Image(systemName: "link").frame(width: 19, height: 21) }
                     let icons = Array(
                         connected.sorted { ($0.id == fresh?.id ? 0 : 1) < ($1.id == fresh?.id ? 0 : 1) }
-                            .prefix(4))
+                            .prefix(size.isAccessibilitySize ? 1 : 3))
                     ForEach(icons) { item in
-                        ConnectorMark(id: item.id, size: 32)
+                        ConnectorMark(id: item.mark, size: 21, source: item.community?.iconSource)
                             .scaleEffect(celebrating && item.id == fresh?.id ? 0.6 + 0.4 * burst : 1)
                             .offset(y: celebrating && item.id == fresh?.id ? 25 * (1 - burst) : 0)
                     }
                 }.accessibilityHidden(true)
-                Text("\(connected.count) connected").font(.headline)
-                Image(systemName: "chevron.right").font(.footnote).accessibilityHidden(true)
+                Text(size.isAccessibilitySize ? "\(connected.count)" : "\(connected.count) connected")
+                    .font(.system(size: 13, weight: .semibold))
+                    .fixedSize()
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .frame(minHeight: 52)
+            .padding(.horizontal, 9)
+            .frame(minWidth: 44, minHeight: 44)
             .inkGlass(in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("connections-hero")
+        .accessibilityLabel("\(connected.count) connected")
         .accessibilityHint("Filters to connected services")
         .accessibilityAddTraits(filter == .connected ? .isSelected : [])
         .overlay {
@@ -438,7 +524,7 @@ struct ConnectionDirectory: View {
     private var chips: some View {
         ScrollView(.horizontal) {
             HStack(spacing: 8) {
-                ForEach(MarketFilter.allCases, id: \.self) { tab in
+                ForEach(MarketFilter.allCases.filter { $0 != .connected }, id: \.self) { tab in
                     Button {
                         filter = tab
                     } label: {

@@ -23,6 +23,7 @@ extension Conversation {
 
 struct MarketplaceRow: View {
     let item: MarketConnector
+    let reason: String?
     let status: RegistryServer.OAuthSupport?
     let checking: Bool
     let open: () -> Void
@@ -36,16 +37,15 @@ struct MarketplaceRow: View {
         layout {
             Button(action: open) {
                 HStack(spacing: 10) {
-                    ConnectorMark(id: item.id)
-                    VStack(alignment: .leading, spacing: 4) {
+                    ConnectorMark(id: item.mark, size: 44, source: item.community?.iconSource)
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: item.name).font(.headline)
-                        if item.community != nil { MarketplaceBadge(title: "Community") }
-                        if !item.summary.isEmpty {
-                            Text(verbatim: item.summary).font(.subheadline).foregroundStyle(
-                                ReviewDetailStyle()
-                            )
-                            .lineLimit(size.isAccessibilitySize ? nil : 1)
+                        if let reason {
+                            MarketplaceSubtitle(text: reason).font(.caption)
+                        } else if !item.summary.isEmpty {
+                            MarketplaceSubtitle(text: item.summary).font(.subheadline)
                         }
+                        if item.community != nil { MarketplaceBadge(title: "Community") }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -56,27 +56,27 @@ struct MarketplaceRow: View {
             .accessibilityIdentifier("connector-" + item.id)
             .accessibilityValue(label)
             .accessibilityHint("Opens connection details")
-            if checking {
+            if item.connected {
+                Image(systemName: "checkmark").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(ReviewDetailStyle()).frame(minWidth: 44, minHeight: 44)
+                    .accessibilityHidden(true)
+            } else if checking {
                 ProgressView().accessibilityLabel("Checking sign-in").frame(minWidth: 44, minHeight: 44)
             } else if label == "Needs setup" {
                 Text(label).font(.footnote).foregroundStyle(ReviewDetailStyle())
             } else {
                 Button(action: action) {
-                    HStack(spacing: 4) {
-                        if item.connected { Image(systemName: "checkmark").accessibilityHidden(true) }
-                        Text(label)
-                    }
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .background(InkColor.primary.opacity(0.09), in: Capsule())
+                    Text(label).font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .background(InkColor.primary.opacity(0.09), in: Capsule())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(label + " · " + item.name)
                 .accessibilityIdentifier("connector-action-" + item.id)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 2)
     }
 
     private var label: String {
@@ -87,6 +87,31 @@ struct MarketplaceRow: View {
         case .unknown: return "Check sign-in"
         default: return "Connect"
         }
+    }
+}
+
+private struct MarketplaceSubtitle: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        Group {
+            if size.isAccessibilitySize {
+                Text(verbatim: text)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: text).fixedSize(horizontal: true, vertical: false)
+                    let words = text.split(whereSeparator: \.isWhitespace)
+                    ForEach(Array(stride(from: min(8, words.count - 1), through: 1, by: -1)), id: \.self) {
+                        count in
+                        Text(verbatim: words.prefix(count).joined(separator: " ") + "…")
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    Text(verbatim: "…")
+                }.accessibilityLabel(text)
+            }
+        }
+        .foregroundStyle(ReviewDetailStyle())
     }
 }
 

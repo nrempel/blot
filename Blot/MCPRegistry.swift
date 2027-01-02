@@ -60,6 +60,28 @@ struct RegistryServer: Codable, Equatable, Identifiable, Sendable {
     let category: Category
     var isCommunity: Bool { true }
     var oauthSupport: OAuthSupport
+    var iconSource: String?
+
+    var brand: String {
+        switch name {
+        case "com.notion/mcp" where endpoint.host == "mcp.notion.com": "notion"
+        case "net.todoist/mcp" where endpoint.host == "ai.todoist.net": "todoist"
+        case "com.atlassian/atlassian-mcp-server" where endpoint.host == "mcp.atlassian.com": "atlassian"
+        case "com.figma.mcp/mcp" where endpoint.host == "mcp.figma.com": "figma"
+        default: name
+        }
+    }
+
+    static func acceptedIcon(_ source: String?) -> String? {
+        guard let source, source.utf8.count <= 48_000 else { return nil }
+        if source.hasPrefix("data:image/png;base64,") || source.hasPrefix("data:image/jpeg;base64,") {
+            return source
+        }
+        guard let url = URL(string: source), ConnectorEntry.safe(url),
+            url.host == MCPRegistry.origin.host || source == MCPRegistry.todoistIcon
+        else { return nil }
+        return source
+    }
 
     fileprivate static func text(_ string: String, limit: Int) -> String {
         let filtered = String(
@@ -93,6 +115,35 @@ actor MCPRegistry {
     static let refreshInterval: TimeInterval = 24 * 60 * 60
     private static let maximumPages = 250
     private static let maximumCache = 24 * 1024 * 1024
+    fileprivate static let todoistIcon = "https://app.todoist.com/apple-touch-icon.png"
+
+    static let preview: [RegistryServer] = [
+        ("com.notion/mcp", "Notion", "Pages and notes", "https://mcp.notion.com/mcp", nil),
+        ("net.todoist/mcp", "Todoist", "Tasks and projects", "https://ai.todoist.net/mcp", todoistIcon),
+        ("com.figma.mcp/mcp", "Figma", "Design files", "https://mcp.figma.com/mcp", nil),
+        (
+            "com.atlassian/atlassian-mcp-server", "Atlassian", "Issues and docs",
+            "https://mcp.atlassian.com/v2/mcp", nil
+        ),
+    ].map { name, title, summary, endpoint, icon in
+        RegistryServer(
+            name: name, displayName: title, summary: summary, endpoint: URL(string: endpoint)!,
+            websiteURL: nil, repositoryURL: nil, category: name == "com.figma.mcp/mcp" ? .files : .work,
+            oauthSupport: .unknown, iconSource: icon)
+    }
+
+    static func presentation(_ servers: [RegistryServer]) -> [RegistryServer] {
+        let seeds = preview.compactMap { sample -> RegistryServer? in
+            guard let live = servers.first(where: { $0.id == sample.id }) else { return nil }
+            return RegistryServer(
+                name: live.name, displayName: sample.displayName, summary: sample.summary,
+                endpoint: live.endpoint,
+                websiteURL: live.websiteURL, repositoryURL: live.repositoryURL, category: sample.category,
+                oauthSupport: live.oauthSupport, iconSource: live.iconSource ?? sample.iconSource)
+        }
+        let seededIDs = Set(seeds.map(\.id))
+        return seeds + servers.filter { !seededIDs.contains($0.id) }
+    }
 
     private let file: URL?
     private let send: MCPServer.Send
@@ -238,6 +289,7 @@ actor MCPRegistry {
                 let headers: [Header]?
             }
             struct Repository: Decodable { let url: String? }
+            struct Icon: Decodable { let src: String? }
             let name: String
             let title: String?
             let description: String
@@ -245,6 +297,7 @@ actor MCPRegistry {
             let remotes: [Remote]?
             let websiteUrl: String?
             let repository: Repository?
+            let icons: [Icon]?
         }
 
         struct Official: Decodable {
@@ -294,7 +347,8 @@ actor MCPRegistry {
                 websiteURL: Self.safeURL(server.websiteUrl),
                 repositoryURL: Self.safeURL(server.repository?.url),
                 category: .classify(name + " " + title, summary),
-                oauthSupport: priority == 0 ? .unknown : .needsSetup)
+                oauthSupport: priority == 0 ? .unknown : .needsSetup,
+                iconSource: server.icons?.lazy.compactMap { RegistryServer.acceptedIcon($0.src) }.first)
         }
 
         private static func safeURL(_ value: String?) -> URL? {

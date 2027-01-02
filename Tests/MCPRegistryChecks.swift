@@ -36,6 +36,8 @@ enum MCPRegistryChecks {
               {"_meta":{"unrelated/publisher":["ignored"],"io.modelcontextprotocol.registry/official":{"status":"active","isLatest":true}},
                "server":{"name":"com.example/mail","title":"New Mail","description":"Search the inbox.",
                          "version":"10.0.0","websiteUrl":"https://mail.example.com","repository":{"url":"https://code.example.com/mail"},
+                         "icons":[{"src":"https://tracker.example.com/icon.png"},
+                                  {"src":"data:image/png;base64,c2FtcGxl"}],
                          "remotes":[{"type":"sse","url":"https://old.example.com/sse"},
                                     {"type":"streamable-http","url":"https://mcp.example.com/mcp"}]}},
               {"server":{"name":"com.example/unknown","description":"A legacy transport","version":"1.0.0","remotes":[
@@ -63,6 +65,15 @@ enum MCPRegistryChecks {
         assert(mail.displayName == "New Mail" && mail.endpoint == AuthWorld.endpoint && mail.isCommunity)
         assert(mail.websiteURL?.host == "mail.example.com" && mail.repositoryURL?.host == "code.example.com")
         assert(mail.oauthSupport == .unknown && mail.category == .email)
+        assert(mail.iconSource == "data:image/png;base64,c2FtcGxl")
+        assert(RegistryServer.acceptedIcon("https://127.0.0.1/icon.png") == nil)
+        assert(RegistryServer.acceptedIcon("data:image/svg+xml;base64,c2FtcGxl") == nil)
+        assert(RegistryServer.acceptedIcon(nil) == nil)
+        let seeds = MCPRegistry.preview
+        assert(seeds.count == 4 && seeds.allSatisfy { $0.isCommunity && $0.oauthSupport == .unknown })
+        assert(MCPRegistry.presentation([]).isEmpty)
+        let presented = MCPRegistry.presentation([mail, seeds[0]])
+        assert(presented.map(\.id) == [seeds[0].id, mail.id])
         assert(fetched.servers[0].category == .yourDay && fetched.servers[0].oauthSupport == .needsSetup)
         assert(fetched.servers[2].oauthSupport == .needsSetup)
         assert(fetched.servers.filter { $0.matches(" NEW inbox ", category: .email) } == [mail])

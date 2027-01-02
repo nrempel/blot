@@ -34,8 +34,10 @@ extension BlotUITests {
     }
 
     /// Stop before discovery or any request to a provider.
-    @MainActor private func checkServerSetup(_ app: XCUIApplication, savedKey: Bool) {
-        let add = app.buttons["add-server"]
+    @MainActor private func checkServerSetup(
+        _ app: XCUIApplication, savedKey: Bool, fromMarketplace: Bool = false
+    ) {
+        let add = app.buttons[fromMarketplace ? "Add custom server" : "add-server"]
         for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeDown() }
         add.tap()
         let purpose = app.staticTexts["Connect to see which read-only tools this server offers."]
@@ -63,7 +65,8 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["Example: Work"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         app.buttons["Cancel"].tap()
-        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            app.navigationBars[fromMarketplace ? "Connections" : "Advanced"].waitForExistence(timeout: 8))
     }
 
     @MainActor func testSettingsFitsAndSeparatesConnections() {
@@ -100,13 +103,14 @@ extension BlotUITests {
             app.staticTexts["Real server connections aren’t available in the fictional tour."].exists)
         XCTAssertFalse(app.staticTexts["OpenAI API key (optional)"].exists)
         app.buttons["connections-advanced"].firstMatch.tap()
+        app.buttons["Advanced"].tap()
         XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["add-server"].exists)
         XCTAssertTrue(app.staticTexts["OpenAI API key (optional)"].exists)
         XCTAssertFalse(app.buttons["Add API key"].exists)
     }
 
-    /// The channel page and Settings show one directory: this iPhone, then accounts as equal rows.
+    /// The channel page and Settings show the same marketplace.
     @MainActor func testConnectionsLeadWithThisIPhone() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -127,7 +131,19 @@ extension BlotUITests {
             capture(name, after: calendar)
             XCTAssertTrue(calendar.isHittable)
             XCTAssertEqual(calendar.value as? String, "Connect")
-            XCTAssertTrue(app.buttons["connections-hero"].exists)
+            let hero = app.buttons["connections-hero"]
+            XCTAssertEqual(hero.label, "0 connected")
+            XCTAssertTrue(app.staticTexts["For you"].exists)
+            XCTAssertEqual(app.buttons.matching(identifier: "connector-calendar").count, 1)
+            XCTAssertFalse(app.staticTexts["Unlock Keychain and try again."].exists)
+            hero.tap()
+            XCTAssertTrue(app.staticTexts["No connected services yet."].waitForExistence(timeout: 5))
+            XCTAssertFalse(app.staticTexts["For you"].exists)
+            hero.tap()
+            app.buttons["iPhone"].tap()
+            XCTAssertTrue(calendar.waitForExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["connector-linear"].exists)
+            app.buttons["All"].tap()
             let search = app.textFields["connections-search"]
             XCTAssertTrue(search.exists)
             search.tap()
@@ -145,8 +161,9 @@ extension BlotUITests {
             XCTAssertEqual(google.value as? String, "Connect")
             reveal(app.buttons["connector-microsoft"])
             reveal(app.buttons["connector-linear"])
-            reveal(app.buttons["connections-advanced"].firstMatch)
-            capture(name + "-end", after: app.buttons["connections-advanced"].firstMatch)
+            let notion = app.buttons["connector-com.notion/mcp"]
+            reveal(notion)
+            capture(name + "-end", after: notion)
         }
 
         let details = app.buttons["details"]
@@ -179,8 +196,11 @@ extension BlotUITests {
         row.tap()
         checkDirectory("Connections-settings")
         app.buttons["connections-advanced"].firstMatch.tap()
+        app.buttons["Advanced"].tap()
         keep("Connections-advanced", after: app.buttons["add-server"])
-        checkServerSetup(app, savedKey: false)
+        app.navigationBars["Advanced"].buttons.firstMatch.tap()
+        app.buttons["connections-advanced"].firstMatch.tap()
+        checkServerSetup(app, savedKey: false, fromMarketplace: true)
     }
 
     @MainActor func testSettingsAddsAndRemovesAPIKey() throws {
@@ -210,6 +230,7 @@ extension BlotUITests {
             let advanced = app.buttons["connections-advanced"].firstMatch
             reveal(advanced)
             advanced.tap()
+            app.buttons["Advanced"].tap()
             XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
         }
         openAdvanced()
