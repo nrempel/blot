@@ -57,6 +57,55 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
     }
 
+    @MainActor func testPersonalTourApprovalLight() { personalApproval(dark: false) }
+
+    @MainActor func testPersonalTourApprovalDark() { personalApproval(dark: true) }
+
+    /// A fictional household decision. Nothing reaches a calendar or leaves the simulator.
+    @MainActor private func personalApproval(dark: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if dark { app.launchArguments.append("--dark-tour") }
+        let prefix = dark ? "personal-dark-" : "personal-light-"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        let action = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            action.label.contains("Add “Boiler service” to the Family calendar for Tue 9:00–10:00 AM?"))
+        action.tap()
+        let approve = app.buttons["write-approve"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 12))
+        XCTAssertEqual(approve.label, "Add event")
+        let status = app.staticTexts["write-status"].firstMatch
+        XCTAssertTrue(status.label.contains("Nothing has been sent"))
+        let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
+        for text in [
+            "Family", "Tue 9:00–10:00 AM", "Demo on iCloud", "Boiler service",
+            "Northside Heating. Someone needs to be home.", "does not invite anyone",
+        ] {
+            XCTAssertTrue(
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
+        }
+        XCTAssertTrue(app.buttons["write-edit"].exists)
+        XCTAssertTrue(app.buttons["write-decline"].exists)
+        app.swipeUp()
+        capture(prefix + "approval", after: approve)
+
+        approve.tap()
+        let receipt = app.descendants(matching: .any)["write-receipt"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+        XCTAssertTrue(status.label.contains("Event added"))
+        XCTAssertEqual(receipt.label, "Demo only. Nothing was created on iCloud.")
+        XCTAssertFalse(app.buttons["write-approve"].exists)
+        app.swipeUp()
+        capture(prefix + "receipt", after: receipt)
+    }
+
     @MainActor private func personalTour(dark: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -107,7 +156,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(decision.waitForExistence(timeout: 8))
         XCTAssertEqual(attention.count, 1)
         XCTAssertTrue(app.staticTexts["Needs you"].exists)
-        XCTAssertTrue(decision.label.contains("Renew the bike-share pass, or switch to pay-as-you-go?"))
+        XCTAssertTrue(decision.label.contains("Boiler service"))
         for name in ["Home", "Lisbon trip", "Family calendar", "Health"] {
             XCTAssertTrue(app.buttons["channel-" + name].exists)
         }

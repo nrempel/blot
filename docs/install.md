@@ -75,7 +75,7 @@ open Blot.xcodeproj
 
 1. Select the **Blot** scheme and an iPhone simulator.
 2. For the fictional demo, open **Product → Scheme → Edit Scheme → Run → Arguments** and add `--personal-tour` under **Arguments Passed On Launch**. Add `--dark-tour` for dark mode, or use `--tour` instead to see the original developer demo.
-3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Remove the demo arguments to return to your own workspace.
+3. Press **⌘R**. The demo runs in memory and skips ChatGPT and GitHub. Open **Home** to review a fictional calendar event: **Add event**, **Edit** or **Decline**. Nothing is added to any calendar. Remove the demo arguments to return to your own workspace.
 
 ### Check sign-in in Simulator
 
