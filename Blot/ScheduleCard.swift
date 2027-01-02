@@ -115,15 +115,13 @@ private struct JobCard: View {
         guard job.hold == nil, job.stranded == nil, !job.unknown, let next = job.time.next(after: .now) else {
             return nil
         }
-        return "Next run about " + next.formatted(.dateTime.weekday().month().day().hour().minute())
-            + ". Blot checks when you open it and sometimes in the background, so alerts may be late."
+        return scheduleNextLine(next, in: job.time.timezone)
     }
 
     private var spend: String {
         let limit = String(computers.runLimit / 100)
         var text =
-            "Up to \(ComputerSchedule.dailyRuns) runs a day. "
-            + "OpenAI is asked to stop each run at about $" + limit + "."
+            "About $" + limit + "/run · Best-effort cap"
         if job.spent > 0 {
             text += " About $" + String(format: "%.2f", Double(job.spent) / 100) + " reported so far."
         } else if job.receipts.contains(where: { $0.settled && $0.session != nil }) {
@@ -152,13 +150,16 @@ private struct JobCard: View {
             if let stale = job.stale { Text(stale).font(.footnote).foregroundStyle(.secondary) }
             if let next { Text(next).font(.footnote).foregroundStyle(.secondary) }
             Text(spend).font(.footnote).foregroundStyle(.secondary)
-            if !job.receipts.isEmpty {
-                DisclosureGroup("Log · " + String(job.receipts.count) + " run(s)") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(job.receipts.reversed().prefix(30)) { ReceiptRow(receipt: $0) }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
-                }.font(.subheadline).accessibilityIdentifier("job-log")
-            }
+            DisclosureGroup("Details") {
+                Text("Up to \(ComputerSchedule.dailyRuns) runs a day. Alerts may be late.")
+                if !job.receipts.isEmpty {
+                    DisclosureGroup("Log · " + String(job.receipts.count) + " run(s)") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(job.receipts.reversed().prefix(30)) { ReceiptRow(receipt: $0) }
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+                    }.accessibilityIdentifier("job-log")
+                }
+            }.font(.subheadline)
             if confirmingDelete {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(
@@ -288,7 +289,7 @@ struct ScheduleSheet: View {
     @State private var refusal: String?
     @State private var edited: String?
 
-    private var text: String { edited ?? draft.initialText ?? draft.prompt }
+    private var text: String { edited ?? draft.prompt }
     private var request: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private var chosen: ScheduleTime? {
@@ -316,14 +317,16 @@ struct ScheduleSheet: View {
                         axis: .vertical
                     )
                     .lineLimit(1...4).disabled(starting).accessibilityIdentifier("schedule-prompt")
+                    if let initial = draft.initialText, initial != draft.prompt, request == draft.prompt {
+                        Button("Use composer draft") { edited = initial }
+                            .disabled(starting)
+                    }
                 }
                 if request == draft.prompt {
                     schedule
                 } else {
                     Section {
-                        Text(
-                            "Run the new request once first. When it’s ready, choose Do this every… on its result."
-                        )
+                        Text("Changed requests need a successful run first.")
                         Button("Review in Use a computer") {
                             computers.scheduling = nil
                             computers.request(request, in: draft.channel)
@@ -355,34 +358,33 @@ struct ScheduleSheet: View {
                     ForEach(0..<7, id: \.self) { Text(ScheduleTime.days[$0]).tag($0) }
                 }
             }
-        } footer: {
-            if let chosen { Text(chosen.summary) }
+            if let chosen, let next = chosen.next(after: .now) {
+                Text(scheduleNextLine(next, in: chosen.timezone))
+            }
         }
         Section {
             Text(
-                "OpenAI starts each run on its own computer, whether or not Blot is open. Each run is billed to your OpenAI account."
-            )
-            Text(
-                "OpenAI is asked to stop each run at about $" + String(computers.runLimit / 100)
-                    + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
-            )
-            Text(
-                "Every run leaves a receipt. Blot checks when you open it and sometimes in the background, so alerts may be late."
-            )
-            Text(
-                "A run that needs a website waits for you to allow that site. Blot asks it only to read."
-            )
-        } header: {
-            Text("What happens")
-        }.font(.footnote)
-        if let store = computers.store {
-            Section {
+                computers.testServer
+                    ? "Test server · No OpenAI billing"
+                    : "Your OpenAI API account pays, not your ChatGPT plan.")
+            Text("About $" + String(computers.runLimit / 100) + "/run · Best-effort cap")
+            Text("Read-only request. New sites need your approval.")
+            if let store = computers.store {
                 let channel = store.state.channels.first { $0.id == draft.channel }
                 LabeledContent(
                     "Channel alerts",
                     value: store.channelAlerts(for: draft.channel).label(muted: channel?.muteResults == true))
-            } footer: {
-                Text("On the channel page, open Channel options → Alerts. Quiet hours still apply.")
+            }
+            DisclosureGroup("Details") {
+                Text(
+                    "OpenAI runs this even when Blot is closed, up to \(ComputerSchedule.dailyRuns) times a day."
+                )
+                Text(
+                    "Every run leaves a receipt, but OpenAI may not report costs. Set a spending limit for your API project."
+                )
+                Text(
+                    "Blot checks on launch and sometimes in the background. Alerts may be late; your preferences and quiet hours don’t change."
+                )
             }
         }
         Section {
@@ -402,4 +404,10 @@ struct ScheduleSheet: View {
             .accessibilityIdentifier("schedule-start")
         }
     }
+}
+
+private func scheduleNextLine(_ date: Date, in timezone: String) -> String {
+    var format = Date.FormatStyle().weekday().month().day().hour().minute()
+    format.timeZone = TimeZone(identifier: timezone) ?? .gmt
+    return "Next run about " + date.formatted(format) + " · " + timezone
 }
