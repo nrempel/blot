@@ -946,20 +946,32 @@ actor OAuthConnections {
     /// Asks the server to revoke a sign-in that was never saved as an account.
     func release(_ grant: OAuthGrant) async -> Bool { await revoke(grant) }
 
-    private func backgroundKey(_ id: UUID) -> String { "background " + id.uuidString }
-
-    /// One Keychain item per account for what OpenAI’s vault holds for it.
-    func background(_ id: UUID) throws -> Data? { try stored(backgroundKey(id)) }
-    func keepBackground(_ id: UUID, _ value: Data) throws { try store(backgroundKey(id), value) }
-    func dropBackground(_ id: UUID) throws {
-        do { try vault.remove(backgroundKey(id)) } catch { throw OAuthFailure.storage }
+    private func backgroundKey(_ id: UUID, _ scope: String) -> String {
+        "background " + id.uuidString + " " + scope
     }
-    func backgrounds() throws -> [UUID] {
+
+    /// One Keychain item per account and `scope` (the local account slot and
+    /// workspace whose API key made the vault) for what OpenAI holds for it.
+    func background(_ id: UUID, scope: String) throws -> Data? { try stored(backgroundKey(id, scope)) }
+    func keepBackground(_ id: UUID, scope: String, _ value: Data) throws {
+        try store(backgroundKey(id, scope), value)
+    }
+    func dropBackground(_ id: UUID, scope: String) throws {
+        do { try vault.remove(backgroundKey(id, scope)) } catch { throw OAuthFailure.storage }
+    }
+    /// Every record as its account and scope.
+    func backgrounds() throws -> [(account: UUID, scope: String)] {
         do {
-            return try vault.keys().compactMap {
-                $0.hasPrefix("background ") ? UUID(uuidString: String($0.dropFirst(11))) : nil
+            return try vault.keys().compactMap { key in
+                guard key.hasPrefix("background "), key.count > 47 else { return nil }
+                let rest = key.dropFirst(11)
+                guard let id = UUID(uuidString: String(rest.prefix(36))) else { return nil }
+                return (id, String(rest.dropFirst(37)))
             }
         } catch { throw OAuthFailure.storage }
+    }
+    func backgrounds(scope: String) throws -> [UUID] {
+        try backgrounds().filter { $0.scope == scope }.map(\.account)
     }
 
     /// Whether the server confirmed revoking every token this grant held.

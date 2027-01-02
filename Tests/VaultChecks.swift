@@ -17,6 +17,9 @@ private final class FakeVaults: @unchecked Sendable {
     var loseVaultReply = false
     var wrongServer = false
     var noVaults = false
+    /// The list has not caught up with a vault that exists.
+    var lagging = false
+    var onCredential: (() -> Void)?
     var sessions = [[String: Any]]()
 
     private func reply(_ value: Any, _ status: Int = 200) -> AgentsResponse {
@@ -47,13 +50,14 @@ private final class FakeVaults: @unchecked Sendable {
             let found = vaults.values.filter {
                 ($0["metadata"] as? [String: String])?["blot_link"] == marker.map(String.init)
             }
-            return reply(["object": "list", "data": found, "has_more": false])
+            return reply(["object": "list", "data": lagging ? [] : found, "has_more": false])
         case ("POST", 4) where parts[3] == "credentials":
             if let status = credentialStatus {
                 if status == 0 { throw URLError(.timedOut) }
                 return reply(["error": ["code": "insufficient_permissions"]], status)
             }
             guard vaults[parts[2]] != nil else { return reply(["error": ["code": "not_found"]], 404) }
+            onCredential?()
             made += 1
             let id = "cred_\(made)"
             var auth = sent.body["auth"] as! [String: Any]
@@ -383,10 +387,10 @@ private func text(_ value: Any) -> String {
     check(try await access.link(account.id) == link)
     // A record that can’t be read counts as left, so the key is kept.
     let unreadable = UUID()
-    try await connections.keepBackground(unreadable, Data("{".utf8))
+    try await connections.keepBackground(unreadable, scope: "primary", Data("{".utf8))
     let unread = await foreign.removeAll()
     check(unread == 1)
-    try await connections.dropBackground(unreadable)
+    try await connections.dropBackground(unreadable, scope: "primary")
     let keyless = BackgroundAccess(connections: connections, api: nil)
     removal = await keyless.remove(account.id)
     check(removal == .init(deleted: false, revoked: true) && agents.sent.count == count)
@@ -488,8 +492,115 @@ private func text(_ value: Any) -> String {
         ComputerTask.self, from: JSONSerialization.data(withJSONObject: old))
     check(reopened.connections == nil)
 
+    try await checkVaultOwners(
+        world: world, keychain: keychain, connections: connections, agents: agents, openai: openai,
+        account: account.id, tools: tools)
     try await checkVaultCenter(world: world, connections: connections, account: account.id, tools: tools)
     print("Background sign-ins: vault create, update, delete, revoke, recovery and job attachment passed")
+}
+
+/// Ownership fails closed, a lost create reply is never taken for deleted,
+/// and a disconnect during setup leaves nothing behind.
+@MainActor private func checkVaultOwners(
+    world: AuthWorld, keychain: MemoryVault, connections: OAuthConnections, agents: ScriptedAgents,
+    openai: FakeVaults, account: UUID, tools: [String]
+) async throws {
+    let api = AgentsAPI(key: vaultKey, transport: agents)
+    let access = BackgroundAccess(connections: connections, api: api, organization: "org-fictional")
+    func signIn() async throws -> (OAuthAttempt, String) {
+        let plan = try await connections.plan(for: AuthWorld.endpoint, reconnecting: account)
+        let attempt = try await connections.begin(plan)
+        return (attempt, world.authorize(attempt.url))
+    }
+    var (attempt, callback) = try await signIn()
+    var count = agents.sent.count
+
+    // No organization known for the key: nothing is sent and nothing is owned.
+    let nameless = BackgroundAccess(connections: connections, api: api)
+    await fails(.identity) {
+        _ = try await nameless.enable(account, attempt: attempt, callback: callback, tools: tools)
+    }
+    check(agents.sent.count == count && openai.vaults.isEmpty)
+    var link = try await access.enable(account, attempt: attempt, callback: callback, tools: tools)
+    check(
+        link.project == nil && link.key != nil && link.key != vaultKey
+            && !link.key!.contains(vaultKey.suffix(20)))
+    check(access.owns(link) && !nameless.owns(link))
+    var unnamed = link
+    unnamed.organization = nil
+    check(!access.owns(unnamed))
+    // With no project reported, only the very key that made the vault counts.
+    let otherKey = AgentsAPI(key: "sk-test-" + String(repeating: "w", count: 40), transport: agents)
+    let sibling = BackgroundAccess(connections: connections, api: otherKey, organization: "org-fictional")
+    check(!sibling.owns(link))
+    check(ComputerConnection.list(await sibling.links().filter(sibling.owns)).isEmpty)
+    count = agents.sent.count
+    let spared = await sibling.removeAll()
+    check(spared == 0 && agents.sent.count == count && openai.vaults.count == 1)
+    (attempt, callback) = try await signIn()
+    await fails(.leftover) {
+        _ = try await sibling.enable(account, attempt: attempt, callback: callback, tools: tools)
+    }
+    check(agents.sent.count == count)
+    // A reported project decides, whatever the key.
+    var placed = link
+    placed.project = "proj_a"
+    let inA = BackgroundAccess(
+        connections: connections, api: otherKey, organization: "org-fictional", project: "proj_a")
+    let inB = BackgroundAccess(
+        connections: connections, api: api, organization: "org-fictional", project: "proj_b")
+    check(inA.owns(placed) && !inB.owns(placed) && !access.owns(placed) && !inA.owns(link))
+
+    // Another local account or workspace has its own records and sees none of these.
+    let elsewhere = BackgroundAccess(
+        connections: connections, api: api, organization: "org-fictional", scope: "other slot")
+    let theirs = try await elsewhere.link(account)
+    let none = await elsewhere.links()
+    let kept = await elsewhere.removeAll()
+    check(theirs == nil && none.isEmpty && kept == 0 && agents.sent.count == count)
+    check(openai.vaults.count == 1)
+    // Disconnecting there can’t delete this vault, so it revokes the sign-in and leaves it listed here.
+    let revokedBefore = world.revoked.count
+    let away = await elsewhere.removeEverywhere(account)
+    check(!away.deleted && world.revoked.count > revokedBefore && openai.vaults.count == 1)
+    link = try await access.link(account)!
+    check(link.phase == .leftover && !link.usable)
+    let mine = await access.remove(account)
+    check(mine.deleted && openai.vaults.isEmpty)
+    let gone = try await connections.backgrounds()
+    check(gone.isEmpty)
+
+    // The create reply was lost and the list has not caught up: never taken for deleted.
+    (attempt, callback) = try await signIn()
+    openai.loseVaultReply = true
+    openai.lagging = true
+    await fails(.unconfirmed) {
+        _ = try await access.enable(account, attempt: attempt, callback: callback, tools: tools)
+    }
+    openai.loseVaultReply = false
+    link = try await access.link(account)!
+    check(link.phase == .leftover && link.vault == nil && openai.vaults.count == 1)
+    let waiting = await access.removeAll()
+    check(waiting == 1 && openai.vaults.count == 1)
+    let still = try await access.link(account)
+    check(still?.phase == .leftover)
+    // Later the list shows it, and the retry deletes it.
+    openai.lagging = false
+    let later = await access.remove(account)
+    let cleared = try await access.link(account)
+    check(later.deleted && openai.vaults.isEmpty && cleared == nil)
+
+    // Disconnected while the sign-in was on its way to OpenAI: taken out again.
+    (attempt, callback) = try await signIn()
+    let saved = keychain.items["grant " + account.uuidString]
+    openai.onCredential = { keychain.items["grant " + account.uuidString] = nil }
+    await fails(.disconnected) {
+        _ = try await access.enable(account, attempt: attempt, callback: callback, tools: tools)
+    }
+    openai.onCredential = nil
+    let after = try await connections.backgrounds()
+    check(openai.vaults.isEmpty && openai.credentials.isEmpty && after.isEmpty)
+    keychain.items["grant " + account.uuidString] = saved
 }
 
 @MainActor private func checkVaultCenter(

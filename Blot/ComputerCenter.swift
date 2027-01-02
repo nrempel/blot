@@ -85,11 +85,14 @@ struct ComputerSetup: Identifiable, Equatable {
     /// test server, so a real sign-in never reaches either.
     func background() -> BackgroundAccess? {
         load()
-        guard let connections = services.connections, !testServer else { return nil }
+        guard let connections = services.connections, !testServer, let store else { return nil }
         let api = key.map {
             AgentsAPI(configuration: services.configuration, key: $0, transport: services.transport)
         }
-        return BackgroundAccess(connections: connections, api: api, organization: identity?.organization)
+        return BackgroundAccess(
+            connections: connections, api: api, organization: identity?.organization,
+            project: identity?.project,
+            scope: store.account.slot.key + " " + (store.state.owner?.uuidString ?? ""))
     }
 
     /// Connections a new task may be allowed to read from. Read again at

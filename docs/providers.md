@@ -159,7 +159,9 @@ What differs from the brief, per the documentation and the MCP specification:
 - The vault is in the API key’s **project**, not the whole organization. Other keys in that project can attach it to their own sessions. None can read the sign-in back.
 - OpenAI reads the server’s tool list and descriptions itself. Blot’s on-phone checks of each tool’s inputs and its refusal of server-written descriptions do not apply there. Only the tool names the person saw are allowed.
 - Revocation is best effort. Once OpenAI has refreshed the sign-in, Blot no longer holds the current tokens and the vault never returns them.
-- The documentation gives no idempotency guarantee for vault creation. After a lost reply Blot looks for the `blot_link` marker and deletes what it finds.
+- The documentation gives no idempotency guarantee for vault creation. After a lost reply Blot looks for the `blot_link` marker and deletes what it finds. The filter is eventually consistent, so an empty result keeps the record listed to try again.
+- The `mcp` tool has no documented `require_approval` field, so Blot sends none. The default approval behavior is unverified.
+- OpenAI documents no response field for the key’s project. Blot treats a vault as its own only for the same organization and project, or for the very same key when no project is reported.
 
 ## Public GitHub history
 

@@ -132,7 +132,11 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - The sign-in sent to OpenAI is a separate one made for that purpose. The tokens the iPhone uses are never sent to OpenAI, and the check for that runs over every request body in `Tests/VaultChecks.swift`.
 - A sign-in is sent only in the body of `POST https://api.openai.com/v1/vaults/{id}/credentials` and its update. The endpoint is compared before a request is built, so the Debug test server and any other address are refused. Redirects are never followed.
 - A session request names a vault and a credential. It has no `authorization` value and no headers. Tasks, the archive, exports and logs hold identifiers, never tokens.
-- What Blot handed over is kept in one Keychain item per account, this device only, and is read only to revoke it. Blot never refreshes it.
+- What Blot handed over is kept in one Keychain item per account, local account slot and workspace, this device only, and is read only to revoke it. Blot never refreshes it.
+- A vault is used or deleted only when the current API key is known to reach it: the same organization and the same project. OpenAI documents no project field, so when none is reported only the very key that made the vault counts, matched by a one-way mark. An unknown organization owns nothing, and turning this on is refused.
+- After a lost reply to creating a vault, an empty lookup is not taken as proof. The record stays listed to try again or forget, and blocks deleting the key.
+- Disconnecting an account also revokes the sign-ins other local accounts handed over for it and leaves their vaults listed there, since only their keys can delete them. A disconnect during setup removes what setup stores.
+- The `mcp` tool in the [session reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/sessions/methods/create) has no `require_approval` field (read 2027-01-01), so Blot sends none. Whether OpenAI asks before each call is unverified. Until it is, the limits are the per-task choice and `allowed_tools`.
 - Only tool names the person saw as read-only are placed in `allowed_tools`. Unmarking a tool on the phone removes it from later jobs. Nothing is added without a new consent.
 - An MCP approval request can be approved only for a listed tool on a server chosen for that task. Anything else can only be denied.
 - Turning it off, disconnecting the account or deleting the API key deletes the vault first. A deletion OpenAI does not confirm stays visible and blocks deleting the key.

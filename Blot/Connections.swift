@@ -486,7 +486,9 @@ struct ConnectionDetail: View {
                 let revocable = grant?.revocable == true
                 // OpenAI’s copy goes first. What can’t be confirmed gone stays listed under Your servers.
                 var removal: BackgroundAccess.Removal?
-                if link != nil { removal = await access?.remove(id) }
+                // Read again: a setup still running may have stored one since.
+                let stored = await access?.stored(id) ?? false
+                if link != nil || stored { removal = await access?.removeEverywhere(id) }
                 let confirmed = try await OAuthConnections.device.disconnect(id)
                 await changed()
                 if let removal, !removal.deleted {

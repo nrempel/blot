@@ -35,10 +35,15 @@ struct BackgroundSection: View {
     @State private var notice: String?
 
     private var on: Bool { link?.phase == .on }
+    /// Made with another key or project, so this key can neither use nor delete it.
+    private var foreign: Bool {
+        guard let link, let access else { return false }
+        return !access.owns(link)
+    }
 
     var body: some View {
         Section {
-            if let link, link.phase != .on {
+            if let link, link.phase != .on || foreign {
                 BackgroundLeftoverRows(link: link, access: access, changed: changed)
             } else {
                 if let link, on {
@@ -154,9 +159,11 @@ struct BackgroundLeftoverRows: View {
 
     var body: some View {
         Text(
-            link.phase == .starting
-                ? "Turning this on didn’t finish. OpenAI may hold part of it."
-                : "Off, but OpenAI didn’t confirm the vault is gone."
+            link.phase == .on
+                ? "Made with a different OpenAI API key or project, so jobs with this key can’t use it."
+                : link.phase == .starting
+                    ? "Turning this on didn’t finish. OpenAI may hold part of it."
+                    : "Off, but OpenAI didn’t confirm the vault is gone."
         ).accessibilityIdentifier("background-leftover")
         if let vault = link.vault {
             LabeledContent("Vault") { Text(vault).font(.footnote.monospaced()).textSelection(.enabled) }
@@ -292,7 +299,7 @@ struct BackgroundConsent: View {
             }
         }
         .navigationTitle("Background jobs").navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(sending)
+        .navigationBarBackButtonHidden(sending).interactiveDismissDisabled(sending)
         .onDisappear {
             if !sending { work?.cancel() }
             // The connection’s page reads the result once this one has left.
