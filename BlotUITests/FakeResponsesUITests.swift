@@ -97,8 +97,8 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Stop Independent review"].exists)
     }
 
-    /// A row connects through its consent page and then shows its state in this channel.
-    @MainActor func testConnectorRowConnectsForThisChannel() async throws {
+    /// Without a ChatGPT sign-in, a row opens its own page and asks for that first.
+    @MainActor func testConnectorRowsAskForChatGPTFirst() throws {
         let app = try launch("streamed-answer", extra: ["--google-test-server", "--microsoft-test-server"])
         app.buttons["details"].firstMatch.tap()
         tap(app.staticTexts["Channel options"], in: app)
@@ -109,18 +109,9 @@ final class FakeResponsesUITests: XCTestCase {
             XCTAssertTrue(row.label.contains("Connect"))
             tap(row, in: app)
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 8))
-            tap(app.buttons[name + "-sign-in"], in: app)
-            XCTAssertTrue(app.navigationBars["Connections"].waitForExistence(timeout: 12))
-            XCTAssertTrue(row.label.contains("On here"))
-            tap(row, in: app)
-            XCTAssertTrue(app.buttons[name + "-account"].waitForExistence(timeout: 8))
-            XCTAssertTrue(app.buttons[name + "-connect"].exists)
+            XCTAssertTrue(app.staticTexts["Sign in with ChatGPT first"].waitForExistence(timeout: 8))
             app.navigationBars[title].buttons.firstMatch.tap()
         }
-        let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "Connections-connected"
-        shot.lifetime = .keepAlways
-        add(shot)
     }
 
     @MainActor func testStreamedAnswer() async throws {
