@@ -623,7 +623,7 @@ final class BlotUITests: XCTestCase {
             let signIn = app.buttons["signin"]
             assertSignedOutGate(app)
             signIn.tap()
-            let cancel = app.alerts.buttons["Cancel"]
+            let cancel = app.buttons["consent-cancel"]
             XCTAssertTrue(cancel.waitForExistence(timeout: 10))
             cancel.tap()
             assertSignedOutGate(app)
@@ -632,7 +632,7 @@ final class BlotUITests: XCTestCase {
             assertSignedOutGate(app)
             print("BlotCheck gate-restored")
             signIn.tap()
-            let proceed = app.alerts.buttons["Continue"]
+            let proceed = app.buttons["consent-continue"]
             XCTAssertTrue(proceed.waitForExistence(timeout: 10))
             proceed.tap()
             XCTAssertTrue(proceed.waitForNonExistence(timeout: 10))

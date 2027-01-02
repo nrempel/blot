@@ -62,89 +62,99 @@ struct GitHubConnect: View {
     @Environment(\.dismiss) private var dismiss
     let channel: (id: UUID, name: String)?
     let reconnecting: GitHubAccount?
+    var embedded = false
     var done: (GitHubAccount) -> Void = { _ in }
     @State private var attempt: UUID?
     @State private var problem: String?
     @State private var copied = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let code = github.pending?.code, attempt != nil {
-                    Section {
-                        Text(code.user)
-                            .font(.largeTitle.monospaced().weight(.semibold))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity)
-                            .accessibilityLabel("Code " + code.user.map(String.init).joined(separator: " "))
-                        Button(copied ? "Copied" : "Copy code", systemImage: "doc.on.doc") {
-                            let copy = code.pasteboard
-                            UIPasteboard.general.setItems(
-                                [["public.utf8-plain-text": copy.text]],
-                                options: [.localOnly: copy.localOnly, .expirationDate: copy.expires])
-                            copied = true
-                        }
-                        Link(destination: GitHubRegistration.verification) {
-                            Label("Open GitHub", systemImage: "arrow.up.right.square")
-                        }
-                        HStack {
-                            ProgressView()
-                            Text("Waiting for approval…")
-                        }
-                    } header: {
-                        Text(github.fictional ? "Fictional tour · Code" : "Enter this code on GitHub")
-                    } footer: {
-                        Text(codeFooter(code))
-                    }
-                } else {
-                    disclosure
-                }
-                if let problem {
-                    Section { Text(problem) }
-                }
-            }
-            .navigationTitle(reconnecting == nil ? "Connect GitHub" : "Reconnect GitHub")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        github.cancelPending()
-                        attempt = nil
-                        dismiss()
-                    }
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if attempt == nil {
-                    Button {
+        if embedded { content } else { NavigationStack { content } }
+    }
+
+    @ViewBuilder private var content: some View {
+        Group {
+            if attempt == nil {
+                ConsentSheet(
+                    proposal: .github(channelName: channel?.name, reconnecting: reconnecting?.login),
+                    canContinue: github.configured,
+                    primaryIdentifier: "github-continue",
+                    extra: problem
+                        ?? (github.configured
+                            ? "GitHub access stays in this iPhone’s Keychain. Disconnect anytime."
+                            : GitHubFailure.notConfigured.localizedDescription),
+                    relatedLink: GitHubRegistration.installation().map {
+                        ("Choose repositories on GitHub", $0)
+                    },
+                    proceed: {
                         problem = nil
                         attempt = UUID()
-                    } label: {
-                        Text("Continue to GitHub")
-                            .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 13)
-                            .foregroundStyle(Color(uiColor: .systemBackground))
-                            .background(Color(uiColor: .label), in: Capsule())
+                    },
+                    cancel: { dismiss() }
+                )
+            } else {
+                deviceCode
+            }
+        }
+        .task(id: attempt) {
+            guard let current = attempt else { return }
+            do {
+                let account = try await github.connect(
+                    reconnecting: reconnecting?.id, channel: channel?.id)
+                guard attempt == current else { return }
+                done(account)
+                dismiss()
+            } catch {
+                guard attempt == current, !(error is CancellationError) else { return }
+                problem = error.localizedDescription
+                attempt = nil
+            }
+        }
+        .onDisappear { if attempt != nil { github.cancelPending() } }
+    }
+
+    private var deviceCode: some View {
+        List {
+            if let code = github.pending?.code, attempt != nil {
+                Section {
+                    Text(code.user)
+                        .font(.largeTitle.monospaced().weight(.semibold))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Code " + code.user.map(String.init).joined(separator: " "))
+                    Button(copied ? "Copied" : "Copy code", systemImage: "doc.on.doc") {
+                        let copy = code.pasteboard
+                        UIPasteboard.general.setItems(
+                            [["public.utf8-plain-text": copy.text]],
+                            options: [.localOnly: copy.localOnly, .expirationDate: copy.expires])
+                        copied = true
                     }
-                    .buttonStyle(.plain).disabled(!github.configured)
-                    .accessibilityIdentifier("github-continue")
-                    .padding().background(.bar)
+                    Link(destination: GitHubRegistration.verification) {
+                        Label("Open GitHub", systemImage: "arrow.up.right.square")
+                    }
+                    HStack {
+                        ProgressView()
+                        Text("Waiting for approval…")
+                    }
+                } header: {
+                    Text(github.fictional ? "Fictional tour · Code" : "Enter this code on GitHub")
+                } footer: {
+                    Text(codeFooter(code))
                 }
+            } else {
+                ProgressView("Requesting a code from GitHub…")
             }
-            .task(id: attempt) {
-                guard let current = attempt else { return }
-                do {
-                    let account = try await github.connect(
-                        reconnecting: reconnecting?.id, channel: channel?.id)
-                    guard attempt == current else { return }
-                    done(account)
-                    dismiss()
-                } catch {
-                    guard attempt == current, !(error is CancellationError) else { return }
-                    problem = error.localizedDescription
+        }
+        .navigationTitle(reconnecting == nil ? "Connect GitHub" : "Reconnect GitHub")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Cancel") {
+                    github.cancelPending()
                     attempt = nil
+                    dismiss()
                 }
             }
-            .onDisappear { if attempt != nil { github.cancelPending() } }
         }
     }
 
@@ -155,56 +165,14 @@ struct GitHubConnect: View {
             + ". Cancel to discard it."
     }
 
-    private var storage: String {
-        let use =
-            channel.map { "After approval it’s used in " + $0.name + " only. " }
-            ?? "Choose channels that use it in channel settings. "
-        return "Access stays in this iPhone’s Keychain, separate from ChatGPT and other accounts. " + use
-            + "Disconnect anytime."
-    }
-
-    @ViewBuilder private var disclosure: some View {
-        Section("Account") {
-            if let reconnecting {
-                Text("Approve with @" + reconnecting.login + ". A different account won’t replace it.")
-            } else {
-                Text(
-                    "You choose the GitHub account on GitHub. Add more accounts later. Blot never switches accounts on its own."
-                )
-            }
-        }
-        Section("Read-only access") {
-            Text(
-                "Repository metadata, commits and pull requests, only in repositories you allow for Blot on GitHub. Blot can’t push, comment, merge or change settings."
-            )
-            if let install = GitHubRegistration.installation() {
-                Link("Choose repositories on GitHub", destination: install)
-            }
-        }
-        Section("Sent to OpenAI") {
-            Text(
-                "Only commit and pull request titles, IDs, statuses and links you select and send. Never your GitHub token, account list or repositories you don’t select."
-            )
-        }
-        Section("Purpose") {
-            Text("Answer questions about private work with linked evidence you can open and check.")
-        }
-        Section("On this iPhone") {
-            Text(storage)
-        }
-        if !github.configured {
-            Section {
-                Text(GitHubFailure.notConfigured.localizedDescription)
-            }
-        }
-    }
 }
 
 /// Channel settings: accounts, the explicit binding and per-account actions.
 struct GitHubAccountsSection: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
-    @Binding var connecting: Bool
+    var connecting: Binding<Bool>? = nil
+    var showsChannelBinding = true
     @State private var problem: String?
     @State private var confirmingReset = false
 
@@ -222,44 +190,50 @@ struct GitHubAccountsSection: View {
                 Text(
                     "Blot couldn’t read its saved GitHub connections, so private and public GitHub reads are paused in every channel. Nothing was changed or deleted."
                 )
-                Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
-                Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
-                    .confirmationDialog(
-                        "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
-                        isPresented: $confirmingReset, titleVisibility: .visible
-                    ) {
-                        Button("Remove saved GitHub access", role: .destructive) {
-                            do {
-                                try github.reset()
-                                problem = nil
-                            } catch { problem = error.localizedDescription }
+                if !showsChannelBinding {
+                    Button("Try again", systemImage: "arrow.clockwise") { github.reload() }
+                    Button("Remove saved GitHub access", role: .destructive) { confirmingReset = true }
+                        .confirmationDialog(
+                            "Remove every GitHub account from this iPhone? Blot deletes their access from Keychain and forgets which channels used them. Evidence already in conversations stays.",
+                            isPresented: $confirmingReset, titleVisibility: .visible
+                        ) {
+                            Button("Remove saved GitHub access", role: .destructive) {
+                                do {
+                                    try github.reset()
+                                    problem = nil
+                                } catch { problem = error.localizedDescription }
+                            }
                         }
-                    }
+                }
             } else if github.accounts.isEmpty {
                 Text("No GitHub accounts connected.").foregroundStyle(.secondary)
             } else {
-                Picker(
-                    "Use in this channel",
-                    selection: Binding(
-                        get: { github.bindings[channel.id] },
-                        set: { choice in
-                            do {
-                                try github.bind(channel.id, to: choice)
-                                problem = nil
-                            } catch { problem = error.localizedDescription }
-                        })
-                ) {
-                    Text("None").tag(UUID?.none)
-                    ForEach(github.accounts.filter { $0.removing != true }) { account in
-                        Text("@" + account.login).tag(Optional(account.id))
+                if showsChannelBinding {
+                    Picker(
+                        "Use in this channel",
+                        selection: Binding(
+                            get: { github.bindings[channel.id] },
+                            set: { choice in
+                                do {
+                                    try github.bind(channel.id, to: choice)
+                                    problem = nil
+                                } catch { problem = error.localizedDescription }
+                            })
+                    ) {
+                        Text("None").tag(UUID?.none)
+                        ForEach(github.accounts.filter { $0.removing != true }) { account in
+                            Text("@" + account.login).tag(Optional(account.id))
+                        }
                     }
+                    .accessibilityIdentifier("github-binding")
                 }
-                .accessibilityIdentifier("github-binding")
-                ForEach(github.accounts) { account in
-                    NavigationLink {
-                        GitHubAccountDetail(id: account.id)
-                    } label: {
-                        LabeledContent("@" + account.login, value: status(account))
+                if !showsChannelBinding {
+                    ForEach(github.accounts) { account in
+                        NavigationLink {
+                            GitHubAccountDetail(id: account.id)
+                        } label: {
+                            LabeledContent("@" + account.login, value: status(account))
+                        }
                     }
                 }
             }
@@ -267,11 +241,13 @@ struct GitHubAccountsSection: View {
                 Label(problem, systemImage: "exclamationmark.triangle")
                     .accessibilityIdentifier("github-storage-problem")
             }
-            Button("Connect GitHub", systemImage: "lock.open") { connecting = true }
-                .disabled(github.unreadable)
-                .accessibilityIdentifier("connect-github")
+            if let connecting {
+                Button("Connect GitHub", systemImage: "lock.open") { connecting.wrappedValue = true }
+                    .disabled(github.unreadable)
+                    .accessibilityIdentifier("connect-github")
+            }
         } header: {
-            Text(github.fictional ? "Fictional tour · Private GitHub" : "Connections · Private GitHub")
+            Text(github.fictional ? "Fictional tour · GitHub" : "GitHub")
         } footer: {
             Text(
                 "Read-only. An account is used only in channels you choose. Access stays in Keychain and is never sent to OpenAI."
@@ -332,7 +308,9 @@ private struct GitHubAccountDetail: View {
                 if let problem { Section { Text(problem) } }
             }
             .navigationTitle("@" + account.login).navigationBarTitleDisplayMode(.inline)
-            .sheet(isPresented: $reconnecting) { GitHubConnect(channel: nil, reconnecting: account) }
+            .navigationDestination(isPresented: $reconnecting) {
+                GitHubConnect(channel: nil, reconnecting: account, embedded: true)
+            }
             .confirmationDialog(
                 disconnectTitle(account, channels: count), isPresented: $confirming, titleVisibility: .visible
             ) {
