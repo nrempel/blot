@@ -39,6 +39,64 @@ extension BlotUITests {
         XCTAssertEqual(draft.value as? String, "What is on this week?")
     }
 
+    @MainActor func testSavedRequestPrefillsPlainDraftButNotPreparedFollowUp() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let details = app.buttons["details"]
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        let composerText = "Review the studio lease"
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText(composerText)
+
+        func openNewRequest() {
+            details.tap()
+            let routines = app.buttons["routines"]
+            app.revealInReview(routines)
+            routines.tap()
+            let new = app.buttons["New saved request"]
+            XCTAssertTrue(new.waitForExistence(timeout: 8))
+            new.tap()
+        }
+
+        let request = app.descendants(matching: .any).matching(identifier: "routine-instructions").firstMatch
+        openNewRequest()
+        XCTAssertTrue(request.waitForExistence(timeout: 8))
+        XCTAssertEqual(request.value as? String, composerText)
+        app.buttons["Cancel"].tap()
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+
+        app.buttons["Connections and context"].tap()
+        let followUp = app.buttons["draft-follow-up"]
+        app.revealInReview(followUp)
+        followUp.tap()
+        let brief = app.descendants(matching: .any).matching(identifier: "brief-text").firstMatch
+        XCTAssertTrue(brief.waitForExistence(timeout: 8))
+        app.buttons["Save"].tap()
+
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        details.tap()
+        let prepare = app.buttons["prepare"]
+        app.revealInReview(prepare)
+        prepare.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertTrue((draft.value as? String)?.contains(composerText) == true)
+        XCTAssertNotEqual(draft.value as? String, composerText)
+
+        openNewRequest()
+        XCTAssertTrue(request.waitForExistence(timeout: 8))
+        XCTAssertEqual(request.value as? String, "")
+        let name = app.textFields["routine-name"]
+        name.tap()
+        name.typeText("Studio lease")
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+    }
+
     @MainActor func testProactiveUpdatesSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()

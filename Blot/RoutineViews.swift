@@ -177,6 +177,7 @@
                 .onAppear {
                     guard let routine else {
                         if let draft = store.draftToSave(in: channel),
+                            draft.followUps == nil,
                             draft.text.count <= SavedRoutine.instructionLimit
                         {
                             instructions = draft.text
