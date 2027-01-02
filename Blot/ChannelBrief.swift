@@ -283,19 +283,28 @@ struct ChannelNoteRow: View {
                     }.accessibilityLabel(role ? "Role options" : "Note options")
                 }
             }
-            if role || item.shared {
-                Text(
-                    item.shared
-                        ? "Sent to OpenAI with your messages in this channel."
-                        : "Private · Not sent with your messages."
-                ).font(.footnote).foregroundStyle(.secondary)
-            }
+            Label(
+                item.shared ? "Used in replies · This channel" : "Private · This channel",
+                systemImage: item.shared ? "text.bubble" : "lock"
+            )
+            .font(.footnote).foregroundStyle(ReviewDetailStyle())
             if let source = item.source {
                 Button("Original request", systemImage: "arrow.up.left") { open(source) }
                     .font(.footnote)
-            } else if !isNew && !role {
-                Text(item.copiedBrief == true ? "Copied from a brief" : "Saved in this channel")
-                    .font(.footnote).foregroundStyle(.secondary)
+            } else if item.copiedBrief == true {
+                Label("Copied from a brief", systemImage: "doc.on.doc")
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
+            }
+            if let due = item.due {
+                Text(due, format: .dateTime.month().day().hour().minute())
+                    .font(.footnote).foregroundStyle(ReviewDetailStyle())
+            }
+            if role || item.shared {
+                DisclosureGroup("Details") {
+                    if item.shared { Text("Included when you send a request to OpenAI in this channel.") }
+                    if role { Text("A role grants no access, starts no work and schedules nothing.") }
+                }
+                .font(.footnote)
             }
             if failed {
                 Text("Couldn’t save this change. Check the entry and the 12-entry sharing limit.")
@@ -350,7 +359,7 @@ struct ReuseBrief: View {
     let channelID: UUID
     let owner: UUID?
     let close: () -> Void
-    @State private var imported: BriefTransfer?
+    @State private var imported: (brief: BriefTransfer, filename: String)?
     @State private var choices = [UUID: BriefItem]()
     @State private var name = ""
     @State private var choosingFile = false
@@ -360,7 +369,7 @@ struct ReuseBrief: View {
     @State private var issue: String?
 
     private var items: [BriefItem] {
-        imported?.entries ?? store.channel.brief.filter(BriefTransfer.eligible)
+        imported?.brief.entries ?? store.channel.brief.filter(BriefTransfer.eligible)
     }
 
     private var current: Bool {
@@ -381,11 +390,13 @@ struct ReuseBrief: View {
                             choices = [:]
                         }
                     }
-                } footer: {
-                    Text(
-                        imported == nil
-                            ? "Choose a Blot brief or reuse entries below. Follow-ups, Calendar copies and quoted answers stay behind."
-                            : "Check every entry before copying. Files can be changed by other people.")
+                    DisclosureGroup("Details") {
+                        if imported == nil {
+                            Text("Follow-ups, Calendar copies and quoted answers don’t transfer.")
+                        } else {
+                            Text("Review each entry you copy. Other people can change files.")
+                        }
+                    }
                 }
                 if !items.isEmpty {
                     Section {
@@ -410,13 +421,11 @@ struct ReuseBrief: View {
                             .accessibilityValue(selected ? "Selected" : "Not selected")
                         }
                     } header: {
-                        Text(imported == nil ? store.channel.name : "From Files")
-                    } footer: {
-                        Text(
-                            "Choose up to 12 entries. Copies are independent and private until you turn on Use in replies."
-                        )
+                        Text(imported?.filename ?? store.channel.name)
                     }
                     Section {
+                        Text("\(choices.count) of 12 selected · Private in the new channel")
+                            .foregroundStyle(ReviewDetailStyle())
                         TextField("New channel name", text: $name).accessibilityIdentifier("brief-copy-name")
                         Button("Create channel", systemImage: "plus") {
                             do {
@@ -426,6 +435,11 @@ struct ReuseBrief: View {
                                 close()
                             } catch { issue = error.localizedDescription }
                         }.disabled(choices.isEmpty || !store.state.availableName(name))
+                        DisclosureGroup("Details") {
+                            Text(
+                                "Copies are independent. Turn on Use in replies to share one with OpenAI when you send."
+                            )
+                        }
                     }
                     if imported == nil {
                         Section {
@@ -436,12 +450,17 @@ struct ReuseBrief: View {
                                     saving = true
                                 } catch { issue = error.localizedDescription }
                             }.disabled(choices.isEmpty)
-                        } footer: {
-                            Text(
-                                "The JSON file contains the selected text and entry types in plain text, including private entries you choose. Pick a private location."
-                            )
+                            Text("Plain-text file · Includes selected private entries")
+                                .foregroundStyle(ReviewDetailStyle())
+                            DisclosureGroup("Details") {
+                                Text(
+                                    "The JSON contains selected text and entry types. Choose a private location."
+                                )
+                            }
                         }
                     }
+                } else {
+                    Text("No entries available to copy.")
                 }
             } else {
                 Text("Reopen the brief in its original channel.")
@@ -460,7 +479,7 @@ struct ReuseBrief: View {
                         let brief = try await BriefTransfer.read(url)
                         guard !Task.isCancelled, current else { return }
                         choices = [:]
-                        imported = brief
+                        imported = (brief, url.lastPathComponent)
                     } catch {
                         if !Task.isCancelled {
                             issue = (error as? Problem)?.message ?? "Couldn’t read that brief."
@@ -553,14 +572,18 @@ struct RoleChangeSheet: View {
                     if text.count > 600 { Text("Use up to 600 characters.").font(.footnote) }
                     Toggle("Use in replies", isOn: $shared)
                         .disabled(!change.roles.isEmpty && target == nil)
+                    Label(
+                        shared ? "Sent to OpenAI in this channel" : "Private · Not sent with requests",
+                        systemImage: shared ? "text.bubble" : "lock"
+                    )
+                    .foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text(
+                            "A role changes how Blot answers here. It grants no access, starts no work and schedules nothing."
+                        )
+                    }
                 } header: {
                     Text("New role")
-                } footer: {
-                    Text(
-                        shared
-                            ? "Blot will include this role in ordinary requests to OpenAI here. Saving grants no access and starts no work."
-                            : "This role stays on your iPhone. Turn on Use in replies to have Blot follow it in this channel."
-                    )
                 }
                 if let original = change.roles.first(where: { $0.id == target }) {
                     BriefContextPicker(item: original, excluded: $excluded)

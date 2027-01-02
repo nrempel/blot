@@ -155,21 +155,25 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["describe-channel"].exists)
         XCTAssertTrue(
-            app.staticTexts["Sent to OpenAI with your messages in this channel."]
+            app.staticTexts["Used in replies · This channel"]
                 .waitForExistence(timeout: 8))
+        let scope = app.staticTexts["A role grants no access, starts no work and schedules nothing."]
+        XCTAssertFalse(scope.exists)
+        app.buttons["Details"].firstMatch.tap()
+        XCTAssertTrue(scope.waitForExistence(timeout: 8))
         app.buttons["Role options"].tap()
         let useInReplies = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@", "Use in replies")
         ).firstMatch
         XCTAssertTrue(useInReplies.waitForExistence(timeout: 8))
         useInReplies.tap()
-        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Private · This channel"].waitForExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
-        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Private · This channel"].waitForExistence(timeout: 8))
     }
 
     @MainActor func testSwitchUnsentDraftsAfterRelaunch() {
@@ -228,6 +232,7 @@ extension BlotUITests {
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         app.buttons["channels"].tap()
         let design = app.buttons["channel-Design"]
+        for _ in 0..<4 where !design.isHittable { app.swipeUp(velocity: .slow) }
         capture("13-channels", after: design)
         if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
         design.tap()
@@ -255,8 +260,8 @@ extension BlotUITests {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["channels"].tap()
         let finance = app.buttons["channel-Finance"]
-        XCTAssertTrue(finance.waitForExistence(timeout: 8))
         for _ in 0..<4 where !finance.isHittable { app.swipeUp() }
+        XCTAssertTrue(finance.waitForExistence(timeout: 8))
         finance.tap()
         XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)

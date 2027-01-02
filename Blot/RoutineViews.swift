@@ -16,7 +16,7 @@
                     ContentUnavailableView(
                         "No saved requests", systemImage: "bookmark",
                         description: Text(
-                            "Save something you ask often, like “What’s on this week?” Tap it to ask again."
+                            "Save a request you ask often."
                         )
                     ).listRowBackground(Color.clear)
                 } else {
@@ -41,15 +41,16 @@
                             }
                         }
                         if let problem { Label(problem, systemImage: "exclamationmark.triangle") }
-                    } footer: {
-                        Text("Tap one to ask it now. A saved request doesn’t repeat on its own.")
                     }
                 }
                 Section {
-                    Label(
-                        "To repeat one on a schedule, add “Run a Blot Routine” to an automation in the Shortcuts app. Blot opens and asks you to unlock.",
-                        systemImage: "clock.arrow.circlepath"
-                    ).font(.footnote).foregroundStyle(.secondary)
+                    Label("Saved requests don’t repeat on their own.", systemImage: "clock.arrow.circlepath")
+                        .foregroundStyle(ReviewDetailStyle())
+                    DisclosureGroup("Details") {
+                        Text(
+                            "To repeat a request, add Run a Blot Routine to an automation in Shortcuts. Blot opens and asks you to unlock."
+                        )
+                    }
                 }
                 if let runs = store.channel.routineRuns, !runs.isEmpty {
                     Section("Recent runs") {
@@ -125,21 +126,25 @@
                     Section {
                         TextField("What’s on this week?", text: $instructions, axis: .vertical)
                             .lineLimit(4...12).accessibilityIdentifier("routine-instructions")
+                        Text("Uses your ChatGPT plan when sent. Saving doesn’t schedule it.")
+                            .font(.footnote).foregroundStyle(ReviewDetailStyle())
                     } header: {
                         Text("Request")
-                    } footer: {
-                        Text(
-                            "Sent as a normal request in this channel with your ChatGPT sign-in. Saving it schedules nothing."
-                        )
                     }
                     Section {
                         Toggle("Let Shortcuts send this", isOn: $shortcutsMaySend)
-                    } footer: {
                         Text(
                             shortcutsMaySend
-                                ? "A Shortcuts automation sends these instructions once Blot is open and unlocked. Each run uses your ChatGPT plan."
-                                : "A Shortcuts automation puts these instructions in the composer and waits for you to send."
+                                ? "Shortcuts sends after you unlock Blot." : "Shortcuts prepares a draft."
                         )
+                        .font(.footnote).foregroundStyle(ReviewDetailStyle())
+                        DisclosureGroup("Details") {
+                            Text(
+                                shortcutsMaySend
+                                    ? "Each run sends these instructions in this channel using your ChatGPT plan."
+                                    : "These instructions wait in the composer until you tap Send."
+                            )
+                        }
                     }
                     if let problem {
                         Section { Label(problem, systemImage: "exclamationmark.triangle") }
@@ -170,7 +175,15 @@
                     Text("Shortcuts that run it will stop working. Earlier requests stay in the channel.")
                 }
                 .onAppear {
-                    guard let routine else { return }
+                    guard let routine else {
+                        if let draft = store.draftToSave(in: channel),
+                            draft.followUps == nil,
+                            draft.text.count <= SavedRoutine.instructionLimit
+                        {
+                            instructions = draft.text
+                        }
+                        return
+                    }
                     name = routine.name
                     instructions = routine.instructions
                     shortcutsMaySend = routine.shortcutsMaySend == true
