@@ -1120,6 +1120,8 @@ struct ComputerRunner: Sendable {
     static let poll = 5
     /// Reads of the turn after a cancel before the stop counts as unconfirmed.
     static let stopChecks = 10
+    static let unconfirmedStop =
+        "Stop not confirmed. OpenAI accepted the request but still reports work in progress. It may still run and cost money. Stop again to retry."
     let api: AgentsAPI
     let files: any ComputerFiles
     let update: ComputerUpdate
@@ -1316,7 +1318,9 @@ struct ComputerRunner: Sendable {
                             await pause(wait)
                             guard !Task.isCancelled else { break }
                             let before = await update(id, { _ in })
-                            guard let now = await reconcile(id), now.needsReconcile else { break }
+                            // Only a read. The deletion an unconfirmed stop owes must not
+                            // start here, where the stream ending would cancel it halfway.
+                            guard let now = await read(id), now.needsReconcile else { break }
                             let moved = now.state != before?.state || now.steps.count != before?.steps.count
                             wait = moved ? Self.poll : min(30, wait + Self.poll)
                         }
@@ -1503,6 +1507,13 @@ struct ComputerRunner: Sendable {
         let confirmed = cancelled
         let removed = deleted
         let reached = seen
+        // An owed deletion that was interrupted proves nothing. Leave it owed for the next read.
+        if task.stopUnconfirmed == true, !removed, Task.isCancelled {
+            return await update(id) {
+                $0.stopRequested = nil
+                if !$0.settled { $0.note = Self.unconfirmedStop }
+            }
+        }
         return await update(id) { task in
             task.remote = removed ? .deleted : .uncertain
             var note =
@@ -1512,7 +1523,7 @@ struct ComputerRunner: Sendable {
                     ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
                     : confirmed
                         ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
-                        : "Stop not confirmed. OpenAI accepted the request but still reports work in progress. It may still run and cost money. Stop again to retry."
+                        : Self.unconfirmedStop
             if unsaved > 0 { note += " " + String(unsaved) + " file(s) could not be saved." }
             task.note = note
             task.stopUnconfirmed = removed || !reached || confirmed ? nil : true

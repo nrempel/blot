@@ -894,6 +894,19 @@ private func checkComputerLiveFindings() async {
         default: return json(none)
         }
     }
+    // An owed deletion that is cancelled halfway stays owed and claims nothing.
+    let owing = unconfirmed.current
+    let dead = ScriptedAgents()
+    dead.answer { _ in throw CancellationError() }
+    let cut = Task {
+        withUnsafeCurrentTask { $0?.cancel() }
+        return await runner(dead, unconfirmed).stop(owing.id)
+    }
+    let interrupted = await cut.value
+    demand(
+        interrupted?.stopUnconfirmed == true && interrupted?.state == owing.state
+            && interrupted?.note == owing.note && interrupted?.stopRequested == nil,
+        "an interrupted deletion stays owed")
     // A single read, as a background refresh makes, is enough. No follower is needed.
     await runner(late, unconfirmed).reconcile(unconfirmed.current.id)
     demand(erased, "a stop that lands late still deletes the session")
