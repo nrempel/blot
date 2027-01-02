@@ -214,6 +214,8 @@ struct Channel: Codable, Identifiable {
     /// Saved instructions a trigger can start, and what happened each time. See RoutineTrigger.swift.
     var routines: [SavedRoutine]?
     var routineRuns: [RoutineRun]?
+    /// Remote server accounts this channel may read from. See Directory.swift.
+    var connections: [ChannelConnection]?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []

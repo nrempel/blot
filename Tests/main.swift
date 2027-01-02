@@ -742,6 +742,7 @@ do {
     if CommandLine.arguments.contains("--live-identity") { try await PublicIdentityCheck.run() }
     if CommandLine.arguments.contains("--live-docs") { try await DocsChecks.live() }
     if CommandLine.arguments.contains("--live-connector") { try await ConnectorChecks.live() }
+    if CommandLine.arguments.contains("--live-directory") { try await OAuthChecks.liveDirectory() }
     if let flag = CommandLine.arguments.firstIndex(of: "--live-oauth"), CommandLine.arguments.count > flag + 1
     {
         try await OAuthChecks.live(CommandLine.arguments[flag + 1])
