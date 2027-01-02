@@ -2,6 +2,8 @@
 
 This is the authoritative plan for how Blot looks, behaves and gets there. [PRODUCT.md](../PRODUCT.md) says what Blot promises. [ARCHITECTURE.md](../ARCHITECTURE.md) says who is responsible for what. This page decides which surfaces exist, and a change that adds one has to change this page first.
 
+For changes today, apply the [design standard](design-standard.md) and walk the [screen checklist](design-checklist.md). The [January 2027 research](research/design-research-2027-01-02.md) ranks the next changes and checks API availability. The dated baseline and workstreams below are not a current feature inventory; use the product and architecture contracts for execution and billing.
+
 > "this app needs to be SIMPLE. Like do all things and make it amazing but make it revealed by a beautiful simple interface."
 
 **The plan in one paragraph.** Blot has three places: a conversation, a sidebar and a channel page. Anything that wants attention appears in one list with two groups, **Needs you** and **Since you left**. Each channel is a proactive chief of whatever the user wrote, and it says plainly what it can and cannot do. Send always sends. Everything else is one tap deeper or gone.
