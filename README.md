@@ -89,7 +89,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
-Blot doesn’t provision a hosted computer, run scheduled investigations while closed, control a signed-in browser or change anything in a connected service. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only. It stays off until a separate write-capable connection exists. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot doesn’t provision a hosted computer, run scheduled investigations while closed, control a signed-in browser or change anything in a connected service by default. The [review before publishing](docs/guide.md#review-before-anything-is-published) can post a GitHub comment or open a pull request you wrote and approved, but only in a build given its own GitHub App client ID. It is tested against stubbed responses only and has never run against real GitHub. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 
@@ -132,6 +132,8 @@ You need a Mac with **Xcode 26 or newer**, an **iPhone running iOS 26 or newer**
 4. Run `scripts/doctor.sh` and fix anything it reports. Open `Blot.xcodeproj`, connect and unlock your iPhone, select it in the **Blot** scheme, and press **⌘R**. Accept the pairing, Developer Mode or developer certificate trust prompts if iOS asks. Leave demo launch arguments off for your own workspace.
 
 In Blot, sign in with **your own ChatGPT account** and explicitly authorize use of an eligible plan. No API key or Blot server is required. The OpenAI integration is in preview; see [Verify ChatGPT sign-in](docs/verify-sign-in.md) for current verification and limitations.
+
+Optional: to publish reviewed comments and pull requests to GitHub, register your own GitHub App with device flow and set `BLOT_GITHUB_CLIENT_ID` in `Config/Local.xcconfig`. Follow [Set up a fork](docs/providers.md#set-up-a-fork). Without it publishing stays off and hidden. No client secret is used, and this path is unverified against real GitHub.
 
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 

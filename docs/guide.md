@@ -369,9 +369,11 @@ In Safari on a page with one article, Blot may offer **Include article excerpt**
 
 ## Review before anything is published
 
-**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+**This is off unless the person who built your copy [registered a GitHub App](providers.md#set-up-a-fork) for it.** Without one you won’t see any of this. Investigations only read. Asking Blot to look into something never lets it publish. It has been tested against stand-in responses only, never real GitHub.
 
-When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+In a channel’s details, **Publish to GitHub** connects one repository. Blot shows a code, you enter it on github.com, and GitHub asks you to confirm. That sign-in is separate from anything Blot reads, stays in this iPhone’s Keychain and is used by this channel only. **Write a comment** or **Open a pull request** lets you write the text yourself. **Disconnect** deletes the sign-in, asks GitHub to revoke it and withdraws undecided cards.
+
+The decision appears as a card in the conversation. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
 
 | Choice | What happens |
 | --- | --- |

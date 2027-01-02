@@ -8,3 +8,8 @@ BLOT_BUNDLE_ID = com.example.blot
 // Uncomment for Xcode Personal Team installs. This removes the App Group
 // entitlement from both targets and disables the Share extension's handoff.
 // BLOT_FREE_TEAM = YES
+
+// Optional. Publishing reviewed comments and pull requests to GitHub needs your own GitHub App
+// with device flow enabled. See docs/providers.md#github-writes. Never put a client secret here.
+// BLOT_GITHUB_CLIENT_ID = Iv23liYOURCLIENTID
+// BLOT_GITHUB_APP_SLUG = your-app-name

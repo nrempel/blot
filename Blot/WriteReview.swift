@@ -113,7 +113,7 @@ struct WriteReview: View {
         switch item.phase {
         case .pending:
             if !desk.available {
-                Text("This build can’t send it. Publishing needs a separate connection with write access.")
+                Text("This build can’t send it. Publishing needs its own GitHub registration.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(
                         horizontal: false, vertical: true
                     )

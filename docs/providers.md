@@ -179,11 +179,54 @@ GitHub’s [OAuth app web exchange](https://docs.github.com/en/apps/oauth-apps/b
 
 ## GitHub writes
 
-Off by default, with no way to turn it on in a release or a fresh clone. `WriteCapability` needs a `WriteAuthorizer`, and no build supplies one. Blot has no GitHub registration, write scope or token, and the public read client cannot produce a write lease. Only the fictional demo (`--tour --write-tour`, Debug builds) installs a stand-in that answers from memory.
+Off unless a build carries its own GitHub App client ID. The project ships none, so a fresh clone and a release built from it cannot publish, and the setting for it is hidden. Nothing here has run against real GitHub.
 
-Two adapters exist behind that gate: [create a pull request](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) and [create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Each sends one `POST` to the fixed `https://api.github.com` origin with the approved fields only, and counts only `201` with a matching `github.com` link as done. Authorization is requested again for the exact account and repository immediately before the request. A missing lease, another account or another repository sends nothing. A timeout, a server error or an unreadable answer is recorded as unconfirmed and is never retried. Reconciliation reads [pull requests](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) or [issue comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and matches author, time and content.
+### Why a GitHub App with device flow
 
-All of this is verified against stubbed HTTP only. Before enabling it, a fork or the project needs its own GitHub App or OAuth registration supplied through build configuration, fine-grained repository permissions (pull requests or issues: write), Keychain storage separate from any read grant, and checks for denial, revocation, organization policy, two accounts and upstream disconnect. GitHub’s request and response shapes, rate limits and secondary limits on content creation have not been exercised live.
+Checked against GitHub’s documentation on 2027-01-01. A phone cannot keep a client secret. GitHub’s [web flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-web-application-flow-to-generate-a-user-access-token) lists `client_secret` as required when exchanging the code, including with PKCE. Its [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) needs only the client ID, and [refreshing](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) a token made that way needs no secret either. A GitHub App, unlike an OAuth app, uses fine-grained permissions on chosen repositories in place of the broad `repo` scope. So Blot uses a GitHub App and device flow, and sends no secret.
+
+### Set up a fork
+
+The person building the app does this once. People using that build do not create anything.
+
+1. On GitHub open **Settings → Developer settings → GitHub Apps → New GitHub App**, under your account or organization. See [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
+2. Give it a name and any homepage URL. Leave the callback URL empty and turn **Webhook → Active** off.
+3. Turn **Enable Device Flow** on. Keep **Expire user authorization tokens** on.
+4. Under **Repository permissions** set **Issues** and **Pull requests** to **Read and write**. GitHub adds **Metadata: Read-only**. Grant nothing else: no Contents, no account or organization permissions. Do not generate a client secret or a private key. Blot uses neither.
+5. Create the app. Copy its **Client ID** (it starts with `Iv`) and note the name in its public link, `github.com/apps/<name>`.
+6. Install the app on the repositories it may publish to, choosing **Only select repositories**. An organization owner may need to approve the installation.
+7. In `Config/Local.xcconfig` set:
+
+   ```
+   BLOT_GITHUB_CLIENT_ID = Iv23liYOURCLIENTID
+   BLOT_GITHUB_APP_SLUG = your-app-name
+   ```
+
+   The second line is optional and only links to the app’s install page. Rebuild. `Config/Local.xcconfig` is ignored by Git. A client ID is an identifier, not a secret, but each fork uses its own.
+
+Without the first line, or with a value that is not a plain identifier, `GitHubWriteAccess.device` is `nil`, no authorizer is installed, the channel setting is absent and a review card cannot be approved.
+
+### Connect, choose and publish
+
+In a channel’s details, **Publish to GitHub** asks for one repository and explains the access before anything is requested. Blot asks GitHub for a code ([`POST /login/device/code`](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) with `scope=offline_access`, which asks for an expiring token with a refresh token), shows it, and polls `POST /login/oauth/access_token` at GitHub’s interval, slowing when told to. When the repository is public Blot looks up its ID first and passes `repository_id`, which GitHub documents as limiting the token to that repository. A private repository cannot be looked up beforehand, so that token is not narrowed by GitHub and Blot’s own check is the limit.
+
+Before keeping a token Blot reads [`GET /user`](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), [`GET /user/installations`](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token) and [`GET /user/installations/{id}/repositories`](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token). It keeps the grant only when the app is installed for that owner, not suspended, lists that repository, and has Issues and Pull requests write. A token that carries OAuth scopes is refused. Anything refused is sent to GitHub’s revocation endpoint and not stored.
+
+Each grant is one account and one repository. It is stored whole in its own Keychain item under the service `com.nrempel.blot.github-write`, device-only and not synchronized, apart from the read connections in `com.nrempel.blot.connector`. The workspace file holds only the channel’s choice: a local ID, the login and the repository name. A channel publishes through the one grant chosen for it, and there is no fallback to another account or repository. The token is sent to `github.com` and `api.github.com` and nowhere else. It is never part of a model request.
+
+A person writes the comment or pull request in that screen, or a later build proposes one. Either way it becomes a review card and nothing is sent. On approval `GitHubWriteAuthorizer` repeats the three reads for the exact account ID and repository ID, refreshing the token first if it is near expiry, and only then hands the existing adapter a lease for that one repository. No lease, no request.
+
+Two adapters exist: [create a pull request](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) and [create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Each sends one `POST` to the fixed `https://api.github.com` origin with the approved fields only, and counts only `201` with a matching `github.com` link as done. A timeout, a server error or an unreadable answer is recorded as unconfirmed and is never retried. Reconciliation reads [pull requests](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) or [issue comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and matches author, time and content. Blot cannot merge, push, edit or delete.
+
+### Expiry, revocation and disconnect
+
+Access tokens last eight hours and refresh tokens six months by default. Refresh rotates both and the new pair replaces the old in Keychain. A refused refresh token, a `401` that refresh does not cure, or a token that answers for another account deletes the grant. An outage, a reduced permission, a suspended app or a removed repository keeps the grant, leases nothing and says why.
+
+**Disconnect** deletes the Keychain item first, then sends both tokens to [`POST /credentials/revoke`](https://docs.github.com/en/rest/credentials/revoke#revoke-a-list-of-credentials), which takes no authentication. It clears that choice from every channel and withdraws undecided reviews for that account. Finished reviews stay in the conversation. If GitHub does not answer `202`, Blot says so and points to GitHub’s Applications settings. Removing the app’s installation or the person’s authorization is done on GitHub.
+
+### Verified and unverified
+
+Verified with `scripts/test.sh` against an in-memory transport only: see [the log](progress.md#connect-github-for-reviewed-writes-stubbed-only). Unverified: every real GitHub request and response, including device flow with a real app, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML policies, rate and secondary limits, more than 1,000 installations or repositories, and Keychain behavior on a device.
 
 ## Spoken answers
 

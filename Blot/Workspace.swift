@@ -182,6 +182,8 @@ struct Channel: Codable, Identifiable {
     var muteResults: Bool?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
+    /// Where this channel may publish after review. See GitHubWriteAccess.swift.
+    var writeAccess: GitHubWriteBinding?
 
     mutating func recordUpdate(_ id: UUID) {
         var list = updates ?? []

@@ -1066,6 +1066,7 @@ struct Details: View {
                     "Choose public commits before sending. Disconnect removes the draft selection and stops active GitHub reviews. Existing evidence remains in history."
                 )
             }
+            GitHubWriteSection()
             if !store.tour && !store.sourceTour {
                 Section {
                     NavigationLink("Your servers") { ConnectionList() }.accessibilityIdentifier(
