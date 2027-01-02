@@ -161,14 +161,14 @@ private struct MicrosoftTestLabel: View {
 struct MicrosoftOfferBar: View {
     @EnvironmentObject private var store: Store
     let purpose: ConnectorEntry.Purpose
-    @State private var consent = false
+    let review: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Button(
                 purpose == .calendar ? "Read your Outlook calendar…" : "Read your Outlook mail…",
                 systemImage: purpose == .calendar ? "calendar" : "envelope"
-            ) { consent = true }
+            ) { review() }
             .font(.subheadline.weight(.medium)).frame(minHeight: 44)
             .accessibilityIdentifier("microsoft-offer")
             .accessibilityHint("Review what Blot would read. Your draft stays unsent.")
@@ -180,7 +180,6 @@ struct MicrosoftOfferBar: View {
                     .frame(width: 44, height: 44)
             }.accessibilityLabel("Not for this channel")
         }
-        .sheet(isPresented: $consent) { MicrosoftConsent(channel: store.channel.id) }
     }
 }
 
