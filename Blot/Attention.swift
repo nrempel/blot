@@ -124,7 +124,28 @@ struct Attention {
     let needsYou: [AttentionItem]
     let sinceYouLeft: [AttentionItem]
 
-    init(_ workspace: Workspace, at now: Date) {
+    struct Transcript {
+        let needsYou: [UUID: [AttentionItem]]
+        let sinceYouLeft: [UUID: [AttentionItem]]
+
+        init(_ workspace: Workspace) {
+            var needsYou: [UUID: [AttentionItem]] = [:]
+            var sinceYouLeft: [UUID: [AttentionItem]] = [:]
+            for channel in workspace.channels {
+                needsYou[channel.id] = channel.liveTurns.flatMap { turn in
+                    turn.workers.compactMap { channel.workerAttention($0, in: turn) }
+                }
+                if channel.muteResults != true && channel.archived != true {
+                    sinceYouLeft[channel.id] = channel.unseenAnswers
+                }
+            }
+            self.needsYou = needsYou
+            self.sinceYouLeft = sinceYouLeft
+        }
+    }
+
+    init(_ workspace: Workspace, at now: Date, transcript: Transcript? = nil) {
+        let transcript = transcript ?? Transcript(workspace)
         var needsYou = [AttentionItem]()
         var sinceYouLeft = [AttentionItem]()
         for channel in workspace.channels {
@@ -140,13 +161,7 @@ struct Attention {
                     needsYou.append(item)
                 }
             }
-            for turn in channel.liveTurns {
-                for worker in turn.workers {
-                    if let item = channel.workerAttention(worker, in: turn), item.date <= now {
-                        needsYou.append(item)
-                    }
-                }
-            }
+            needsYou.append(contentsOf: (transcript.needsYou[channel.id] ?? []).filter { $0.date <= now })
             for proposal in channel.writes ?? []
             where proposal.channel == channel.id && proposal.needsDecision && proposal.created <= now {
                 needsYou.append(
@@ -162,7 +177,7 @@ struct Attention {
                     needsYou.append(channel.followUpAttention(entry, due: due, kind: .overdue))
                 }
             }
-            if showsUpdates { sinceYouLeft.append(contentsOf: channel.unseenAnswers) }
+            sinceYouLeft.append(contentsOf: transcript.sinceYouLeft[channel.id] ?? [])
         }
         self.needsYou = needsYou.sorted { $0.date < $1.date }
         self.sinceYouLeft = sinceYouLeft.sorted { $0.date > $1.date }
