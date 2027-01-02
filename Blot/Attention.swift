@@ -237,6 +237,24 @@ struct AttentionItem: Identifiable {
         case followUp(channel: UUID, item: UUID, due: Date)
         case write(channel: UUID, proposal: UUID, revision: UUID)
 
+        var cardID: UUID {
+            switch self {
+            case .task(let route, _), .active(let route, _): route.turn
+            case .catchUp(let link), .found(let link, _): link.turn
+            case .reading(_, let id, _), .rendering(_, let id, _), .browser(_, let id),
+                .reconnect(_, let id, _),
+                .page(_, let id, _), .docs(_, let id, _), .repository(_, let id, _, _),
+                .followUp(_, let id, _),
+                .write(_, let id, _):
+                id
+            }
+        }
+
+        func isVisible(cards: Set<UUID>, answers: Set<Self>) -> Bool {
+            if case .active = self { return answers.contains(self) }
+            return cards.contains(cardID)
+        }
+
         var channelID: UUID {
             switch self {
             case .task(let route, _), .active(let route, _): return route.channel

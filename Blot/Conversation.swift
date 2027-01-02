@@ -900,7 +900,9 @@ struct Conversation: View {
 
     private func attentionPill(_ attention: Attention) -> some View {
         let needs = attention.needsYou.filter { !visibleCards.contains($0.id.cardID) }
-        let updates = attention.sinceYouLeft.filter { !visibleCards.contains($0.id.cardID) }
+        let updates = attention.sinceYouLeft.filter {
+            !$0.id.isVisible(cards: visibleCards, answers: visibleAnswers)
+        }
         let items = needs.isEmpty ? updates : needs
         return InkGlassContainer {
             if let first = items.first {
@@ -1246,17 +1248,6 @@ struct Conversation: View {
 }
 
 extension AttentionItem.Target {
-    fileprivate var cardID: UUID {
-        switch self {
-        case .task(let route, _), .active(let route, _): route.turn
-        case .catchUp(let link), .found(let link, _): link.turn
-        case .reading(_, let id, _), .rendering(_, let id, _), .browser(_, let id), .reconnect(_, let id, _),
-            .page(_, let id, _), .docs(_, let id, _), .repository(_, let id, _, _), .followUp(_, let id, _),
-            .write(_, let id, _):
-            id
-        }
-    }
-
     fileprivate var needsInlineCard: Bool {
         switch self {
         case .task, .active, .catchUp, .found, .write: false

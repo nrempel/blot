@@ -267,6 +267,10 @@ private func checkGroupedAttention() throws {
     assert(attention.inChannel(studio.id).sinceYouLeft.first?.detail == finished.answer)
     let answerRoute = WorkerRoute(channel: studio.id, turn: turn.id, worker: finished.id)
     let visibleAnswer = AttentionItem.Target.active(answerRoute, generation: finished.generation)
+    assert(!visibleAnswer.isVisible(cards: [turn.id], answers: []))
+    assert(visibleAnswer.isVisible(cards: [], answers: [visibleAnswer]))
+    assert(expectedTask.isVisible(cards: [turn.id], answers: []))
+    assert(!expectedTask.isVisible(cards: [], answers: [visibleAnswer]))
     assert(attention.visibleInlineAnswers(in: studio, visible: [visibleAnswer]).map(\.id) == [finished.id])
     assert(attention.visibleInlineAnswers(in: studio, visible: [expectedTask]).isEmpty)
     assert(
