@@ -11,10 +11,12 @@ enum StreamTest {
 @MainActor final class StreamWire {
     var duringAccess: (() -> Void)?
     var renewalDeadline: Date?
+    var renewalFailure: Problem?
     var retryPolicy = StreamRetryPolicy(maxRetries: 0)
     func accessing() throws {
         duringAccess?()
         if let renewalDeadline { throw Problem.renewalDelayed(until: renewalDeadline) }
+        if let renewalFailure { throw renewalFailure }
     }
     var calls = [String: AsyncThrowingStream<String, Error>.Continuation]()
     var bodies = [String: Data]()
@@ -199,11 +201,20 @@ extension Inference {
                     pipe.finish(throwing: URLError(.networkConnectionLost))
                 }
                 try await Responses.waitFor { store.channel.workers.last?.phase == .paused }
-                let worker = Store(localFolder: root).channel.workers.last!
+                let restored = Store(localFolder: root)
+                let turn = restored.channel.turns.last!
+                let worker = turn.workers[0]
                 let note = background ? "Paused in background at " : "Connection lost at "
                 assert(worker.phase == .paused && worker.retryable == true && worker.canContinueAnswer)
                 assert(worker.answer == "The connection fell mid-token")
-                assert(worker.note.hasPrefix(note) && worker.note.hasSuffix(" — tap to continue"))
+                assert(worker.note.hasPrefix(note) && !worker.note.contains("tap to continue"))
+                if !background {
+                    assert(WorkStatus(worker: worker, canRecover: true).word == .paused)
+                    restored.resolve(worker, in: turn.id)
+                    let kept = Store(localFolder: root).channel.workers.last!
+                    assert(kept.answer == worker.answer && kept.phase == .partial)
+                    assert(WorkStatus(worker: kept).statusLine.hasPrefix("Stopped · Kept partial work"))
+                }
                 if background { store.enterForeground() }
             }
             assert(wire.calls.count == 2)
@@ -211,6 +222,97 @@ extension Inference {
         print(
             "Network and background interruptions save every received delta and restore a timestamped Paused worker"
         )
+    }
+
+    private static func checkOfflineStopAndRelaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fictional")
+        store.model = "Fixture"
+        store.draft = "Investigate the report"
+        store.submit()
+        try await Responses.waitFor { Responses.calls["Investigate the report"] != nil }
+        let turn = store.channel.turns[0]
+        let original = turn.workers[0]
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: original.id)
+        Responses.calls["Investigate the report"]!.deliver("Initial finding")
+        store.draft = "An unsent question"
+        store.channel.setReply("Focus on the totals", for: original.id)
+        store.submitReply(route, generation: original.generation)
+        try await Responses.waitFor { Responses.calls["Focus on the totals"] != nil }
+        let revised = route.resolve(in: store.channel)!
+        assert(revised.generation != original.generation && revised.phase == .running)
+        store.channel.setReply("A parked follow-up", for: original.id)
+        assert(store.save())
+        let reopened = Store(localFolder: folder)
+        let interrupted = route.resolve(in: reopened.channel)!
+        assert(interrupted.phase == .paused && WorkStatus(worker: interrupted).word == .paused)
+        assert(interrupted.instructions.last == "Focus on the totals")
+        assert(interrupted.previous.last == "Initial finding")
+        assert(reopened.draft == "An unsent question")
+        assert(reopened.channel.reply(to: original.id) == "A parked follow-up")
+        assert(Responses.calls.count == 2)
+
+        let request = Responses.calls.removeValue(forKey: "Focus on the totals")!
+        request.continuation.resume(throwing: Problem.StreamInterruption.offline.problem)
+        try await Responses.waitFor { route.resolve(in: store.channel)?.isNetworkPaused == true }
+        store.stop(original)
+        assert(route.resolve(in: store.channel)?.phase == .paused)
+        store.stop(revised)
+        let stopped = route.resolve(in: store.channel)!
+        assert(stopped.phase == .stopped && WorkStatus(worker: stopped).word == .stopped)
+        request.deliver("Late redirected output")
+        Responses.finish("Investigate the report", "Late original output")
+        assert(route.resolve(in: store.channel) == stopped && Responses.calls.isEmpty)
+        let recovered = Store(localFolder: folder)
+        assert(route.resolve(in: recovered.channel) == stopped)
+        assert(recovered.draft == reopened.draft)
+        assert(recovered.channel.reply(to: original.id) == reopened.channel.reply(to: original.id))
+        print(
+            "Relaunch preserves submitted corrections and parked drafts; stopping offline fences both attempts"
+        )
+    }
+
+    private static func checkSaveAfterWriteFailure() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("workspace.json")
+        let disk = Archive(file: file) { data, url, options in
+            if FileManager.default.fileExists(atPath: folder.appendingPathComponent("full").path) {
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            try data.write(to: url, options: options)
+        }
+        let store = Store(localFolder: folder, localArchive: disk)
+        let worker = Worker(title: "Paused task", instructions: ["Read"], phase: .paused, answer: "Saved")
+        store.channel.turns = [Turn(prompt: "Read", workers: [worker])]
+        store.draft = "Committed"
+        assert(store.save() && !store.dirty)
+        let index = try Data(contentsOf: file)
+        let full = folder.appendingPathComponent("full")
+        try Data().write(to: full)
+        store.draft = "Latest draft"
+        store.stop(worker)
+        assert(store.dirty && store.issue?.contains("couldn’t be saved") == true)
+        assert(store.channel.workers[0].phase == .stopped)
+        let committed = Store(localFolder: folder)
+        assert(committed.channel.workers[0].phase == .paused && committed.draft == "Committed")
+        let unchanged = try Data(contentsOf: file)
+        assert(unchanged == index)
+
+        store.issue = nil
+        store.draft = "Newer draft"
+        try await Responses.waitFor { store.issue != nil }
+        assert(store.dirty)
+        let stillUnchanged = try Data(contentsOf: file)
+        assert(stillUnchanged == index)
+        try FileManager.default.removeItem(at: full)
+        assert(store.save() && !store.dirty)
+        let reopened = Store(localFolder: folder)
+        assert(reopened.draft == "Newer draft")
+        assert(reopened.channel.workers[0].phase == .stopped && reopened.channel.workers[0].answer == "Saved")
+        print("Failed Stop checkpoint and autosave preserve a valid archive and retry the latest work")
     }
 
     private static func checkThread(_ store: Store) async throws {
@@ -376,8 +478,10 @@ extension Inference {
         store.channel.parallelReview = true
         store.submit()
         try await Responses.waitFor { Responses.calls.count == 2 }
-        let delay = AccessFailure.unavailable.problem.received(response(503, "120"), now: base)
+        let delay = AccessFailure.throttled.problem.received(response(429, "120"), now: base)
         let limit = Problem.limit.received(response(429, "60"), now: base)
+        Responses.calls["Investigate"]!.deliver("Partial before rate limit")
+        Responses.calls["Investigate-review"]!.deliver("Partial before usage limit")
         Responses.calls.removeValue(forKey: "Investigate")!.continuation.resume(throwing: delay)
         try await Responses.waitFor { store.state.requestPause == .unavailable }
         assert(store.state.waitingToResume)
@@ -403,7 +507,12 @@ extension Inference {
         let final = Store(localFolder: folder)
         assert(
             !final.suspended && final.state.planRetryAfter == nil && final.channel.draft == "Keep this draft")
-        assert(final.channel.workers.count == 2 && final.channel.workers.allSatisfy { $0.phase == .blocked })
+        assert(final.channel.workers.count == 2 && final.channel.workers.allSatisfy { $0.phase == .paused })
+        assert(final.channel.workers.allSatisfy { WorkStatus(worker: $0, canRecover: true).word == .paused })
+        assert(
+            final.channel.workers.map(\.answer) == [
+                "Partial before rate limit", "Partial before usage limit",
+            ])
         print(
             "Plan delays survive relaunch, honor the longer sibling wait and require explicit resume without replay"
         )
@@ -445,6 +554,44 @@ extension Inference {
             assert(wire.calls.isEmpty && store.channel.draft == "Keep writing")
         }
         print("A session wait preserves new drafts, blocks retries and expires without sending")
+    }
+
+    private static func checkRenewalFailureCopy() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = Store(localFolder: folder)
+        store.accountStatus = .enabled("Fictional")
+        store.model = "Fixture"
+        let wire = StreamWire()
+        let reason = "OpenAI couldn’t renew this session right now. Try again later."
+        try await StreamTest.$wire.withValue(wire) {
+            wire.renewalFailure = .renewalFailure(reason)
+            store.draft = "Before opening"
+            store.submit()
+            try await Responses.waitFor { store.channel.workers.last?.phase == .blocked }
+            assert(wire.calls.isEmpty)
+            assert(store.channel.workers.last?.note == reason + " Your request stayed on this iPhone.")
+            wire.renewalFailure = nil
+            store.draft = "Check a tool follow-up"
+            store.submit()
+            try await Responses.waitFor { wire.calls.count == 1 }
+            let stream = wire.calls["Check a tool follow-up"]!
+            stream.yield(#"data: {"type":"response.output_text.delta","delta":"Saved opening"}"#)
+            try await Responses.waitFor { store.channel.workers.last?.answer == "Saved opening" }
+            store.draft = "Keep my draft"
+            wire.renewalFailure = .renewalFailure(reason)
+            stream.yield(
+                #"data: {"type":"response.completed","response":{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Saved opening"}]},{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"c1"}]}}"#
+            )
+            try await Responses.waitFor { store.channel.workers.last?.phase == .blocked }
+            let saved = Store(localFolder: folder)
+            let worker = saved.channel.workers.last!
+            assert(worker.currentReading?.followUpWithheld == true)
+            assert(worker.note == reason + " The tool result wasn’t sent with a follow-up.")
+            assert(
+                wire.calls.count == 1 && worker.answer == "Saved opening" && saved.draft == "Keep my draft")
+        }
+        print("Refresh failures name the renewal error and the withheld request or tool follow-up")
     }
 
     private static func checkAccountPickerGrant() async throws {
@@ -826,7 +973,10 @@ extension Inference {
         try await checkContextWithdrawalBeforeEffortRetry()
         try await checkPlanDelay()
         try await checkRenewalWait()
+        try await checkRenewalFailureCopy()
         try await checkNetworkPause()
+        try await checkOfflineStopAndRelaunch()
+        try await checkSaveAfterWriteFailure()
         try await checkWithdrawnRetryContext()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -932,7 +1082,7 @@ extension Inference {
         paused.model = "Fixture"
         paused.resumePlan()
         assert(paused.canRequest && paused.channel.turns.count == 1 && Responses.calls.isEmpty)
-        assert(paused.channel.draft == "Unsent" && paused.channel.blocked != nil)
+        assert(paused.channel.draft == "Unsent" && paused.channel.workers.first?.phase == .paused)
         print("Limit persists through account reload, explicit resume never replays paused work")
         let suite = UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
