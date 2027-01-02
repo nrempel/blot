@@ -36,19 +36,18 @@ struct ChannelAlertsSection: View {
             }
             row("Muted", selected: muted && !alerts.isEnabled) { changeAlerts(.inBlotOnly, mute: true) }
                 .accessibilityIdentifier("alerts-muted")
+            Text(alertConsequence).foregroundStyle(ReviewDetailStyle())
+                .accessibilityIdentifier("alerts-consequence")
+            DisclosureGroup("Details") {
+                Text("Updates and receipts stay in Blot even when notifications are off.")
+                if muted {
+                    Text(
+                        "Finished results stay out of Needs you. Decisions and reminders still show in Blot.")
+                }
+            }
         } footer: {
             if let notice {
-                Text(notice)
-            } else if muted && alerts.isEnabled {
-                Text(
-                    "Results are muted, but you can still get alerts for decisions and reminders. Choose Muted to turn off channel alerts."
-                )
-            } else if muted {
-                Text(
-                    "No channel alerts, and finished results stay out of Needs you. Decisions and reminders still show in Blot."
-                )
-            } else {
-                Text("Updates and receipts stay in Blot even when notifications are off.")
+                Text(notice).foregroundStyle(ReviewDetailStyle())
             }
         }
         .disabled(requesting || store.identityMismatch || store.locked)
@@ -63,19 +62,33 @@ struct ChannelAlertsSection: View {
                         saveQuietHours()
                     }))
             if hours.enabled {
+                let start = time(start: true).wrappedValue.formatted(date: .omitted, time: .shortened)
+                let end = time(start: false).wrappedValue.formatted(date: .omitted, time: .shortened)
+                Text("Quiet from \(start) to \(end)").foregroundStyle(ReviewDetailStyle())
+                    .accessibilityIdentifier("quiet-hours-window")
                 DatePicker("Start", selection: time(start: true), displayedComponents: .hourAndMinute)
                 DatePicker("End", selection: time(start: false), displayedComponents: .hourAndMinute)
-            }
-        } footer: {
-            if hours.enabled {
-                Text(
-                    "Reminders due during quiet hours move to the end. Some repeats resume when you reopen Blot."
-                )
+                DisclosureGroup("Details") {
+                    Text("Reminders due during quiet hours move to the end.")
+                    Text("Some repeats resume when you reopen Blot.")
+                }
             }
         }
         .disabled(store.identityMismatch || store.locked)
         .onAppear {
             hours = store.quietHours
+        }
+    }
+
+    private var alertConsequence: String {
+        if muted {
+            return alerts.isEnabled
+                ? "Results are muted; other channel alerts stay on." : "No channel alerts."
+        }
+        switch alerts {
+        case .inBlotOnly: return "No notifications for channel updates."
+        case .whenItNeedsMe: return "Alerts for decisions and checks that need attention."
+        case .whenSomethingChanges: return "Alerts for decisions, completed work and changes."
         }
     }
 

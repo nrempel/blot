@@ -238,56 +238,18 @@ extension Conversation {
                     .background(Color(uiColor: .label), in: Capsule())
             }.buttonStyle(.plain).accessibilityIdentifier("signin")
         } else if let deadline = store.renewalDeadline {
-            Label(
-                "Try ChatGPT again after " + deadline.formatted(date: .omitted, time: .standard),
-                systemImage: "clock"
-            ).accessibilityHint("Nothing will send automatically.").accessibilityIdentifier("session-wait")
+            RenewalNotice(deadline: deadline)
         } else if let reason = store.state.requestPause {
-            let title =
-                switch reason {
-                case .access: store.testServerMode ? "Check test server access" : "Check your ChatGPT account"
-                case .ineligible:
-                    store.testServerMode
-                        ? "Check test server access" : "This workspace isn’t eligible for ChatGPT plan use"
-                case .limit: store.testServerMode ? "Test server usage limit reached" : "Usage limit reached"
-                case .unavailable:
-                    store.testServerMode
-                        ? "Test server availability unknown" : "ChatGPT plan availability unknown"
-                }
-            TimelineView(.explicit([Date.now, store.state.planRetryAfter ?? Date.now])) { context in
-                HStack {
-                    Text(title)
-                    if let retryAfter = store.state.planRetryAfter, retryAfter > context.date {
-                        Text("Try again after " + retryAfter.formatted(date: .abbreviated, time: .shortened))
-                            .accessibilityIdentifier("plan-retry-wait")
-                    } else {
-                        Button(
-                            reason == .access || reason == .ineligible ? "Check access…" : "Resume requests…"
-                        ) {
-                            resume = true
-                        }.frame(minHeight: 44)
-                    }
-                    if reason == .limit && !store.testServerMode {
-                        Link(destination: PlanPause.usage) {
-                            Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
-                        }.accessibilityLabel("Manage usage")
-                    }
-                }.font(.subheadline).lineLimit(1)
+            PlanNotice(
+                reason: reason, retryAfter: store.state.planRetryAfter, testServer: store.testServerMode,
+                showUsageWhenUnavailable: false
+            ) {
+                resume = true
             }
         } else if store.needsModelChoice {
             PlanModelMenu()
         } else {
-            HStack {
-                Button("Reload ChatGPT models", systemImage: "arrow.clockwise") { store.discover() }
-                    .accessibilityIdentifier("reload-models")
-                    .accessibilityHint("Checks available models without sending your message.")
-                    .frame(minHeight: 44)
-                if let problem = store.modelCheckIssue {
-                    Button("Check details", systemImage: "info.circle") {
-                        store.issue = problem.diagnostic?.summary ?? problem.message
-                    }.labelStyle(.iconOnly).frame(width: 44, height: 44)
-                }
-            }
+            ModelRecoveryNotice()
         }
     }
 

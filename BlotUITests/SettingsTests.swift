@@ -86,6 +86,21 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["Using ChatGPT plan · Manage usage"].isHittable)
         XCTAssertTrue(app.staticTexts["Privacy"].isHittable)
         XCTAssertTrue(app.staticTexts["About"].isHittable)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "BlotSettings"
+        shot.lifetime = .keepAlways
+        add(shot)
+        app.staticTexts["Privacy"].tap()
+        XCTAssertTrue(app.staticTexts["On this iPhone"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Sent to OpenAI when you send"].exists)
+        let privacyDetails = app.buttons["privacy-details"]
+        let sent = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "shared brief entries")
+        ).firstMatch
+        XCTAssertFalse(sent.exists)
+        privacyDetails.tap()
+        XCTAssertTrue(sent.waitForExistence(timeout: 8))
+        app.navigationBars["Privacy"].buttons["Settings"].tap()
         app.staticTexts["ChatGPT account"].tap()
         XCTAssertTrue(
             app.staticTexts["Real ChatGPT accounts aren’t available in the fictional tour."]

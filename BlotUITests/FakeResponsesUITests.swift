@@ -476,6 +476,12 @@ final class FakeResponsesUITests: XCTestCase {
         send("Check plan allowance", in: app)
         let limit = app.staticTexts["Test server usage limit reached"]
         XCTAssertTrue(limit.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Draft saved."].exists)
+        let replay = app.staticTexts["Nothing will send automatically."]
+        XCTAssertFalse(replay.exists)
+        app.buttons["Details"].tap()
+        XCTAssertTrue(replay.exists)
+        app.buttons["Details"].tap()
         XCTAssertTrue(status(", Paused,", in: app).exists)
         XCTAssertFalse(app.buttons["send"].exists)
         capture("usage-limit", in: app)

@@ -57,20 +57,30 @@ extension BlotUITests {
         XCTAssertTrue(inBlotOnly.waitForExistence(timeout: 8))
         XCTAssertTrue(whenNeedsMe.exists)
         XCTAssertTrue(whenChanges.exists)
+        XCTAssertTrue(inBlotOnly.isSelected)
+        XCTAssertEqual(app.staticTexts["alerts-consequence"].label, "No notifications for channel updates.")
 
         let quiet = app.switches["Quiet hours"]
+        for _ in 0..<3 where !quiet.isHittable { app.swipeUp(velocity: .slow) }
         quiet.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         XCTAssertEqual(quiet.value as? String, "1")
+        XCTAssertTrue(app.staticTexts["quiet-hours-window"].exists)
+        for _ in 0..<3 where !whenNeedsMe.isHittable { app.swipeDown(velocity: .slow) }
         whenNeedsMe.tap()
         XCTAssertTrue(whenNeedsMe.isSelected)
+        XCTAssertEqual(
+            app.staticTexts["alerts-consequence"].label,
+            "Alerts for decisions and checks that need attention.")
 
         // One Alerts row carries the saved value; the other three rows are pages.
         app.navigationBars.firstMatch.buttons.firstMatch.tap()
         XCTAssertTrue(link.waitForExistence(timeout: 8))
         XCTAssertTrue(link.label.contains("When it needs me") || link.value as? String == "When it needs me")
+        for _ in 0..<4 where !app.buttons["channel-connections"].exists { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(app.buttons["channel-connections"].label.contains("Connections"))
         for name in ["Memory", "Manage"] { XCTAssertTrue(app.buttons[name].exists) }
         XCTAssertFalse(app.buttons["sync-settings"].exists)
+        for _ in 0..<4 where !link.isHittable { app.swipeDown(velocity: .slow) }
         link.tap()
         XCTAssertTrue(whenNeedsMe.waitForExistence(timeout: 8))
         XCTAssertTrue(whenNeedsMe.isSelected)
