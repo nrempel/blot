@@ -2894,3 +2894,7 @@ Bugs new in this pass (the five recorded for `a6310da` all remain):
 Idle CPU evidence for this revision: `.build/pass6/cpu.txt`, `.build/pass6/debug-tour.sample`, `.build/pass6/fake-stop.sample`, `.build/pass6/release-tour.sample`; screenshots `.build/pass6/manual/02-debug-tour.png`, `.build/pass6/manual/05-stop.png`. Tour frames seen: `Blot/Assignment.swift` lines 30, 75 and 322.
 
 Still unverified: everything listed under the earlier passes, plus continued processing and its Live Activity on a device, the handoff to a hosted task, the Gmail read receipt (#117), and typing latency in a long transcript with Needs-you items.
+
+## Personal-tour screenshot refresh
+
+**Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.

@@ -70,6 +70,9 @@ struct ChannelPage: View {
                 #endif
                 role(entries.roles)
                 lookingAfter(entries)
+                #if DEBUG
+                    if store.personalTour { RoutineReceiptsSection(channel: channel.id) }
+                #endif
                 remembers(entries.notes)
                 canUse
                 LivingDocumentRows()
