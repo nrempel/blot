@@ -226,8 +226,27 @@
         }
 
         func preview(_ state: String?) {
-            guard sampleMode, conversation.state == .listening else { return }
+            guard sampleMode else { return }
             let prompt = "Give me a moment to reset."
+            if state == "follow-up" || state == "review" {
+                let initialState = conversation.state
+                guard initialState == .listening || initialState == .paused(.reviewRequired) else { return }
+                var preview = conversation
+                preview.beginListening()
+                let id = UUID()
+                preview.commitUserUtterance(prompt, turnID: id)
+                let reply = String(
+                    repeating: "Take a moment to notice how you feel before deciding what to do. ", count: 6)
+                _ = preview.receiveAssistantDelta(reply, turnID: id)
+                if initialState == .paused(.reviewRequired) {
+                    preview.pause(.reviewRequired)
+                } else {
+                    preview.bargeIn(partialText: "What comes next?")
+                }
+                conversation = preview
+                return
+            }
+            guard conversation.state == .listening else { return }
             if state == "listening" {
                 conversation.receivePartialTranscript(prompt)
             } else if state == "thinking" || state == "speaking" {
@@ -574,6 +593,10 @@
 
         private var worker: Worker? { audio.route?.resolve(in: store.channel) }
         private var state: VoiceState { audio.conversation.state }
+        private var pause: VoicePauseReason? {
+            if case .paused(let reason) = state { return reason }
+            return nil
+        }
 
         var body: some View {
             VStack(spacing: 0) {
@@ -581,7 +604,7 @@
                     let diameter = max(
                         0,
                         min(
-                            typeSize.isAccessibilitySize ? 88 : 286,
+                            typeSize.isAccessibilitySize ? (pause == nil ? 88 : 64) : 286,
                             geometry.size.width - 48, max(64, geometry.size.height - 356)))
                     VStack(spacing: 6) {
                         header
@@ -600,6 +623,7 @@
                         }
                         .accessibilityHidden(true)
                         status
+                        if let pause { pausePrompt(pause) }
                         if showsPrivacy { privacy }
                         captions
                             .frame(minHeight: 0, maxHeight: .infinity)
@@ -751,6 +775,10 @@
             return voice.partialTranscript.isEmpty ? voice.latestUtterance : voice.partialTranscript
         }
 
+        private var hasLiveUtterance: Bool {
+            state == .listening && !audio.conversation.partialTranscript.isEmpty
+        }
+
         private var captions: some View {
             ScrollViewReader { position in
                 ScrollView {
@@ -775,8 +803,10 @@
                     captionsScrolled = scrolled
                 }
                 .accessibilityIdentifier("voice-captions")
-                .onChange(of: utterance) { position.scrollTo("voice-latest", anchor: .bottom) }
-                .onChange(of: audio.conversation.latestReply) {
+                .onChange(of: [utterance, audio.conversation.latestReply]) {
+                    position.scrollTo("voice-latest", anchor: .bottom)
+                }
+                .onChange(of: hasLiveUtterance) {
                     position.scrollTo("voice-latest", anchor: .bottom)
                 }
                 .onChange(of: showsPrivacyDetails) { _, expanded in
@@ -798,27 +828,35 @@
                         Text("Synthetic voice test").font(.inkMeta).foregroundStyle(InkColor.secondary)
                     }
                 #endif
-                if case .paused(let pause) = state {
-                    Text(pause.message).font(.inkBody)
-                    if pause == .reviewRequired, reason == .reviewRequired {
-                        Button("Review in chat") { close() }.buttonStyle(InkPrimaryButtonStyle())
-                    }
-                    if case .permissionDenied(true) = pause {
-                        Button("Open Settings") {
-                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
-                        }
-                        .frame(minHeight: 44)
-                    }
-                }
-                if !utterance.isEmpty { caption("You", text: utterance, mutedInk: true) }
+                if !hasLiveUtterance, !utterance.isEmpty { caption("You", text: utterance, mutedInk: true) }
                 if !audio.conversation.latestReply.isEmpty {
                     caption("Blot", text: audio.conversation.latestReply, mutedInk: false)
                 }
+                if hasLiveUtterance { caption("You", text: utterance, mutedInk: true) }
             }
             .multilineTextAlignment(.center)
             .tint(InkColor.primary)
             .frame(maxWidth: 420)
             .frame(maxWidth: .infinity)
+        }
+
+        private func pausePrompt(_ pause: VoicePauseReason) -> some View {
+            VStack(spacing: 6) {
+                Text(pause.message).font(.inkBody)
+                if pause == .reviewRequired, reason == .reviewRequired {
+                    Button("Review in chat") { close() }.buttonStyle(InkPrimaryButtonStyle())
+                }
+                if case .permissionDenied(true) = pause {
+                    Button("Open Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                    .frame(minHeight: 44)
+                }
+            }
+            .multilineTextAlignment(.center)
+            .tint(InkColor.primary)
+            .frame(maxWidth: 420)
+            .fixedSize(horizontal: false, vertical: true)
         }
 
         @ViewBuilder private var captionAction: some View {

@@ -240,10 +240,19 @@ final class BlotUITests: XCTestCase {
         }
 
         @MainActor func testVoiceReviewPausesListening() {
-            let app = openVoice(["--voice-state", "review"])
+            let app = openVoice([
+                "--voice-state", "review",
+                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+            ])
             XCTAssertEqual(app.staticTexts["voice-status"].label, "Paused")
             XCTAssertFalse(app.buttons["Resume"].isEnabled)
             XCTAssertFalse(app.buttons["Send sample utterance"].exists)
+            let captions = app.scrollViews["voice-captions"]
+            let review = app.buttons["Review in chat"]
+            XCTAssertGreaterThan(app.staticTexts["voice-reply"].frame.height, captions.frame.height)
+            XCTAssertTrue(app.staticTexts["A decision needs you."].isHittable)
+            XCTAssertTrue(review.isHittable)
+            XCTAssertLessThanOrEqual(review.frame.maxY, captions.frame.minY)
             keep("voice-review", after: app.buttons["Review in chat"])
             app.buttons["Review in chat"].tap()
             XCTAssertTrue(app.buttons["voice-mode"].waitForExistence(timeout: 5))
@@ -265,10 +274,14 @@ final class BlotUITests: XCTestCase {
                     "ax5", "speaking",
                     ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
                 ),
+                (
+                    "ax5-follow-up", "follow-up",
+                    ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+                ),
             ] {
                 let app = openVoice(["--voice-state", state] + extra)
                 let status = app.staticTexts["voice-status"]
-                XCTAssertEqual(status.label, state.capitalized)
+                XCTAssertEqual(status.label, state == "follow-up" ? "Listening" : state.capitalized)
                 XCTAssertTrue(app.buttons["End"].isHittable)
                 if state == "speaking", name != "ax5" {
                     XCTAssertTrue(app.buttons["Interrupt"].isHittable)
@@ -292,6 +305,16 @@ final class BlotUITests: XCTestCase {
                     let reply = app.staticTexts["voice-reply"]
                     XCTAssertTrue(reply.isHittable)
                     keep("voice-ax5-captions", after: reply)
+                }
+                if state == "follow-up" {
+                    let captions = app.scrollViews["voice-captions"]
+                    let reply = app.staticTexts["voice-reply"]
+                    let live = app.staticTexts["voice-utterance"]
+                    XCTAssertGreaterThan(reply.frame.height, captions.frame.height)
+                    XCTAssertTrue(live.label.contains("What comes next?"))
+                    XCTAssertTrue(live.isHittable)
+                    XCTAssertGreaterThan(live.frame.midY, reply.frame.maxY)
+                    XCTAssertTrue(captions.frame.contains(CGPoint(x: live.frame.midX, y: live.frame.midY)))
                 }
                 if state == "paused" {
                     app.buttons["Resume"].tap()
