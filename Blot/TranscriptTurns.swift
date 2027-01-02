@@ -57,7 +57,9 @@ struct TranscriptTurns: View, Equatable {
     }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 26) {
+        // Keep the current page mounted. A lazy stack can evict the only
+        // working card while the keyboard and multiline draft resize.
+        VStack(alignment: .leading, spacing: 26) {
             if hiddenBefore > 0 { loadMore("Show earlier messages", action: expandEarlier) }
             ForEach(turns) { turn in
                 if unreadStart == turn.id {

@@ -1005,6 +1005,7 @@ struct Conversation: View {
     private struct TimelineCount: Equatable {
         let channel: UUID
         let count: Int
+        let hasDraft: Bool
     }
 
     private struct TranscriptViewport: Equatable {
@@ -1198,10 +1199,13 @@ struct Conversation: View {
                 guard destination == nil else { return }
                 scrollToTranscript(turn.id, anchor: .bottom, animation: .easeOut(duration: 0.25))
             }
-            .onChange(of: TimelineCount(channel: channelID, count: turns.count)) { old, new in
-                guard old.channel == new.channel else { return }
+            .onChange(
+                of: TimelineCount(channel: channelID, count: turns.count, hasDraft: !channel.draft.isEmpty)
+            ) { old, new in
+                guard old.channel == new.channel, old.count != new.count else { return }
                 transcriptWindow.update(from: old.count, in: turns)
-                if new.count > old.count && endIsVisible {
+                let sentDraft = old.hasDraft && !new.hasDraft
+                if new.count > old.count && (endIsVisible || sentDraft) {
                     pausedFollowing.remove(new.channel)
                     followNewTurn = channel.turns.last?.id
                     position.scrollTo(edge: .bottom)
@@ -1222,8 +1226,10 @@ struct Conversation: View {
         }
         .onScrollGeometryChange(for: TranscriptViewport.self) { geometry in
             let height = geometry.contentSize.height
+            // containerSize already excludes the composer and keyboard. The
+            // scroll offset starts at -top, not zero.
             let remaining =
-                height + geometry.contentInsets.bottom - geometry.contentOffset.y
+                height - geometry.contentInsets.top - geometry.contentOffset.y
                 - geometry.containerSize.height
             return TranscriptViewport(
                 stream: StreamViewport(

@@ -63,6 +63,18 @@ final class FakeResponsesUITests: XCTestCase {
         send.tap()
     }
 
+    @MainActor private func workingStop(in app: XCUIApplication) -> XCUIElement {
+        let stop = app.buttons["working-stop"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        if stop.frame.midY >= draft(app).frame.minY {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+            start.press(forDuration: 0.05, thenDragTo: end)
+        }
+        XCTAssertTrue(stop.isHittable)
+        return stop
+    }
+
     @MainActor private func labelled(
         _ text: String, in elements: XCUIElementQuery, contains: Bool = true
     ) -> XCUIElement {
@@ -194,6 +206,7 @@ final class FakeResponsesUITests: XCTestCase {
         let key = app.buttons["send"]
         XCTAssertTrue(key.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["composer-stop"].exists)
+        _ = workingStop(in: app)
         capture("second-message-draft", in: app)
         key.tap()
         let answer = labelled("Second answer used both messages.", in: app.staticTexts)
@@ -252,19 +265,13 @@ final class FakeResponsesUITests: XCTestCase {
         send("Start a slow response", in: app)
         XCTAssertTrue(labelled("Slow worker started.", in: app.staticTexts).waitForExistence(timeout: 8))
         type("Keep this unsent draft", in: draft(app))
-        capture("cancel-draft-before", in: app)
-        let stop = app.buttons["working-stop"]
-        XCTAssertTrue(stop.waitForExistence(timeout: 5))
-        stop.tap()
+        workingStop(in: app).tap()
         XCTAssertEqual(draft(app).value as? String, "Keep this unsent draft")
         // A stop the person asked for is one calm line, not a failure.
         XCTAssertTrue(
             status("Start a slow response, Stopped, just now", in: app).waitForExistence(timeout: 8))
         XCTAssertFalse(labelled("Couldn't check", in: app.staticTexts).exists)
         XCTAssertFalse(labelled("Usage may still count", in: app.staticTexts).exists)
-        tap(app.buttons["assignment"], in: app)
-        tap(app.buttons["How this was made"], in: app)
-        XCTAssertTrue(labelled("Usage may still count", in: app.staticTexts).waitForExistence(timeout: 8))
         capture("stopped-answer", in: app)
         app.terminate()
         app.launch()
@@ -274,6 +281,14 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertEqual(restored.value as? String, "Keep this unsent draft")
         XCTAssertFalse(labelled("This worker was not stopped.", in: app.staticTexts).exists)
         capture("cancel-draft", in: app)
+        tap(app.buttons["assignment"], in: app)
+        let details = app.buttons["How this was made"]
+        if details.exists, details.frame.maxY >= restored.frame.minY { app.swipeUp() }
+        tap(details, in: app)
+        let usage = labelled("Usage may still count", in: app.staticTexts)
+        XCTAssertTrue(usage.waitForExistence(timeout: 8))
+        if usage.exists, usage.frame.maxY >= restored.frame.minY { app.swipeUp() }
+        capture("stopped-receipt", in: app)
     }
 
     @MainActor func testKillReconcilesWorkingTaskAndPreservesDraft() async throws {

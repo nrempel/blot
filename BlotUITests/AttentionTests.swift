@@ -18,6 +18,7 @@ extension BlotUITests {
         decision.tap()
         let reconnect = app.buttons["reconnect-access"]
         XCTAssertTrue(reconnect.waitForExistence(timeout: 8))
+        if !reconnect.isHittable { app.swipeUp() }
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "LostAccess"
         shot.lifetime = .keepAlways
@@ -25,7 +26,9 @@ extension BlotUITests {
         XCTAssertFalse(app.buttons["Close request"].exists)
         reconnect.tap()
         XCTAssertTrue(app.staticTexts["Demo only. There is nothing to reconnect in the tour."].exists)
-        app.buttons["skip-part"].tap()
+        let skip = app.buttons["skip-part"]
+        if !skip.isHittable || skip.frame.maxY > app.frame.height * 0.7 { app.swipeUp() }
+        skip.tap()
         XCTAssertTrue(reconnect.waitForNonExistence(timeout: 5))
     }
 

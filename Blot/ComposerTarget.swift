@@ -42,8 +42,9 @@ extension Channel {
         guard let turn = turns.last, turn.workers.count == 1, let worker = turn.workers.first,
             worker.phase == .running, worker.role == nil, worker.specialist == nil,
             worker.repo == nil, worker.passage == nil, worker.references.isEmpty,
-            worker.instructions.count == 1, worker.handoffTask == nil, !worker.isWebSearch,
-            worker.currentReading == nil, worker.investigation == nil,
+            worker.instructions.count == 1, worker.handoffTask == nil, !worker.isolatesContext,
+            worker.currentReading == nil, worker.investigation == nil, worker.evidence.isEmpty,
+            worker.connectorReads?.isEmpty != false, worker.attempts?.isEmpty != false,
             worker.isWriting || worker.responseStarted != nil || worker.requestModel != nil
         else { return nil }
         return worker

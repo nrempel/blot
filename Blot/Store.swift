@@ -2999,7 +2999,11 @@ final class Store: ObservableObject {
                                 )
                             })
                     else { return }
-                    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+                    // Start with a burst, then leave idle frames for the
+                    // tour to navigate and inspect results during the stream.
+                    do {
+                        try await Task.sleep(for: .milliseconds(line < 10 ? 350 : 1500))
+                    } catch { return }
                 }
                 state.update(worker.id, generation: worker.generation) {
                     $0.phase = .finished

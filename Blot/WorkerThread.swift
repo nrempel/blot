@@ -429,7 +429,7 @@ struct WorkerThread: View {
         .buttonStyle(.borderedProminent).tint(.primary)
         .accessibilityIdentifier("reconnect-access")
         Button("Skip this part") { store.resolve(worker, in: route.turn) }
-            .buttonStyle(.bordered).tint(.primary)
+            .buttonStyle(.plain).frame(minHeight: 44)
             .accessibilityIdentifier("skip-part")
             .accessibilityHint("Closes this part without sending another request")
     }

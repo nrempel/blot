@@ -13,6 +13,7 @@ extension EnvironmentValues {
 struct Assignment: View {
     @EnvironmentObject private var store: Store
     @Environment(\.workStatusTick) private var tick
+    @Environment(\.dynamicTypeSize) private var typeSize
     var turn: Turn
     let keep: (BriefItem) -> Void
     let followUp: (AnswerCapture) -> Void
@@ -253,9 +254,15 @@ struct Assignment: View {
         }
     }
 
+    private var statusLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
+
     private var taskCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+            statusLayout {
                 Group {
                     let status = WorkStatus(
                         turn: turn, now: max(tick, .now), stoppingWorkers: stoppingWorkers,
@@ -280,18 +287,23 @@ struct Assignment: View {
                     )
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 }
-                if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop {
-                    let waiting = stoppingWorkers.contains(worker.generation)
-                    Button(waiting ? "Stopping…" : "Stop", systemImage: "stop.fill") {
-                        stoppingWorkers.insert(worker.generation)
-                        store.stop(worker)
+                HStack(spacing: 8) {
+                    if turn.workers.count == 1, let worker = turn.workers.first, worker.canStop {
+                        let waiting = stoppingWorkers.contains(worker.generation)
+                        Button {
+                            stoppingWorkers.insert(worker.generation)
+                            store.stop(worker)
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .frame(width: 44, height: 44).contentShape(Rectangle())
+                        }
+                        .disabled(waiting)
+                        .accessibilityLabel((waiting ? "Stopping " : "Stop ") + worker.title)
+                        .accessibilityIdentifier("working-stop")
                     }
-                    .labelStyle(.iconOnly).disabled(waiting)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-                    .accessibilityLabel((waiting ? "Stopping " : "Stop ") + worker.title)
-                    .accessibilityIdentifier("working-stop")
+                    actionsMenu
                 }
-                actionsMenu
             }
             ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
                 worker in
@@ -439,7 +451,8 @@ struct Assignment: View {
                 moreMenu
             }
         } label: {
-            Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: "ellipsis").dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .accessibilityLabel(turn.ordinaryAnswer == nil ? "Assignment actions" : "Answer actions")
         .accessibilityIdentifier(turn.ordinaryAnswer == nil ? "assignment-menu" : "answer-menu")

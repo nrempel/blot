@@ -87,7 +87,10 @@ struct Channels: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                NavigationLink(value: Destination.settings) {
+                // Push on the Channels stack, not the split view's detail column.
+                Button {
+                    path = [.settings]
+                } label: {
                     Label("Settings", systemImage: "gearshape")
                 }.accessibilityIdentifier("settings")
             }

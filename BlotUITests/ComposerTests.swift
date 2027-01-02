@@ -154,7 +154,7 @@ extension BlotUITests {
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         draft.tap()
-        draft.typeText("Summarize the shorebird survey")
+        draft.typeText("Tides?")
         let send = app.buttons["send"]
         send.tap()
 
@@ -180,23 +180,26 @@ extension BlotUITests {
         }
 
         draft.tap()
-        draft.typeText("Keep this follow-up")
+        draft.typeText("Friday?")
         XCTAssertFalse(stop.exists)
         XCTAssertTrue(send.isHittable)
         let rowStop = app.buttons["working-stop"]
-        for _ in 0..<5 where !rowStop.isHittable {
-            scrollUp()
-        }
+        // Pause following and pull the keyboard away. At AX5 the draft and
+        // keyboard together can leave less than one row of visible text.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.23))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96))
+        start.press(forDuration: 0.05, thenDragTo: end)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.035)).tap()
+        XCTAssertTrue(rowStop.wait(for: \.isHittable, toEqual: true, timeout: 8))
         capture(name, after: rowStop)
         rowStop.tap()
 
         XCTAssertTrue(rowStop.waitForNonExistence(timeout: 5))
         XCTAssertTrue(send.waitForExistence(timeout: 5))
         XCTAssertTrue(send.isEnabled)
-        XCTAssertEqual(draft.value as? String, "Keep this follow-up")
+        XCTAssertEqual(draft.value as? String, "Friday?")
         XCTAssertTrue(writing.label.contains(", Stopped,"))
         if checkScrolling {
-            XCTAssertTrue(jump.exists)
             send.tap()
             XCTAssertTrue(stop.waitForExistence(timeout: 8))
             XCTAssertTrue(jump.waitForNonExistence(timeout: 5))

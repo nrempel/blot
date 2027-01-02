@@ -5,14 +5,16 @@ import Foundation
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         try await checkComposerSend(in: folder.appendingPathComponent("Send"))
-        try await checkInterruptAnswer(in: folder.appendingPathComponent("Interrupt"))
+        try await checkInterruptAnswer(
+            in: folder.appendingPathComponent("Interrupt"), partial: "Friday evening")
+        try await checkInterruptAnswer(in: folder.appendingPathComponent("Waiting"), partial: "")
         checkDraftContinuity(in: folder.appendingPathComponent("Drafts"))
         try checkLabels()
         checkExplicitRouting(in: folder.appendingPathComponent("Routing"))
         print("Composer target, draft continuity, independent sends and explicit routing passed")
     }
 
-    private static func checkInterruptAnswer(in folder: URL) async throws {
+    private static func checkInterruptAnswer(in folder: URL, partial: String) async throws {
         let store = Store(localFolder: folder)
         store.accountStatus = .enabled("Fixture")
         store.model = "Current"
@@ -21,13 +23,21 @@ import Foundation
         store.channel.draft = first
         store.submit()
         try await Responses.waitFor { Responses.calls[first] != nil }
-        Responses.calls[first]?.deliver("Friday evening")
-        try await Responses.waitFor { store.channel.composerStopAnswer != nil }
+        assert(store.channel.answerToInterrupt?.instructions == [first])
+        if !partial.isEmpty {
+            Responses.calls[first]?.deliver(partial)
+            try await Responses.waitFor { store.channel.composerStopAnswer != nil }
+        }
         store.channel.draft = second
         assert(store.channel.composerStopAnswer == nil)
         store.submit()
         store.submit()
         try await Responses.waitFor { Responses.calls[second] != nil }
+        let context = [first, partial, second].filter { !$0.isEmpty }
+        assert(Responses.calls[second]?.input.suffix(context.count).compactMap { $0["content"] } == context)
+        var privateChannel = store.channel
+        privateChannel.recentMessages = false
+        assert(privateChannel.automaticHistory(for: privateChannel.turns[1].workers[0]).isEmpty)
         assert(store.channel.turns.map(\.prompt) == [first, second] && store.channel.draft.isEmpty)
         let turn = store.channel.turns[0]
         assert(turn.workers[0].stoppedOnRequest && turn.workers[0].isConversationContext)
@@ -36,7 +46,7 @@ import Foundation
         Responses.finish(first, "Stale")
         Responses.finish(second, "Train at six")
         try await Responses.waitFor { store.channel.runningCount == 0 }
-        assert(store.channel.turns.flatMap(\.workers).map(\.answer) == ["Friday evening", "Train at six"])
+        assert(store.channel.turns.flatMap(\.workers).map(\.answer) == [partial, "Train at six"])
     }
 
     private static func checkComposerSend(in folder: URL) async throws {
