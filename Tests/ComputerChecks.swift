@@ -21,10 +21,13 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
     private var handler: (Sent) throws -> AgentsResponse = { _ in AgentsResponse(status: 500) }
     private var stream = [String]()
     private var gate: (@Sendable (Sent) async -> Void)?
+    private var silent = false
 
     var sent: [Sent] { lock.withLock { log } }
     func answer(_ next: @escaping (Sent) throws -> AgentsResponse) { lock.withLock { handler = next } }
     func events(_ lines: [String]) { lock.withLock { stream = lines } }
+    /// The stream stays open and sends nothing, as a live one did.
+    func silence(_ on: Bool) { lock.withLock { silent = on } }
 
     private func record(_ request: URLRequest) -> Sent {
         let body =
@@ -58,7 +61,7 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
             200,
             AsyncThrowingStream { continuation in
                 for line in lines { continuation.yield(line) }
-                continuation.finish()
+                if !lock.withLock({ silent }) { continuation.finish() }
             }
         )
     }
@@ -555,12 +558,14 @@ private final class TaskBox: @unchecked Sendable {
     private let lock = NSLock()
     private var task: ComputerTask
     private(set) var readyWithoutEvidence = false
+    private(set) var states = [ComputerTask.State]()
     init(_ task: ComputerTask) { self.task = task }
     var current: ComputerTask { lock.withLock { task } }
     func update(_ change: (inout ComputerTask) -> Void) -> ComputerTask {
         lock.withLock {
             change(&task)
             if task.state == .ready, task.steps.first?.shot == nil { readyWithoutEvidence = true }
+            if states.last != task.state { states.append(task.state) }
             return task
         }
     }
@@ -773,4 +778,158 @@ private final class TaskBox: @unchecked Sendable {
     await longRunner.reconcile(long.id)
     let kept = longBox.current.steps
     demand(kept.count == 60 && kept.allSatisfy { $0.shot != nil }, "screenshots survive the step limit")
+    await checkComputerLiveFindings()
+}
+
+/// What one live run of the Agents API showed that the first version assumed wrongly.
+private func checkComputerLiveFindings() async {
+    func seed() -> ComputerTask {
+        var task = ComputerTask(prompt: "p")
+        task.session = "asess_1"
+        task.creation = .confirmed
+        return task
+    }
+    func runner(_ agents: ScriptedAgents, _ box: TaskBox) -> ComputerRunner {
+        ComputerRunner(
+            api: AgentsAPI(key: testKey, transport: agents), files: MemoryFiles(),
+            update: { _, change in box.update(change) },
+            pause: { _ in try? await Task.sleep(for: .milliseconds(1)) })
+    }
+    let none: [String: Any] = ["data": [Any](), "has_more": false]
+    func live(_ status: String, actions: [Any] = []) -> [String: Any] {
+        var value = session(status, actions: actions)
+        value["spend_control"] = ["limit": 500, "consumed": NSNull()]
+        return value
+    }
+
+    // 1. A stream that stays open with no events: the session is still read on a timer.
+    let quiet = ScriptedAgents()
+    quiet.silence(true)
+    var reads = 0
+    quiet.answer { sent in
+        switch sent.path {
+        case "/v1/agents/sessions/asess_1":
+            reads += 1
+            return json(live(reads < 4 ? "in_progress" : "idle"))
+        case "/v1/agents/sessions/asess_1/turns":
+            return json(["data": [["id": "turn_1", "status": reads < 4 ? "in_progress" : "completed"]]])
+        case "/v1/agents/sessions/asess_1/items":
+            return json(["data": reads < 4 ? [] : [message("Done.")], "has_more": false])
+        default: return json(none)
+        }
+    }
+    let followed = TaskBox(seed())
+    let following = Task { await runner(quiet, followed).follow(followed.current.id) }
+    for _ in 0..<3000 where followed.current.state != .ready { try? await Task.sleep(for: .milliseconds(2)) }
+    demand(
+        followed.current.state == .ready, "a silent open stream still reaches Ready by reading the session")
+    demand(followed.current.spent == nil, "a null consumed amount is no amount")
+    await following.value
+    demand(quiet.sent.filter { $0.path.hasSuffix("/events") }.count == 1, "the open stream is not reopened")
+
+    // 2. Cancel is accepted before it takes effect. Stopping until the turn says cancelled.
+    let slow = ScriptedAgents()
+    var turnReads = 0
+    var gone = false
+    var statesAtCancel = [ComputerTask.State]()
+    let stopped = TaskBox(seed())
+    slow.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            turnReads += 1
+            if turnReads == 3 { statesAtCancel = stopped.states }
+            return json(["data": [["id": "turn_1", "status": turnReads < 3 ? "in_progress" : "cancelled"]]])
+        case ("GET", "/v1/agents/sessions/asess_1"):
+            return gone
+                ? json(["error": ["code": "not_found_error"]], status: 404) : json(live("in_progress"))
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            gone = true
+            return json(["id": "asess_1", "object": "agent.session.deleted", "deleted": true])
+        default: return json(none)
+        }
+    }
+    let done = await runner(slow, stopped).stop(stopped.current.id)
+    demand(turnReads == 3, "the turn is read until it is cancelled")
+    demand(!statesAtCancel.contains(.stopped), "not Stopped while OpenAI still reports work in progress")
+    demand(done?.state == .stopped && done?.remote == .deleted, "Stopped once cancelled and deleted")
+    let after = await runner(slow, stopped).reconcile(stopped.current.id)
+    demand(after?.state == .stopped && after?.remote == .deleted, "a deleted session is not read again")
+
+    // 2b. The turn never ends in time: the stop is unconfirmed, never Stopped.
+    let stuck = ScriptedAgents()
+    stuck.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            return json(["data": [["id": "turn_1", "status": "in_progress"]]])
+        case ("GET", "/v1/agents/sessions/asess_1"): return json(live("in_progress"))
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            return json(["error": ["code": "conflict"]], status: 409)
+        default: return json(none)
+        }
+    }
+    let unconfirmed = TaskBox(seed())
+    let left = await runner(stuck, unconfirmed).stop(unconfirmed.current.id)
+    let asked = stuck.sent.filter { $0.path.hasSuffix("/turns") }.count
+    demand(asked == ComputerRunner.stopChecks, "the wait for a cancel is bounded")
+    demand(!unconfirmed.states.contains(.stopped), "an unconfirmed stop never shows Stopped")
+    demand(left?.state == .paused && left?.settled == false, "an unconfirmed stop stays open")
+    demand(left?.note.contains("Stop not confirmed") == true, "the card says the stop is unconfirmed")
+    demand(
+        left?.needsReconcile == true && left?.stopRequested == nil, "it is followed and can be stopped again")
+
+    // 3. OpenAI made two sessions for one key, so an unknown create is looked up and never repeated.
+    let twice = ScriptedAgents()
+    var wanted = [String]()
+    twice.answer { sent in
+        if sent.method == "GET", sent.path == "/v1/agents/sessions" {
+            wanted.append(sent.query.removingPercentEncoding ?? sent.query)
+            return json(["data": [live("in_progress"), ["id": "asess_2", "object": "agent.session"]]])
+        }
+        return json([:], status: 500)
+    }
+    let unknown = TaskBox(ComputerTask(prompt: "p"))
+    let doubled = await runner(twice, unknown).reconcile(unknown.current.id)
+    demand(wanted == ["metadata[request_id]=" + unknown.current.id.uuidString], "looked up by request id")
+    demand(doubled?.session == nil && doubled?.state == .paused, "two matches are not guessed between")
+    demand(doubled?.note.contains("more than one session") == true, "the person is told there are two")
+    demand(!twice.sent.contains { $0.method == "POST" }, "an uncertain create is never sent again")
+
+    // 4. An answered request that OpenAI still lists for a moment is not asked again.
+    let request: [String: Any] = [
+        "type": "computer_use_approval_request", "request_id": "req_1", "turn_id": "turn_1",
+        "request": ["type": "browser_origin_access", "origin": "https://example.com"],
+    ]
+    let stale = ScriptedAgents()
+    var approvals = 0
+    stale.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"):
+            approvals += 1
+            return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1"): return json(live("requires_action", actions: [request]))
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            return json(["data": [["id": "turn_1", "status": "in_progress"]]])
+        default: return json(none)
+        }
+    }
+    let answering = TaskBox(seed())
+    let first = await runner(stale, answering).reconcile(answering.current.id)
+    demand(first?.state == .needsYou && first?.actions.count == 1, "the request is shown once")
+    let problem = await runner(stale, answering).respond(
+        answering.current.id, action: first!.actions[0], reply: .origin(approve: true))
+    demand(problem == nil && approvals == 1, "an empty 202 is an accepted answer")
+    let again = await runner(stale, answering).reconcile(answering.current.id)
+    demand(
+        again?.actions.isEmpty == true && again?.state == .working, "an answered request is not shown again")
+    _ = answering.update { $0.apply(.requiresAction([ComputerAction.parse(request)!])) }
+    demand(answering.current.actions.isEmpty, "nor when the stream repeats it")
+
+    // 6. Cost is set out before a task starts, and the default cap is unchanged.
+    let configuration = ComputerConfiguration()
+    demand(configuration.spendLimit == 500, "500-cent default")
+    demand(configuration.costNote.contains("a few hundred thousand tokens"), "token expectation")
+    demand(configuration.costNote.contains("$5"), "cap shown")
+    demand(ComputerConfiguration.unreportedCost.contains("didn’t report"), "no amount is said plainly")
 }

@@ -350,6 +350,8 @@ struct ComputerSetup: Identifiable, Equatable {
             return
         }
         await runner.stop(id)
+        // An unconfirmed stop leaves the task open, so keep watching it.
+        if task(id)?.needsReconcile == true { follow(id) }
     }
 
     func download(_ id: UUID, file: String) async {

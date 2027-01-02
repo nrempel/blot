@@ -463,7 +463,9 @@ Checked with portable tests over a scripted transport (`Tests/ComputerChecks.swi
 
 Checked on an iPhone simulator against `scripts/agents-test-server.py` with `--computer-test-server` (`testComputerTaskAgainstLocalTestServer`, which is skipped unless `BLOT_COMPUTER_TEST_SERVER` is set): setup sheet, key saved to the simulator Keychain, one origin request answered with Allow once, Ready with the test answer, and Ready again after relaunch. Every screen was labeled as the test server. This needs a signed simulator build, because an unsigned one cannot use Keychain. It proves nothing about OpenAI.
 
-Unverified: every live Agents API behavior. No API key was available, so no real session, stream, approval, sign-in, artifact, spend limit or deletion has run. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
+Live probe, 2027-01-01, run by a separate session with curl on Linux and a spend-limited key, sending Blot’s exact request bodies: the key check, create, lookup, list, events, items, turns, two origin approvals, cancel and delete worked and matched the parsers. It also showed five things the first version assumed wrongly, each now fixed with a test: an open stream carried only heartbeats for 45 seconds through an approval and completion (Blot now also reads the session every 5 to 30 seconds while a stream is open); cancel answers an empty `202` while the session is still `in_progress` (Blot stays Stopping until the turn ends and says the stop is not confirmed after ten reads, never Stopped); the same `Idempotency-Key` created two sessions; a read straight after an approval can still list the answered request (not shown again); and `spend_control.consumed` was `null` while one two-page task used about 268,000 tokens (the setup sheet now says a short task can use a few hundred thousand tokens; the 500-cent cap is unchanged). `scripts/agents-test-server.py` now copies these shapes and `Tests/AgentsTestServer.py` checks it.
+
+Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
 
 Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
 
@@ -516,6 +518,7 @@ Unverified:
 
 - **Every live automation behavior.** No API key was available to this session. No automation, invocation, pause, resume, delete, target update or session limit update has run against OpenAI. Response shapes are taken from the documentation read on 2027-01-01.
 - Whether OpenAI accepts `web_search` beside `computer_use` in a hosted session, and whether a restricted key with the three listed permissions may create automations.
+- **Whether the limit per job ever engages.** In the live probe of the hosted computer, `spend_control.consumed` was `null`, so OpenAI reported no cost. If scheduled runs report none either, receipts show no cost and Blot’s limit per job never pauses the schedule. The scripted transport and the test server’s scheduled runs report a cost, which the live service may not.
 - Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.
 - Background App Refresh timing on a device.
 - The interface. `testScheduledJobAgainstLocalTestServer` was written but not run, because this session had no Mac. Nothing was looked at on a simulator or a phone.

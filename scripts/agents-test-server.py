@@ -7,19 +7,29 @@ task from it as a test server. Use any made-up key that starts with `sk-`.
 
     python3 scripts/agents-test-server.py 8765
 
-It also stands in for `/v1/agents/automations`. Nothing runs on a clock here:
-only **Run now** creates a run. Manual runs follow a fixed script so a check can
-see each outcome: the first reports no change, the second a change, the third
-fails to start, and later ones report no change.
+Shapes and timing follow one live probe of the Agents API (see docs/providers.md):
+every create makes a new session even with a repeated Idempotency-Key, the list
+filters on metadata, approval and cancel answer an empty 202 before they take
+effect, the event stream stays open with no events, and `consumed` is null.
+
+It also stands in for `/v1/agents/automations`, which no live probe has covered.
+Nothing runs on a clock here: only **Run now** creates a run. Manual runs follow
+a fixed script so a check can see each outcome: the first reports no change, the
+second a change, the third fails to start, and later ones report no change.
 """
 
 import json
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
-SESSION = "asess_testserver1"
-state = {"created": False, "approved": None, "deleted": False, "cancelled": False}
+BASE = "/v1/agents/sessions"
+# Seconds an answered approval is still listed, a turn runs, and a cancel takes to land.
+LAG = {"approval": 1.0, "work": 4.0, "cancel": 2.0, "stream": 120.0}
+sessions = {}
+lock = threading.Lock()
 
 
 AUTOMATIONS = "/v1/agents/automations"
@@ -94,28 +104,40 @@ def run_reply(handler, name, rest, method, body):
     return handler.reply({}, 202 if method == "POST" else 404)
 
 
-def status():
-    if state["cancelled"]:
-        return "idle"
-    if state["approved"] is None:
+def status(entry, now=None):
+    now = time.time() if now is None else now
+    if entry["cancelled"] is not None:
+        return "in_progress" if now - entry["cancelled"] < LAG["cancel"] else "idle"
+    if entry["approved"] is None or now - entry["approved"] < LAG["approval"]:
         return "requires_action"
-    return "in_progress" if time.time() - state["approved"] < 4 else "idle"
+    return "in_progress" if now - entry["approved"] < LAG["approval"] + LAG["work"] else "idle"
 
 
-def session():
+def turn(entry):
+    if entry["cancelled"] is not None:
+        return "in_progress" if status(entry) == "in_progress" else "cancelled"
+    return "completed" if done(entry) else "in_progress"
+
+
+def done(entry):
+    return entry["cancelled"] is None and entry["approved"] is not None and status(entry) == "idle"
+
+
+def session(entry):
     actions = []
-    if status() == "requires_action":
+    if status(entry) == "requires_action":
         actions.append({
             "type": "computer_use_approval_request", "request_id": "req_test1", "turn_id": "turn_test1",
             "request": {"type": "browser_origin_access", "origin": "https://example.com",
                         "reason": "Test server: pretend to read the page"},
         })
-    return {"id": SESSION, "object": "agent.session", "status": status(), "required_actions": actions,
-            "spend_control": {"limit": 500, "consumed": 0}}
+    return {"id": entry["id"], "object": "agent.session", "status": status(entry),
+            "required_actions": actions, "metadata": entry["metadata"],
+            "spend_control": {"limit": 500, "consumed": None}}
 
 
-def items():
-    if state["approved"] is None or status() != "idle" or state["cancelled"]:
+def items(entry):
+    if not done(entry):
         return []
     return [
         {"id": "item_test0", "type": "computer_use_call", "status": "completed", "turn_id": "turn_test1",
@@ -144,17 +166,21 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({"error": {"code": "invalid_api_key"}}, 401)
         return False
 
-    def gone(self):
-        if state["created"] and not state["deleted"]:
-            return False
-        self.reply({"error": {"code": "not_found_error"}}, 404)
-        return True
+    def find(self, path):
+        """The session a path names and what follows its ID, or a 404."""
+        parts = path[len(BASE) + 1:].split("/", 1) if path.startswith(BASE + "/") else [""]
+        with lock:
+            entry = sessions.get(parts[0])
+        if entry is None:
+            self.reply({"error": {"type": "not_found_error", "code": "not_found_error"}}, 404)
+            return None, ""
+        return entry, "/" + parts[1] if len(parts) > 1 else ""
 
     def do_GET(self):
         if not self.authorized():
             return
-        path = self.path.split("?")[0]
-        base = "/v1/agents/sessions"
+        url = urlsplit(self.path)
+        path = url.path
         if path == AUTOMATIONS:
             return self.reply({"data": list(automations.values()), "has_more": False})
         if path.startswith(AUTOMATIONS + "/"):
@@ -166,36 +192,44 @@ class Handler(BaseHTTPRequestHandler):
             if parts[1:] == ["invocations"]:
                 return self.reply({"data": invocations[parts[0]], "has_more": False})
             return self.reply({}, 404)
-        name = path[len(base) + 1:].split("/")[0]
+        name = path[len(BASE) + 1:].split("/")[0]
         if name in runs:
-            return run_reply(self, name, path[len(base) + 1 + len(name):], "GET", {})
-        if path == base:
-            live = state["created"] and not state["deleted"]
-            return self.reply({"data": [session()] if live else [], "has_more": False})
-        if not path.startswith(base + "/" + SESSION) or self.gone():
-            return None if path.startswith(base + "/" + SESSION) else self.reply({}, 404)
-        rest = path[len(base + "/" + SESSION):]
-        done = status() == "idle" and state["approved"] is not None and not state["cancelled"]
+            return run_reply(self, name, path[len(BASE) + 1 + len(name):], "GET", {})
+        if url.path == BASE:
+            wanted = {name[len("metadata["):-1]: values[0] for name, values in parse_qs(url.query).items()
+                      if name.startswith("metadata[") and name.endswith("]")}
+            with lock:
+                found = [session(entry) for entry in sessions.values()
+                         if all(entry["metadata"].get(name) == value for name, value in wanted.items())]
+            return self.reply({"data": found, "has_more": False})
+        entry, rest = self.find(url.path)
+        if entry is None:
+            return None
         if rest == "":
-            return self.reply(session())
+            return self.reply(session(entry))
         if rest == "/items":
-            return self.reply({"data": items(), "has_more": False})
+            return self.reply({"data": items(entry), "has_more": False})
         if rest == "/turns":
-            turn = "cancelled" if state["cancelled"] else "completed" if done else "in_progress"
-            return self.reply({"data": [{"id": "turn_test1", "status": turn}]})
+            return self.reply({"data": [{"id": "turn_test1", "status": turn(entry)}]})
         if rest == "/artifacts":
             files = [{"id": "art_test1", "path": "/workspace/outputs/test-server.txt", "size_bytes": 12,
-                      "turn_id": "turn_test1"}] if done else []
+                      "turn_id": "turn_test1"}] if done(entry) else []
             return self.reply({"data": files, "has_more": False})
         if rest == "/artifacts/art_test1/content":
             return self.reply(b"test server\n", kind="application/octet-stream")
         if rest == "/events":
+            # Held open with heartbeats and no events, as the live stream was.
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            self.wfile.write(b": test server\n\n")
-            self.wfile.flush()
-            time.sleep(2)
+            end = time.time() + LAG["stream"]
+            try:
+                while time.time() < end and entry["id"] in sessions:
+                    self.wfile.write(b": heartbeat\n\n")
+                    self.wfile.flush()
+                    time.sleep(min(2, LAG["stream"]))
+            except OSError:
+                pass
             return None
         return self.reply({}, 404)
 
@@ -203,10 +237,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        if self.path == AUTOMATIONS:
+        path = urlsplit(self.path).path
+        if path == AUTOMATIONS:
             return self.reply(automation(body))
-        if self.path.startswith(AUTOMATIONS + "/"):
-            parts = self.path[len(AUTOMATIONS) + 1:].split("/")
+        if path.startswith(AUTOMATIONS + "/"):
+            parts = path[len(AUTOMATIONS) + 1:].split("/")
             if parts[0] not in automations:
                 return self.reply({"error": {"code": "not_found_error"}}, 404)
             found = automations[parts[0]]
@@ -221,40 +256,51 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 return self.reply({}, 404)
             return self.reply(found)
-        name = self.path[len("/v1/agents/sessions/"):].split("/")[0]
+        name = path[len(BASE) + 1:].split("/")[0]
         if name in runs:
-            return run_reply(self, name, self.path[len("/v1/agents/sessions/") + len(name):], "POST", body)
-        if self.path == "/v1/agents/sessions":
-            state.update(created=True, approved=None, deleted=False, cancelled=False)
-            return self.reply(session())
-        if self.path == "/v1/agents/sessions/" + SESSION + "/events":
-            if self.gone():
-                return None
-            for event in body.get("events", []):
-                if event.get("type") == "agent.session.input.cancel":
-                    state["cancelled"] = True
-                elif event.get("response", {}).get("decision") == "approve":
-                    state["approved"] = time.time()
-                elif event.get("response", {}).get("decision") == "deny":
-                    state["cancelled"] = True
-            return self.reply({}, 202)
-        return self.reply({}, 404)
+            return run_reply(self, name, path[len(BASE) + 1 + len(name):], "POST", body)
+        if path == BASE:
+            # A repeated Idempotency-Key still makes a second session.
+            with lock:
+                entry = {"id": "asess_testserver%d" % (len(sessions) + 1), "approved": None,
+                         "cancelled": None, "metadata": body.get("metadata") or {}}
+                sessions[entry["id"]] = entry
+            return self.reply(session(entry))
+        entry, rest = self.find(path)
+        if entry is None:
+            return None
+        if rest != "/events":
+            return self.reply({}, 404)
+        for event in body.get("events", []):
+            decision = event.get("response", {}).get("decision")
+            if event.get("type") == "agent.session.input.cancel" or decision == "deny":
+                if entry["cancelled"] is None:
+                    entry["cancelled"] = time.time()
+            elif decision == "approve" and entry["approved"] is None:
+                entry["approved"] = time.time()
+        return self.reply(b"", 202)
 
     def do_DELETE(self):
         if not self.authorized():
             return
-        if self.path.startswith(AUTOMATIONS + "/"):
-            name = self.path[len(AUTOMATIONS) + 1:]
+        path = urlsplit(self.path).path
+        if path.startswith(AUTOMATIONS + "/"):
+            name = path[len(AUTOMATIONS) + 1:]
             if automations.pop(name, None) is None:
                 return self.reply({"error": {"code": "not_found_error"}}, 404)
             return self.reply({"id": name, "object": "agent.automation.deleted", "deleted": True})
-        name = self.path[len("/v1/agents/sessions/"):]
-        if name in runs:
-            return run_reply(self, name, "", "DELETE", {})
-        if self.gone():
+        if path[len(BASE) + 1:] in runs:
+            return run_reply(self, path[len(BASE) + 1:], "", "DELETE", {})
+        entry, rest = self.find(path)
+        if entry is None:
             return
-        state["deleted"] = True
-        self.reply({"id": SESSION, "deleted": True})
+        if rest != "":
+            return self.reply({}, 404)
+        if status(entry) == "in_progress":
+            return self.reply({"error": {"code": "conflict"}}, 409)
+        with lock:
+            sessions.pop(entry["id"], None)
+        self.reply({"id": entry["id"], "object": "agent.session.deleted", "deleted": True})
 
     def log_message(self, *_):
         # Requests carry the Authorization header. Log nothing.
