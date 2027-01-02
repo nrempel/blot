@@ -144,6 +144,7 @@ struct Workspace: Codable {
 struct Channel: Codable, Identifiable {
     var id = UUID()
     var name: String
+    var selectedModel: String?
     var pinned = false
     var savedItems: [BriefItem]? {
         didSet {
@@ -180,6 +181,8 @@ struct Channel: Codable, Identifiable {
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
     var muteResults: Bool?
+    /// Calendars and reminder lists this channel may read. Nil until allowed inline.
+    var deviceData: DeviceDataGrant?
     /// Decisions about actions outside Blot. See WriteApproval.swift.
     var writes: [WriteProposal]?
 
@@ -599,23 +602,31 @@ struct Channel: Codable, Identifiable {
             let stamp = RevisionStamp(
                 offset: revised.previous.count, generation: revised.generation, updated: revised.updated,
                 phase: revised.phase, requestModel: revised.requestModel,
+                requestEffort: revised.requestEffort, effortUnsupported: revised.effortUnsupported,
+                autoModelFallback: revised.autoModelFallback,
                 reviewedBytes: reviewedBytes.flatMap { $0 < revised.answer.utf8.count ? $0 : nil },
                 responseStarted: revised.responseStarted, continued: continuing ? true : nil)
             revised.revisions = (revised.revisions ?? []) + [stamp]
-        } else if revised.requestModel != nil || revised.responseStarted != nil {
-            // There are no words to archive, but the replaced request may
-            // already count toward usage. Never send this receipt as context.
+        } else if revised.requestWithheld == true || revised.requestModel != nil
+            || revised.responseStarted != nil
+        {
+            // No words to archive. Keep the delivery status out of model context.
             let active = revised.phase == .running
             let prior = EarlierAttempt(
                 id: revised.generation, instruction: revised.instructions.count - 1,
                 phase: active ? .stopped : revised.phase,
                 note: active ? "Replaced by your correction. " + revised.deliveryNotice : revised.note,
                 answer: "", updated: revised.updated, reading: nil,
-                responseStarted: revised.responseStarted, requestModel: revised.requestModel)
+                responseStarted: revised.responseStarted, requestModel: revised.requestModel,
+                requestEffort: revised.requestEffort, effortUnsupported: revised.effortUnsupported,
+                autoModelFallback: revised.autoModelFallback)
             revised.attempts = (revised.attempts ?? []) + [prior]
         }
         revised.pendingTool = nil
         revised.requestModel = nil
+        revised.requestEffort = nil
+        revised.effortUnsupported = nil
+        revised.autoModelFallback = nil
         revised.instructions.append(draft)
         revised.generation = UUID()
         revised.responseStarted = nil
@@ -650,9 +661,14 @@ struct Channel: Codable, Identifiable {
             phase: worker.phase, note: worker.note, answer: worker.answer, updated: worker.updated,
             reading: worker.readings?.first { $0.instruction == instruction },
             secondReading: worker.readings?.filter { $0.instruction == instruction }.dropFirst().first,
-            responseStarted: worker.responseStarted, requestModel: worker.requestModel)
+            responseStarted: worker.responseStarted, requestModel: worker.requestModel,
+            requestEffort: worker.requestEffort, effortUnsupported: worker.effortUnsupported,
+            autoModelFallback: worker.autoModelFallback)
         worker.pendingTool = nil
         worker.requestModel = nil
+        worker.requestEffort = nil
+        worker.effortUnsupported = nil
+        worker.autoModelFallback = nil
         worker.attempts = (worker.attempts ?? []) + [prior]
         worker.readings?.removeAll { $0.instruction == instruction }
         worker.generation = UUID()
@@ -1025,7 +1041,7 @@ struct SpecialistRequest: Equatable {
     let profile: Specialist
     let message: String
     let account: String
-    let model: String
+    let model: ModelReview
 }
 
 extension Channel {
@@ -1270,7 +1286,9 @@ struct Turn: Codable, Identifiable, Equatable {
             case .running: return worker.note
             case .finished:
                 if worker.repo != nil { return "Review sources" }
-                if worker.readings?.isEmpty == false { return "Review activity" }
+                if worker.requestModel != nil || worker.readings?.isEmpty == false {
+                    return "Review activity"
+                }
                 return "Details & reply"
             default: return worker.phase.rawValue
             }
@@ -1290,6 +1308,8 @@ struct ToolReading: Codable, Equatable {
     let instruction: Int
     let date: Date
     var calculation: Calculation?
+    /// Scope and count of a Calendar or Reminders read. Never the text read.
+    var data: DeviceDataReceipt?
     var followUpStarted: Date?
     var followUpWithheld: Bool?
     var draftedLocally: Bool?
@@ -1313,6 +1333,9 @@ struct EarlierAttempt: Identifiable, Codable, Equatable {
     var secondReading: ToolReading?
     var responseStarted: Date?
     var requestModel: String?
+    var requestEffort: ReasoningEffort?
+    var effortUnsupported: Bool?
+    var autoModelFallback: Bool?
 }
 
 struct Worker: Codable, Identifiable, Equatable {
@@ -1354,6 +1377,9 @@ struct Worker: Codable, Identifiable, Equatable {
     // Local observation time only. Never persist an OpenAI response ID.
     var responseStarted: Date?
     var requestModel: String?
+    var requestEffort: ReasoningEffort?
+    var effortUnsupported: Bool?
+    var autoModelFallback: Bool?
     var currentReading: ToolReading? {
         guard let last = readings?.last, last.instruction == instructions.count - 1 else { return nil }
         return last
@@ -1449,12 +1475,18 @@ struct Worker: Codable, Identifiable, Equatable {
         }
     }
 
-    mutating func recordTool(_ date: Date, calculation: Calculation? = nil) {
+    mutating func recordTool(_ date: Date, calculation: Calculation? = nil, data: DeviceDataReceipt? = nil) {
         // Another validated tool request arrived in a completed follow-up.
         if currentReading?.followUpStarted != nil { completeToolResponse() }
         var records = readings ?? []
-        records.append(ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation))
+        records.append(
+            ToolReading(instruction: instructions.count - 1, date: date, calculation: calculation, data: data)
+        )
         readings = records
+        if let data {
+            note = "Read " + data.kind.name + " on this iPhone. Waiting for ChatGPT."
+            return
+        }
         note =
             calculation == nil
             ? "Read the device clock. Waiting for ChatGPT."
@@ -3642,8 +3674,7 @@ struct RecurringRevisit: Identifiable, Equatable {
         else { return nil }
         var phrase = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: ".!")).lowercased()
-        let qualifier = ". only bother me if something changed"
-        if phrase.hasSuffix(qualifier) { phrase.removeLast(qualifier.count) }
+        phrase = RoutineSummary.stripChangeQualifier(from: phrase)
         guard
             let prefix = ["do this ", "remind me to do this ", "run this "]
                 .first(where: { phrase.hasPrefix($0) }),
