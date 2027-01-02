@@ -418,7 +418,7 @@ Live sign-in to Linear and Sentry remains unverified. Conversations don’t read
 
 Open **Settings → Connections**. Linear and Sentry are in the same **Accounts** list as the other services. Tap **Connect** to see the publisher, what it reads and a link to its documentation, check the server, review the account, the read-only access requested and what reaches the model, then sign in through the browser. Blot asks a reviewed server only for the read-only access its entry was reviewed for. To use any other HTTPS server, choose **Advanced → Add a server**.
 
-For a custom server, enter its HTTPS address under **Server address** and tap **Next** on the keyboard. For either kind of server, you can give the account a name like **Work** to tell it apart from other accounts. Tap **Done** to close the keyboard.
+Connect a custom server to see which read-only tools it offers. Blot hasn’t reviewed servers outside the list. Enter its HTTPS address under **Server address** and tap **Next** on the keyboard. For either kind of server, you can give the account a name like **Work** to tell it apart from other accounts. Tap **Done** to close the keyboard.
 
 **Connected** means this iPhone has saved the sign-in in Keychain. Open the account to choose channels under **Channels**. Blot saves those choices, but chat can’t read from this account yet. **Disconnect** removes it from every channel. See [remote MCP servers with sign-in](providers.md#remote-mcp-servers-with-sign-in).
 
