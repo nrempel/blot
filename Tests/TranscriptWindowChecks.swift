@@ -59,6 +59,9 @@ private func checkDecisionFollowing() {
     let expanded = TranscriptViewport(
         stream: decision.stream, hasDecision: true, expanded: true, endIsVisible: false)
     let firstLayout = sample(turn, decision: true, remaining: 0)
+    let expandedWorking = TranscriptViewport(
+        stream: working.stream, hasDecision: false, expanded: true, endIsVisible: true)
+    assert(expanded.shouldFollow(from: expandedWorking, following: false, scrolling: false, voiceOver: false))
     assert(!expanded.shouldFollow(from: firstLayout, following: true, scrolling: false, voiceOver: false))
     let other = sample(UUID(), decision: false, remaining: 0)
     assert(decision.shouldFollow(from: working, following: false, scrolling: false, voiceOver: false))
