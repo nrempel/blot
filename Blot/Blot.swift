@@ -12,10 +12,6 @@ struct BlotApp: App {
     @State private var presented = false
     @State private var surfaces = LiveSurfaceController()
 
-    init() {
-        SystemContinuedProcessing.shared.register()
-    }
-
     private var surfacePreview: Bool {
         #if DEBUG
             ProcessInfo.processInfo.arguments.contains("--widget-preview")

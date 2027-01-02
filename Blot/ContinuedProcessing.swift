@@ -75,13 +75,7 @@ final class ContinuedProcessingRun {
         static let shared = SystemContinuedProcessing()
 
         private let scheduler = BGTaskScheduler.shared
-        private var registered = false
         private var pending = [String: ContinuedProcessingRun]()
-
-        func register() {
-            guard let bundleID = Bundle.main.bundleIdentifier else { return }
-            registered = register(ContinuedProcessingRequest.pattern(bundleID))
-        }
 
         private func register(_ identifier: String) -> Bool {
             scheduler.register(forTaskWithIdentifier: identifier, using: .main) { task in
@@ -98,7 +92,7 @@ final class ContinuedProcessingRun {
                 UIApplication.shared.isProtectedDataAvailable
             else { return false }
             let spec = run.request
-            guard registered || register(spec.identifier) else { return false }
+            guard register(spec.identifier) else { return false }
             let request = BGContinuedProcessingTaskRequest(
                 identifier: spec.identifier, title: spec.title, subtitle: spec.subtitle)
             switch spec.strategy {
