@@ -688,7 +688,9 @@ struct Conversation: View {
             } else {
                 showChannelPage()
             }
-        case .open(.channel), .resolved, .unavailable:
+        case .open(.channel):
+            router.path.removeAll()
+        case .resolved, .unavailable:
             break
         }
     }
