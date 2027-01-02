@@ -7,11 +7,25 @@ import Foundation
 struct ComputerNotice: Equatable, Sendable {
     let task: UUID
     let state: ComputerTask.State
+    /// The alerts choice of the channel that holds the task.
+    var alerts = ChannelAlerts.inBlotOnly
 
     var identifier: String { "computer." + task.uuidString }
-    /// No prompt, answer, site or account detail leaves the app.
-    var message: String {
-        state == .ready ? "A computer task is ready in Blot." : "A computer task needs you in Blot."
+
+    /// The shared fixed alert text, posted only when the channel's alerts
+    /// choice allows it and never in quiet hours. No prompt, answer, site or
+    /// account detail leaves the app.
+    func notification(quietHours: QuietHours, at date: Date, calendar: Calendar = .current)
+        -> ProactiveNotification?
+    {
+        ProactiveNotification.plan(
+            kind: state == .ready ? .resultReady : .needsYou, channelAlerts: alerts,
+            quietHours: quietHours, at: date, assignmentID: task, calendar: calendar
+        ).map {
+            ProactiveNotification(
+                identifier: identifier, title: $0.title, body: $0.body,
+                interruptionLevel: $0.interruptionLevel)
+        }
     }
 }
 
@@ -153,7 +167,9 @@ struct ComputerSetup: Identifiable, Equatable {
             if store.state.selected != store.state.channels[place.channel].id || store.wasInBackground {
                 store.state.channels[place.channel].unread = true
             }
-            let notice = ComputerNotice(task: id, state: task.state)
+            let notice = ComputerNotice(
+                task: id, state: task.state,
+                alerts: store.channelAlerts(for: store.state.channels[place.channel].id))
             let notify = services.notify
             Task { await notify(notice) }
         }
@@ -354,8 +370,11 @@ struct ComputerSetup: Identifiable, Equatable {
         let draft = store.state.channels[index].draft
         if draft == pending.prompt { store.state.channels[index].draft = "" }
         setup = nil
-        let permit = services.permit
-        Task { await permit() }
+        // A channel that keeps alerts in Blot never asks for permission here.
+        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
+            let permit = services.permit
+            Task { await permit() }
+        }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }

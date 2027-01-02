@@ -485,6 +485,8 @@ After the file split (D1), the setup sheet is the router’s `Sheet.computer`, w
 
 Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
 
+Follow-up to #63 and #113: a computer-task alert keeps #113’s single route (`ReminderTap.computerTask`, then `Workspace.reminderDestination`), which opens the channel that holds the task. What this adds is when the alert is posted. It now uses the shared fixed text ("A channel needs you." or "A result is ready in Blot.") and follows the Alerts choice of the channel that holds the task: In Blot only (the default) posts nothing, When it needs me posts only when the task needs you, and When something changes posts both. It is not posted during quiet hours, a channel on In Blot only does not trigger the notification permission prompt when a task starts, and a task’s earlier alert is cleared when its next one is not posted. An alert tap also waits while a routine editor is open, so unsaved text is kept. Covered by portable tests on the identifier, route, text, the three Alerts choices, quiet hours and the permission request; the tap and the posted alert were not tried on a Simulator or iPhone.
+
 Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
 
 - 1: the task stays one card in the conversation. No Browser tab.
