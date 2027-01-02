@@ -1,5 +1,6 @@
 Blot/BackgroundAccess.swift
 Blot/Brief.swift
+Blot/ChannelSuggestion.swift
 Blot/ComposerTarget.swift
 Blot/Computer.swift
 Blot/ComputerCenter.swift
