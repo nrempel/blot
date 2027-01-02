@@ -222,7 +222,7 @@ final class AuthWorld: @unchecked Sendable {
     }
 }
 
-private final class MemoryVault: OAuthVault {
+final class MemoryVault: OAuthVault {
     var items = [String: Data]()
     func read(_ key: String) throws -> Data? { items[key] }
     func write(_ key: String, _ value: Data) throws { items[key] = value }

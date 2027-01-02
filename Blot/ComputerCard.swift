@@ -440,23 +440,27 @@ struct ComputerSetupSheet: View {
                     if !sources.isEmpty {
                         Section {
                             ForEach(sources) { source in
-                                Toggle(
-                                    source.host + " · " + source.label,
-                                    isOn: Binding(
-                                        get: { reading.contains(source.account) },
-                                        set: { on in
-                                            if on {
-                                                reading.insert(source.account)
-                                            } else {
-                                                reading.remove(source.account)
-                                            }
-                                        }))
+                                let chosen = reading.contains(source.account)
+                                Button {
+                                    if chosen {
+                                        reading.remove(source.account)
+                                    } else {
+                                        reading.insert(source.account)
+                                    }
+                                } label: {
+                                    HStack {
+                                        Text(source.host + " · " + source.label)
+                                        Spacer()
+                                        if chosen { Image(systemName: "checkmark").accessibilityHidden(true) }
+                                    }
+                                }
+                                .accessibilityAddTraits(chosen ? .isSelected : [])
                             }
                         } header: {
                             Text("Let this task read from")
                         } footer: {
                             Text(
-                                "Off unless you turn it on here. OpenAI connects with the sign-in in your vault and may call only that server’s read-only tools. What it reads goes to the model, and a page the task opens could try to make it repeat that elsewhere."
+                                "Not used unless you choose it here. OpenAI connects with the sign-in in your vault and may call only that server’s read-only tools. What it reads goes to the model, and a page the task opens could try to make it repeat that elsewhere."
                             )
                         }.accessibilityIdentifier("computer-sources")
                     }

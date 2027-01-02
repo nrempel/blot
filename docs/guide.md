@@ -352,9 +352,9 @@ This needs two optional things first: an OpenAI API key added from **Use a compu
 
 Open the account under **Your servers** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in your own OpenAI API project. The one on your iPhone stays there.
 
-Nothing uses it yet. When you start a task from **Use a computer…**, switch the server on under **Let this task read from**. The card then says which server the task can read from.
+Nothing uses it yet. When you start a task from **Use a computer…**, choose the server under **Let this task read from**. The card then says which server the task can read from.
 
-Turn the switch off to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Your servers** so you can try again.
+Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the server to revoke it. Disconnecting the account or deleting your API key does the same. If OpenAI doesn’t confirm, the vault stays listed under **Your servers** so you can try again.
 
 ## Return to a decision
 

@@ -194,7 +194,7 @@ Not verified against OpenAI. No live session has been run.
 
 Off until you turn on **Use in background jobs** for one account under **Your servers**, review what it does and sign in again in the browser. That second sign-in is sent to OpenAI and stored in a vault in your own OpenAI API project. OpenAI refreshes it and uses it to connect to that server. The sign-in already on your iPhone is not sent. Blot keeps a copy of what it handed over in this iPhone’s Keychain, only to ask the server to revoke it.
 
-A task reads from that server only if you switch it on for that task. OpenAI then connects to the server directly, may call the read-only tools you saw listed, and gives what they return to the model. Blot does not see those calls. Turning the switch off, disconnecting the account or deleting your API key deletes the vault. A task that is already running keeps its access until it ends. This has not been checked against OpenAI’s live service.
+A task reads from that server only if you choose it for that task. OpenAI then connects to the server directly, may call the read-only tools you saw listed, and gives what they return to the model. Blot does not see those calls. Turning the switch off, disconnecting the account or deleting your API key deletes the vault. A task that is already running keeps its access until it ends. This has not been checked against OpenAI’s live service.
 
 ## Result alerts
 

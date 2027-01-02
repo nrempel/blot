@@ -30,7 +30,6 @@ struct BackgroundSection: View {
     let keyed: Bool
     let link: BackgroundLink?
     let changed: () async -> Void
-    @State private var consenting = false
     @State private var confirming = false
     @State private var busy = false
     @State private var notice: String?
@@ -42,17 +41,9 @@ struct BackgroundSection: View {
             if let link, link.phase != .on {
                 BackgroundLeftoverRows(link: link, access: access, changed: changed)
             } else {
-                Toggle(
-                    "Use in background jobs",
-                    isOn: Binding(
-                        get: { on },
-                        set: { wanted in
-                            if wanted { consenting = true } else { confirming = true }
-                        })
-                )
-                .disabled(busy || access == nil || (!on && (!keyed || tools.isEmpty || !account.connected)))
-                .accessibilityIdentifier("background-use")
                 if let link, on {
+                    LabeledContent("Use in background jobs", value: "On")
+                        .accessibilityIdentifier("background-use")
                     LabeledContent(
                         "Held in", value: "OpenAI vault" + (link.organization.map { " · " + $0 } ?? ""))
                     LabeledContent(
@@ -64,9 +55,31 @@ struct BackgroundSection: View {
                             }
                                 ?? "Nobody")
                     LabeledContent("A job may call", value: link.tools.joined(separator: ", "))
-                    Button("Sign in again for background jobs") { consenting = true }
+                    NavigationLink("Sign in again for background jobs") { consent }
                         .disabled(busy || !keyed || tools.isEmpty)
                         .accessibilityIdentifier("background-renew")
+                    if confirming {
+                        Text(
+                            "Blot deletes the sign-in from OpenAI’s vault and asks \(account.signIn) to revoke it. A task that is already running keeps its access until it ends, so stop those from their cards."
+                        ).font(.footnote)
+                        Button("Turn off and remove from OpenAI", role: .destructive) {
+                            confirming = false
+                            remove()
+                        }.accessibilityIdentifier("background-off-confirm")
+                        Button("Keep on") { confirming = false }
+                    } else {
+                        Button("Turn off…", role: .destructive) { confirming = true }
+                            .disabled(busy)
+                            .accessibilityIdentifier("background-off")
+                    }
+                } else {
+                    NavigationLink {
+                        consent
+                    } label: {
+                        LabeledContent("Use in background jobs", value: "Off")
+                    }
+                    .disabled(busy || access == nil || !keyed || tools.isEmpty || !account.connected)
+                    .accessibilityIdentifier("background-use")
                 }
             }
             if busy { ProgressView("Removing from OpenAI’s vault…") }
@@ -78,28 +91,22 @@ struct BackgroundSection: View {
         } footer: {
             Text(footer)
         }
-        .sheet(isPresented: $consenting) {
-            if let access {
-                BackgroundConsent(account: account, tools: tools, access: access, replacing: on) {
-                    notice = nil
-                    await changed()
-                }
+    }
+
+    /// Review first; nothing is sent until the person continues in the browser.
+    @ViewBuilder private var consent: some View {
+        if let access {
+            BackgroundConsent(account: account, tools: tools, access: access, replacing: on) {
+                notice = nil
+                await changed()
             }
-        }
-        .confirmationDialog("Turn off background use?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Turn off and remove from OpenAI", role: .destructive) { remove() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
-                "Blot deletes the sign-in from OpenAI’s vault and asks \(account.signIn) to revoke it. A task that is already running keeps its access until it ends, so stop those from their cards."
-            )
         }
     }
 
     private var footer: String {
         if on {
             return
-                "A hosted task can read from this server only when you switch it on for that task. Turning this off deletes the sign-in from OpenAI’s vault."
+                "A hosted task can read from this server only when you choose it for that task. Turning this off deletes the sign-in from OpenAI’s vault."
         }
         if link != nil { return "" }
         if !keyed {
@@ -183,7 +190,7 @@ struct BackgroundLeftoverRows: View {
 }
 
 /// Everything the person should know before a sign-in leaves for OpenAI,
-/// then the system sign-in sheet.
+/// then the system sign-in sheet. Pushed from the connection’s page.
 struct BackgroundConsent: View {
     let account: OAuthAccount
     let tools: [String]
@@ -202,93 +209,94 @@ struct BackgroundConsent: View {
     private var names: [String] { BackgroundLink.names(tools) }
 
     var body: some View {
-        NavigationStack {
-            Form {
+        Form {
+            Section {
+                Text(
+                    "Blot signs in to \(host) a second time, in the browser. That second sign-in goes straight to the credential vault of your own OpenAI API project and nowhere else. The sign-in on this iPhone stays here."
+                )
+                Text(
+                    "OpenAI stores it, refreshes it when it expires, and connects to \(host) itself when a hosted task you choose runs, including while Blot is closed."
+                )
+            } header: {
+                Text(replacing ? "Replace the background sign-in" : "Use in background jobs")
+            }.accessibilityIdentifier("background-consent")
+            Section {
+                LabeledContent("Server", value: account.endpoint.absoluteString)
+                LabeledContent("Account", value: account.label)
+                LabeledContent("Signs in at", value: plan?.signIn ?? account.signIn)
+                LabeledContent(
+                    "Stored in",
+                    value: "OpenAI vault"
+                        + (access.organization.map { " · " + $0 } ?? " · your API project"))
+                LabeledContent("Kept fresh by", value: "OpenAI")
+            }
+            Section {
+                ForEach(names, id: \.self) { Text($0).font(.body.monospaced()) }
+            } header: {
+                Text("Read-only tools a job may call")
+            } footer: {
+                Text(
+                    "OpenAI is told to offer only these. It talks to the server directly, so Blot can’t check each call or what the server tells the model about its tools. Nothing is used until you choose this server for a task."
+                )
+            }
+            if let plan, let warning = plan.warning {
                 Section {
-                    Text(
-                        "Blot signs in to \(host) a second time, in the browser. That second sign-in goes straight to the credential vault of your own OpenAI API project and nowhere else. The sign-in on this iPhone stays here."
-                    )
-                    Text(
-                        "OpenAI stores it, refreshes it when it expires, and connects to \(host) itself when a hosted task you choose runs, including while Blot is closed."
-                    )
+                    Text(warning).font(.headline)
+                    ForEach(plan.unconfirmed, id: \.self) { Text($0).font(.body.monospaced()) }
+                    Button {
+                        accepted.toggle()
+                    } label: {
+                        Label(
+                            "Let OpenAI hold access that can make changes",
+                            systemImage: accepted ? "checkmark.circle.fill" : "circle")
+                    }
+                    .accessibilityAddTraits(accepted ? .isSelected : [])
+                    .accessibilityIdentifier("background-accept-scopes")
                 } header: {
-                    Text(replacing ? "Replace the background sign-in" : "Use in background jobs")
-                }.accessibilityIdentifier("background-consent")
-                Section {
-                    LabeledContent("Server", value: account.endpoint.absoluteString)
-                    LabeledContent("Account", value: account.label)
-                    LabeledContent("Signs in at", value: plan?.signIn ?? account.signIn)
-                    LabeledContent(
-                        "Stored in",
-                        value: "OpenAI vault"
-                            + (access.organization.map { " · " + $0 } ?? " · your API project"))
-                    LabeledContent("Kept fresh by", value: "OpenAI")
-                }
-                Section {
-                    ForEach(names, id: \.self) { Text($0).font(.body.monospaced()) }
-                } header: {
-                    Text("Read-only tools a job may call")
+                    Text("Can make changes")
                 } footer: {
                     Text(
-                        "OpenAI is told to offer only these. It talks to the server directly, so Blot can’t check each call or what the server tells the model about its tools. Nothing is used until you switch this server on for a task."
+                        "Jobs are limited to the read-only tools above, but the sign-in itself would permit more. Blot can’t narrow it."
                     )
-                }
-                if let plan, let warning = plan.warning {
-                    Section {
-                        Text(warning).font(.headline)
-                        ForEach(plan.unconfirmed, id: \.self) { Text($0).font(.body.monospaced()) }
-                        Toggle("Let OpenAI hold access that can make changes", isOn: $accepted)
-                            .accessibilityIdentifier("background-accept-scopes")
-                    } header: {
-                        Text("Can make changes")
-                    } footer: {
-                        Text(
-                            "Jobs are limited to the read-only tools above, but the sign-in itself would permit more. Blot can’t narrow it."
-                        )
-                    }
-                }
-                Section {
-                    Text(
-                        "Other API keys in the same OpenAI project can attach this vault to their own sessions. Nobody can read the sign-in back out of it."
-                    )
-                    Text(
-                        "Blot keeps what it handed over in this iPhone’s Keychain, only so it can ask \(plan?.signIn ?? account.signIn) to revoke it. Blot can’t check that you choose the same account as before."
-                    )
-                    Text(
-                        "Turning this off, or disconnecting the account, deletes it from the vault. Your OpenAI API key is never sent to \(host)."
-                    )
-                } header: {
-                    Text("Good to know")
-                }.font(.footnote)
-                Section {
-                    if busy {
-                        ProgressView(
-                            plan == nil ? "Asking the server how it signs in…" : "Waiting for sign-in…")
-                    }
-                    if let problem {
-                        Text(problem).foregroundStyle(.secondary).accessibilityIdentifier(
-                            "background-problem")
-                    }
-                    Button("Continue in browser") { signIn() }
-                        .disabled(
-                            busy || plan == nil || names.isEmpty
-                                || (plan?.unconfirmed.isEmpty == false && !accepted)
-                        )
-                        .accessibilityIdentifier("background-continue")
                 }
             }
-            .navigationTitle("Background jobs").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Not now") {
-                        work?.cancel()
-                        dismiss()
-                    }
+            Section {
+                Text(
+                    "Other API keys in the same OpenAI project can attach this vault to their own sessions. Nobody can read the sign-in back out of it."
+                )
+                Text(
+                    "Blot keeps what it handed over in this iPhone’s Keychain, only so it can ask \(plan?.signIn ?? account.signIn) to revoke it. Blot can’t check that you choose the same account as before."
+                )
+                Text(
+                    "Turning this off, or disconnecting the account, deletes it from the vault. Your OpenAI API key is never sent to \(host)."
+                )
+            } header: {
+                Text("Good to know")
+            }.font(.footnote)
+            Section {
+                if busy {
+                    ProgressView(
+                        plan == nil ? "Asking the server how it signs in…" : "Waiting for sign-in…")
                 }
+                if let problem {
+                    Text(problem).foregroundStyle(.secondary).accessibilityIdentifier(
+                        "background-problem")
+                }
+                Button("Continue in browser") { signIn() }
+                    .disabled(
+                        busy || plan == nil || names.isEmpty
+                            || (plan?.unconfirmed.isEmpty == false && !accepted)
+                    )
+                    .accessibilityIdentifier("background-continue")
             }
-            .interactiveDismissDisabled(busy)
-            .task { await discover() }
         }
+        .navigationTitle("Background jobs").navigationBarTitleDisplayMode(.inline)
+        .onDisappear {
+            work?.cancel()
+            // The connection’s page reads the result once this one has left.
+            Task { await done() }
+        }
+        .task { await discover() }
     }
 
     private func discover() async {
@@ -309,12 +317,10 @@ struct BackgroundConsent: View {
                 let attempt = try await access.connections.begin(plan, accepting: accepted)
                 let callback = try await browser.reply(to: attempt)
                 _ = try await access.enable(account.id, attempt: attempt, callback: callback, tools: names)
-                await done()
                 dismiss()
             } catch is CancellationError {
             } catch {
                 problem = error.localizedDescription
-                await done()
             }
             busy = false
         }
