@@ -116,6 +116,9 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     var fields: [Field]?
     var options: [Option]?
     var received = Date()
+    /// True when the origin OpenAI sent held hidden, control or extra characters.
+    /// What is shown is then not what would be approved, so it can only be denied.
+    var altered: Bool?
 
     /// OpenAI expires sign-in requests after five minutes.
     var expires: Date? { kind == .signIn ? received.addingTimeInterval(300) : nil }
@@ -123,12 +126,20 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     /// An origin is a scheme, a host and an optional port. Anything else can
     /// only be declined.
     var validOrigin: Bool {
-        guard let origin, let parts = URLComponents(string: origin), let host = parts.host, !host.isEmpty,
+        guard altered != true, let origin, let parts = URLComponents(string: origin), let host = parts.host,
+            !host.isEmpty,
             parts.scheme == "https" || parts.scheme == "http", parts.path.isEmpty || parts.path == "/",
             parts.query == nil, parts.fragment == nil, parts.user == nil, parts.password == nil,
             origin.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 0x20 && $0.value != 0x7F })
         else { return false }
         return true
+    }
+
+    /// The origin as shown, and whether showing it changed what OpenAI sent.
+    /// Approving a changed string would approve something the person never saw.
+    private static func origin(_ value: Any?) -> (shown: String, altered: Bool)? {
+        guard let raw = value as? String, let shown = text(raw, limit: 500) else { return nil }
+        return (shown, shown != raw)
     }
 
     private static func text(_ value: Any?, limit: Int = 300) -> String? {
@@ -166,10 +177,12 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
             else { return nil }
             switch request["type"] as? String {
             case "browser_origin_access":
-                guard let origin = text(request["origin"], limit: 500) else { return nil }
-                return ComputerAction(
-                    id: id, kind: .origin, turn: turn, origin: origin, reason: text(request["reason"]),
+                guard let origin = origin(request["origin"]) else { return nil }
+                var action = ComputerAction(
+                    id: id, kind: .origin, turn: turn, origin: origin.shown, reason: text(request["reason"]),
                     received: now)
+                if origin.altered { action.altered = true }
+                return action
             case "browser_authentication":
                 let fields = (request["fields"] as? [Any] ?? []).prefix(6).compactMap { item -> Field? in
                     guard let field = item as? [String: Any], let id = identifier(field["id"]) else {
@@ -190,9 +203,12 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
                     guard ids.allSatisfy(known.contains) else { return nil }
                     return Option(id: id, label: text(option["label"], limit: 80) ?? "Sign in", fields: ids)
                 }
-                return ComputerAction(
-                    id: id, kind: .signIn, turn: turn, origin: text(request["credential_origin"], limit: 500),
+                let origin = origin(request["credential_origin"])
+                var action = ComputerAction(
+                    id: id, kind: .signIn, turn: turn, origin: origin?.shown,
                     reason: text(request["reason"]), fields: fields, options: options, received: now)
+                if origin?.altered == true { action.altered = true }
+                return action
             default:
                 return ComputerAction(
                     id: id, kind: .unsupported, turn: turn, name: "computer request", received: now)
@@ -389,6 +405,8 @@ enum AgentEvent: Equatable {
         }
         let session = object["session"] as? [String: Any]
         let turn = object["turn"] as? [String: Any]
+        // Text from a subagent is not the task’s answer.
+        let subagent = turn.map { $0["subagent_id"].map { !($0 is NSNull) } ?? false } ?? false
         func root() -> String? {
             guard let turn, let id = turn["id"] as? String, !id.isEmpty, id.utf8.count <= 200 else {
                 return nil
@@ -414,12 +432,12 @@ enum AgentEvent: Equatable {
         case "agent.session.turn.failed":
             return root().map { .turnFailed($0, code: code(turn?["error"])) } ?? .ignored
         case "agent.session.turn.output_text.delta":
-            guard let item = object["item_id"] as? String, let text = object["delta"] as? String,
+            guard !subagent, let item = object["item_id"] as? String, let text = object["delta"] as? String,
                 !item.isEmpty, item.utf8.count <= 200
             else { return .ignored }
             return .delta(item: item, text: text)
         case "agent.session.turn.output_text.done":
-            guard let item = object["item_id"] as? String, let text = object["text"] as? String,
+            guard !subagent, let item = object["item_id"] as? String, let text = object["text"] as? String,
                 !item.isEmpty, item.utf8.count <= 200
             else { return .ignored }
             return .text(item: item, text: text)
@@ -929,7 +947,9 @@ struct AgentsAPI: Sendable {
     /// Sent once. The caller never repeats this after an unknown outcome.
     func create(prompt: String, request id: UUID) async throws -> String {
         let response = try await perform(
-            request("POST", "agents/sessions", body: configuration.creation(prompt: prompt, request: id)))
+            request(
+                "POST", "agents/sessions", body: configuration.creation(prompt: prompt, request: id),
+                idempotency: "create-" + id.uuidString))
         guard let session = try object(response)["id"] as? String, Self.validSession(session) else {
             throw ComputerFailure.unknown
         }
@@ -1068,12 +1088,16 @@ struct ComputerRunner: Sendable {
         }
         do {
             let session = try await api.create(prompt: task.prompt, request: id)
-            return await update(id) {
+            let saved = await update(id) {
+                guard $0.session == nil else { return }
                 $0.session = session
                 $0.creation = .confirmed
                 $0.remote = .active
-                $0.note = "Starting OpenAI’s computer"
+                if $0.stopRequested != true { $0.note = "Starting OpenAI’s computer" }
             }
+            // Stop arrived while the request was in flight. The session exists and bills until it is cancelled.
+            guard saved?.stopRequested == true else { return saved }
+            return await stop(id)
         } catch let failure as ComputerFailure where failure.definite {
             return await update(id) {
                 $0.creation = .refused
@@ -1153,8 +1177,21 @@ struct ComputerRunner: Sendable {
             let snapshot = try await api.retrieve(session)
             let items = try await api.items(session)
             let turn = try? await api.latestTurn(session)
-            _ = await update(id) { $0.reconcile(snapshot, items: items, turn: turn) }
+            // Evidence is saved before the state can become Ready.
+            _ = await update(id) { task in
+                for item in items { task.apply(.item(item, done: item.finished)) }
+            }
             await keep(items, task: id)
+            _ = await update(id) { task in
+                // Past the step limit a replay rebuilds steps, so carry their screenshots over.
+                let shots = Dictionary(
+                    task.steps.compactMap { step in step.shot.map { (step.id, $0) } },
+                    uniquingKeysWith: { first, _ in first })
+                task.reconcile(snapshot, items: items, turn: turn)
+                for index in task.steps.indices where task.steps[index].shot == nil {
+                    task.steps[index].shot = shots[task.steps[index].id]
+                }
+            }
             if task.environment.publishesArtifacts, let list = try? await api.artifacts(session) {
                 _ = await update(id) { task in
                     task.files = list.prefix(40).map { file in
@@ -1312,11 +1349,19 @@ struct ComputerRunner: Sendable {
             }
         }
         var cancelled = true
+        // Another project’s key also gets a 404, so a 404 proves deletion only
+        // after this key has reached the session during this stop.
+        var seen = true
         do { try await api.cancel(session) } catch let failure as ComputerFailure {
             // A conflict or a missing session means there was nothing left to cancel.
             cancelled = failure == .conflict || failure == .missing
-        } catch { cancelled = false }
+            seen = failure == .conflict
+        } catch {
+            cancelled = false
+            seen = false
+        }
         if let items = try? await api.items(session) {
+            seen = true
             _ = await update(id) { task in
                 for item in items { task.apply(.item(item, done: item.finished)) }
             }
@@ -1338,7 +1383,7 @@ struct ComputerRunner: Sendable {
             do {
                 try await api.delete(session)
                 deleted = true
-            } catch ComputerFailure.missing { deleted = true } catch ComputerFailure.conflict {
+            } catch ComputerFailure.missing { deleted = seen } catch ComputerFailure.conflict {
                 if attempt < 2 { await pause(2) }
                 continue
             } catch {}
@@ -1347,14 +1392,17 @@ struct ComputerRunner: Sendable {
         let unsaved = missed
         let confirmed = cancelled
         let removed = deleted
+        let reached = seen
         return await update(id) { task in
             task.remote = removed ? .deleted : .uncertain
             var note =
                 removed
                 ? "Stopped. OpenAI’s session is deleted. Partial results kept."
-                : confirmed
-                    ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
-                    : "Stopped here. Blot couldn’t confirm OpenAI stopped. It may still run and cost money. Stop again to retry."
+                : !reached
+                    ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
+                    : confirmed
+                        ? "Stopped. Blot couldn’t delete OpenAI’s session. Stop again to retry."
+                        : "Stopped here. Blot couldn’t confirm OpenAI stopped. It may still run and cost money. Stop again to retry."
             if unsaved > 0 { note += " " + String(unsaved) + " file(s) could not be saved." }
             task.note = note
         }

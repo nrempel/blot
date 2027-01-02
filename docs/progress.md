@@ -6,9 +6,9 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 
 | User goal | Evidence so far | Still to prove |
 | --- | --- | --- |
-| Give Blot a job from my phone | Local drafts survive relaunch. The [signed-out simulator](#isolate-safari-dismissal-after-reaching-openai) reached the real OpenAI login page. [Controlled sign-in](#signed-identity-through-the-offline-sign-in-journey) exercised credential and tool handling. | [Private session](device-checks.md#observe-a-private-session) with an eligible account, followed by [signed iPhone verification](verify-sign-in.md) of callback, plan consent, model list, streaming, a tool result and revocation. |
-| Change direction without losing other work | [Two controlled streams](#preserve-model-and-delivery-history-when-steering) exercised a correction, sibling completion and interruption recovery. | [Live steering](device-checks.md#foreground-work), cancellation and usage recovery. |
-| Get an answer I can check | [Anonymous GitHub reads](#keep-the-question-with-a-public-investigation) returned real commits and pull request associations. A [signed-out review](#start-return-checks-without-a-model-response) saved real commits, preserved a draft and found later changes while a different channel stayed open. | Send selected evidence with a live grant and verify citations, limitations and recovery from partial results. Private account connections remain separate. |
+| Give Blot a job from my phone | Local drafts survive relaunch. The [live Simulator baseline](#live-chatgpt-sign-in-and-agent-loop-on-simulator) verified the browser callback and plan consent. The follow-up bench run (`b5cb221`, iOS 27.0, Xcode 26.6) verified sign-in survival across rebuild/reinstall, session renewal, model discovery, a streamed answer and a local clock tool round trip (within 2s of `date -u`). | [Signed iPhone verification](verify-sign-in.md#part-b-physical-iphone) of the Safari IPv4 loopback callback, plan consent, model discovery, streaming, a tool result, Keychain persistence across force-quit/reboot and revocation. |
+| Change direction without losing other work | [Two controlled streams](#preserve-model-and-delivery-history-when-steering) exercised a correction, sibling completion and interruption recovery. The live Simulator bench (`b5cb221`) verified mid-answer Stop via the pinned composer button (`Stopped locally`) and targeted **Reply** steering across two workers (`revision-restored`). | Review retry on a live plan, auto-resume after a mid-stream network drop (skipped on the remote Mac) and usage-limit recovery. |
+| Get an answer I can check | [Anonymous GitHub reads](#keep-the-question-with-a-public-investigation) returned real commits and pull request associations. A [signed-out review](#start-return-checks-without-a-model-response) saved real commits, preserved a draft and found later changes. The live Simulator bench (`b5cb221`) saw `GitHub allows more checks at 2:58 PM.` and `Use pasted changes instead` on the rate-limited shared IP. | Verify a live cited answer with working commit/PR links, no invented items and honest partial-vs-empty labeling. Private account connections remain separate. |
 | Leave a responsibility with Blot | Channel briefs, local follow-ups and [public checks on return](#opt-in-return-checks) are implemented. A [private browser experiment](#recover-two-isolated-browsers-after-the-listener-process-exits) recovers isolated snapshots and supports [manual scrolling](#choose-a-screen-in-a-paused-browser). A [background refresh handler](#ask-ios-for-a-public-history-refresh) fetched real public commits on Linux. Two [independent public reads](#recover-two-results-without-the-original-containers) saved evidence after the Swift clients and host listener exited. | Verify on a real private network and iPhone. Interactive computers, signed-in browser handoff, unattended AI work, approved remote writes and private sync remain open. |
 | Rely on the interface every day | [Reviewed captures](../README.md) and local state tests cover selected flows. | [Accessibility and continuity](device-checks.md#local-behavior) on device, plus one batched review of outstanding visual changes. |
 
@@ -1046,6 +1046,12 @@ The portable suite, parsing and strict lint passed. Tested the existing primary 
 Save an explicit model selection in the local account workspace. Reconcile it with each fresh catalog. When a chosen model disappears, hold new requests in both composers and offer the listed alternatives. Existing workers retain their captured choice. First use still defaults to the first listed model.
 
 Local suite and strict lint passed. Tested relaunch, removal, rejected invalid choices, no fallback dispatch, account isolation and changing the saved choice. The [native review](device-checks.md#plan-acknowledgement-and-model-choice) requires an eligible plan.
+
+## Auto model and reasoning effort
+
+Auto is the default for new channels. It uses the account’s discovered models and the local request kind and size to select effort. A manual model choice is saved per channel; existing workspace-wide choices carry over to existing channels. Review activity shows the requested model and effort and says when Auto used the discovered default. The limit banner distinguishes a Blot or plan limit without claiming a quota or reset time. See [the guide](guide.md#send-and-steer) and OpenAI’s [model discovery](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) and [error recovery](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery).
+
+Portable verification covers routing, request payloads, missing models, local persistence, receipts, documented limit errors, and the one-time retry for an explicit pre-stream reasoning rejection. That retry removes only the reasoning field and records “effort not supported.” Live inference and the picker and receipt layout still need an eligible account and native visual review.
 
 ## Isolate Safari dismissal after reaching OpenAI
 
@@ -2160,6 +2166,15 @@ Documentation only. No app code, capability or provider was added or enabled.
 - `Tests/Delegation.py` checks the link, required sections, official sources and that no app source names a hosted provider. `scripts/test.sh` passed on Linux.
 - Still unverified: every provider capability and cost in practice, a phone-suitable provider authorization flow, lightweight VM isolation on a Mac, function-tool browser control on the plan route, transferring a ChatGPT credential to a person-controlled runtime, and OpenAI's position on remote runtimes. No account, key or paid service was used. No macOS build or simulator run was needed because no app file changed.
 
+## Product, architecture and roadmap alignment for Agents API delegation
+
+Documentation only. No app code or provider integration was changed or enabled.
+
+- Updated [PRODUCT.md](../PRODUCT.md) with a **Two accounts, one app** section separating Sign in with ChatGPT (required, user's plan pays) from the optional user-owned OpenAI API key (user's API org pays, in progress), rewrote Milestones 3 and 4 around the Agents API hosted VM/browser, scheduled automations, vault-backed connectors and opt-in proactive chiefs, and dropped optional Mac execution.
+- Updated [ARCHITECTURE.md](../ARCHITECTURE.md) with the Agents API path, device-local Keychain API key rules, open/foreground/background-refresh reconciliation (noting alerts may be late without a webhook receiver), swappable environment boundary (Cloudflare as a later optional provider), and vault-backed background connectors, and marked the earlier paired-Mac / third-party-sandbox runner direction in `docs/delegation.md` and `Host/README.md` as superseded.
+- Added [ROADMAP.md](../ROADMAP.md) (Now / Next / Later) with one link from [README.md](../README.md), added the vault path for background jobs to [docs/connectors-plan.md](connectors-plan.md), and added the 2027-01-01 addendum to [docs/research/platform-2027.md](research/platform-2027.md).
+- Hosted VM/browser, scheduled automations and vaults remain in progress and unverified on device.
+
 ## Agent-browser UX research for hosted VM and browser jobs
 
 Documentation only. Added [agent-browser UX research](research/agent-browser-ux.md) studying ChatGPT agent / Work and Operator history, Perplexity Comet (desktop and iOS), Claude computer use / Claude in Chrome, Manus (web and iOS), Google Project Mariner / Gemini Agent / Chrome auto browse, Opera Neon, and Devin-style async agents across remote visibility, approvals, takeover/handback, interruption/resume, notifications, failure honesty, cost display, and mobile surfaces. Ends with 12 iPhone UI recommendations aligned with [the design plan](design.md). Verified via official docs, release notes, App Store listings, issue trackers, and published reviews on 2027-01-01; direct on-device competitor testing, OpenAI Agents API mobile takeover transport, zero-server iOS push delivery, and live sandbox bot-block/cost rates remain unverified.
@@ -2169,6 +2184,27 @@ Documentation only. Added [agent-browser UX research](research/agent-browser-ux.
 Added a [Milestone 1 sign-in runbook](verify-sign-in.md) for a contributor's own eligible ChatGPT account. It runs first in the private Simulator session and then on a signed iPhone. It covers the callback, plan consent, model discovery, one streamed response, the local clock tool, revocation and usage-limit recovery. It also asks for screenshots of two screens that need a signed-in plan: **Review retry** at default size, the largest text size and dark mode, and the plan-pause banner. The steps were compared with OpenAI's current pages on sign-in, limitations, errors, models and sessions. [Device checks](device-checks.md) now form seven ordered groups. Each group has one setup, an estimate and rows in a results table. No check was removed.
 
 Tests/DeviceChecks.py checks four things. Every earlier check is still present. The results table matches the walkthrough. Links into both pages resolve. The runbook names only milestones and options the launcher supports. This change is documentation only and used no account, so nothing in the runbook has been verified yet.
+
+## Live ChatGPT sign-in and agent loop on Simulator
+
+Revision `ddefce5`, 2027-01-01. Ran [verify-sign-in.md](verify-sign-in.md) Part A in the dedicated `Blot Sign-In` Simulator (`iOS 27.0`, `Xcode 26.6` build `17F113`) with the maintainer signing in directly on the desktop. Kept under 10 plan requests total, using fictional prompts only.
+
+- **Verified on Simulator (live ChatGPT plan):**
+  - Fresh browser callback and plan grant (`--verify-connection` observed `callback`, `browser-closed`, `plan-granted`, `models-loaded`, `plan-connected`).
+  - Account-specific model discovery: 9 eligible models listed under **Options → Using ChatGPT plan** (`GPT-6.3-Astra` selected by default).
+  - Streamed response (`text-delta`, `answer-complete`, `answer-restored`) with visible token streaming.
+  - Local device clock tool round trip (`clock-round-trip`, `Review activity` receipt, returned UTC time matched `date -u` within 1 second).
+  - Relaunch persistence (`--verify-session` relaunch opened signed in with no browser, observed `models-loaded`, and restored prior conversation history; see `docs/verify-sign-in-restored.png`).
+  - End-to-end agent loop: two concurrent fictional workers ran simultaneously, and steering one worker with a targeted **Reply** follow-up produced a revised answer (`revision-restored`).
+- **Observed issues / limitations:**
+  - **Mid-stream Stop / Review retry (A7):** While tokens stream rapidly, the `Writing` card and its `Stop` button sit at the bottom of the scrolling transcript and continuously scroll off-screen, making `Stop` very difficult to tap mid-stream. Tapping the `Working` row in **Work and results** also returns to the scrolling transcript rather than offering a pinned `Stop` control. Because `Stop` could not be reliably tapped mid-stream, **Review retry** screenshots were not captured.
+  - **Public GitHub investigation (`nrempel/blot`):** Triggering **Connections and context → Public GitHub** for `nrempel/blot` hit unauthenticated GitHub API rate limiting on the shared VM IP. Blot handled the failure cleanly, showing `Couldn’t check nrempel/blot` and `GitHub limited access. Try later or paste changes.` with recovery actions (`Check the same dates`, `Change source or dates`, `Dismiss check`).
+- **Not observed / skipped:**
+  - A1 (cancel keeps draft) was skipped during the interactive sign-in.
+  - A8 `session-renewed` (not due within the <1h window).
+  - A9 usage-limit plan-pause banner (not triggered; did not exhaust allowance).
+  - A10/A11 sign-out, revocation, and simulator erase were intentionally skipped to preserve the signed-in `Blot Sign-In` simulator as Blot's live test bench.
+- **Still requires a physical iPhone (Part B):** on-device Safari IPv4 loopback callback without custom scheme, on-device Keychain persistence across force-quit and reboot, on-device revocation, and real-device accessibility/VoiceOver checks.
 
 ## Keep Stop reachable while an answer streams
 The composer keeps **Stop answer** in reach while Blot writes, preserves the unsent draft and stops auto-following when you scroll up.
@@ -2210,6 +2246,16 @@ Verified on Linux with Swift 6.1.2: `scripts/test.sh` including the new `Tests/S
 
 Unverified: the Xcode build, Keychain behavior, the share extension and citation links on an iPhone or Simulator. No view changed, so no simulator tour was run. `Blot/GitHubConnection.swift` was read in its open proposal and left unchanged.
 
+## Read Calendar and Reminders when asked
+
+The model can call two read-only tools, `calendar_events(start, end, calendars?)` and `reminders(list?, due_before?, include_completed)`. Both are off for every channel. The first request stops on an inline card that names what is read and sent to OpenAI. The person chooses calendars or lists there, which is the only place the iOS prompt can appear, and then confirms the usual retry review. Channel details can change the choice or turn it off. A read covers at most 31 days and 50 items, leaves out notes, guests and links, runs text through `Untrusted.visible`, labels rows as untrusted evidence and leaves a receipt without event text in **Review activity**. One read may follow a clock reading so the model can learn the date first. The clock returns UTC with the phone’s local time, UTC offset and IANA time zone, so day ranges use the local day; a portable check covers 22:30 local, where the UTC day has already changed. A result already read is held if access is turned off before it is sent, day-only reminders are overdue after their day ends, and canceled events are left out. Nothing writes to EventKit.
+
+Verified: `scripts/test.sh` with the new `Tests/DeviceDataChecks.swift` and `WorkerChecks.checkDeviceData`, strict swift-format lint, the unsigned simulator build and a local Simulator review of `--tour --device-data-tour` at default text, largest text and dark mode using fictional records.
+
+Unverified: the iOS Calendar and Reminders permission prompts and a real EventKit read, on a device or Simulator, and a live model choosing the tools. The fictional tour finishes locally and makes no model request.
+
+Visual checks to keep: the consent card in a channel and in the thread, the chooser sheet, the **Review activity** receipt and **Channel details → Calendar and Reminders**.
+
 ## Open a channel from Shortcuts or Spotlight
 
 Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only prepares a draft; a displaced text draft stays in Saved drafts and a worker reply stays with the worker. What Needs Me uses the existing Channels filter and reports counts only. Spotlight uses a protected local index with channel names and a generic label, not conversation or draft contents.
@@ -2217,6 +2263,27 @@ Added Ask Blot in Channel, Open Channel and What Needs Me. The Ask route only pr
 Verified on macOS: `scripts/test.sh`, strict Swift lint for the new sources and the unsigned generic iOS Simulator build. Portable checks covered channel lookup and routing, archived and missing channels, draft preservation and relaunch, attachment refusal, count-only summaries and the Spotlight projection. The built app contained three foreground intents and six shortcut phrases.
 
 Visually checked on the iPhone 17 Simulator (iOS 26.5) using the [fictional launch routes](tours.md#local): Travel opens with its unsent composer draft, and Channels opens with Needs you on and the fictional blocked item visible. Siri recognition, the live Shortcuts handoff, Spotlight indexing and tapping a system search result remain unverified; the tour does not donate fictional channels.
+
+## Persistence reliability and large-workspace performance
+
+Hardened local archive recovery in `Blot/Storage.swift` and optimized large-workspace launch, channel switching, scrolling and typing latency across `Blot/Storage.swift`, `Blot/Workspace.swift`, `Blot/Store.swift`, `Blot/Blot.swift` and `Blot/Channels.swift`.
+
+- **Corruption recovery & backups:** `Archive.loadRecovering` recovers intact channels when a page file or `workspace.json` is truncated or contains invalid JSON, falling back to `workspace.json.backup`, rebuilding channels from surviving `.pages/*.json` files, or salvaging complete channel objects from truncated legacy single-file archives. Every file that recovery is about to replace (a damaged page, the index that still named it, a damaged backup index) is first copied to a `.corrupt` file beside the index. If that copy cannot be written, the load fails and nothing is replaced. Identical bytes are kept once, so repeated launches cannot fill the disk. Recovery removes only what `Workspace.restore()` would reject and never sweeps unreferenced pages; only a clean load does.
+- **Unreadable is not damaged:** Only a page that fails to decode counts as damage. Any other failed read of an existing file, for example a protected file while the device is locked, fails the load and changes nothing. If it happens later while reading deferred history, the channel shows what could be read, a save that would replace the unread pages fails, and the next save merges with the pages on disk once they can be read.
+- **Schema migration, atomic writes & low disk space:** Legacy v0/v1 archives omitting newer optional or default fields (including `Turn` and `Worker` defaults) migrate cleanly. A newer index, workspace version or backup index is refused before recovery can write. Index and page writes use `.atomic` and `.completeFileProtection`, clean up newly staged pages on failure, and keep the last committed index and pages intact under simulated `CocoaError.fileWriteOutOfSpace`.
+- **Large-workspace performance:** Added per-channel index summaries and deferred history. When the index names more than 64 pages (2,048 turns), a channel whose summary proves it quiet keeps its turns on disk. `Channel.turns` is a `History` property wrapper: reading deferred turns loads them, so search, reminders, export, delete and every other reader see the whole channel, and a save keeps the committed pages of any channel that is still deferred. The selected channel and any channel with unread results, working, blocked or paused tasks, a reply target, follow-ups, a repository check or a browser job load at launch, as does every channel of an index written before summaries existed. Launch, the sidebar, previews and streaming updates use `liveTurns` and never load deferred history. The cached preview holds only the last line of history, so a draft or notice that no longer exists is never shown. Also cached the `Store` selected-index lookup, added a direct `$store.draft` binding, an `Equatable` transcript view (`TranscriptTurns`), and a fast prefix check before recurring-reminder parsing on each keystroke.
+- **Cut characters and taken-back requests:** an index cut inside a multi-byte character is recovered from the backup instead of locking the workspace, and text nested too deeply is still refused without writing. A request added to a partly read channel, saved and then removed stays removed.
+- **Storage checks alone:** after `scripts/test.sh` has built `.build/check`, `.build/check --storage` reruns only the storage suites.
+- **Local macOS benchmark (`./scripts/benchmark.sh --channels 200 --turns 2500`, 1,000,000 messages):**
+  - Cold launch (`Store.init`): 9,950.36 ms → 57.93 ms (~172x faster)
+  - Cold launch (`Archive.load`, eager): 10,773.56 ms → 3,001.63 ms (~3.6x faster)
+  - Sidebar + 200 previews: avg 416.05 ms → 1.49 ms (~279x faster)
+  - Channel switch (`Store.open`): avg 61.46 ms → 24.00 ms (~2.6x faster)
+  - Scroll anchor update: avg 0.31 ms → 0.04 ms (~7.8x faster)
+  - Composer keystroke: avg 4.18 ms → 0.46 ms (~9.1x faster)
+  - Draft autosave checkpoint: avg 62.36 ms → 12.07 ms (~5.2x faster)
+- **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
+- **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
 
 ## Exercise inference flows without an account
 
@@ -2233,6 +2300,14 @@ Local scripts/test.sh passed. The unsigned Debug simulator and Release device bu
 On that iOS 27.0 simulator the calendar prompt did not appear in two attempts, and Blot showed its access-denied message in one. The cause is unknown. Check the prompt on an iPhone running iOS 27.
 
 Still unverified: signing, archive validation, Xcode's privacy report, App Store Connect's handling of the encryption key, and the review notes against a live ChatGPT sign-in. Blot needs an in-app privacy policy link, a published policy and a review account before App Store review. Confirm OpenAI's retention terms for ChatGPT plan requests before submitting the privacy answers.
+
+## Review a write before it is sent (gated, stubbed only)
+
+Added a generic decision record for actions outside Blot, an inline card and two GitHub adapters: open a pull request and post an issue or pull request comment. The capability is off in every build. No write-capable connection, registration or credential exists, nothing in the app creates a decision, and investigations remain read-only. A Debug-only stand-in behind `--tour --write-tour` answers from memory for review. Its completed card says nothing was created and offers no link.
+
+- Verified with `scripts/test.sh` against stubbed HTTP: approve, decline, edit then approve with the stale approval ignored, access revoked between approval and the request, another account or repository offered instead, a timeout followed by reconciliation that finds the result or confirms its absence without a second `POST`, three simultaneous taps plus one during flight, relaunch after approval and relaunch during flight from the saved archive, a failed save before sending, refusals, ambiguous success answers, a correction withdrawing its decision, the gate being off and the credential staying out of the saved workspace.
+- Verified locally in the iPhone 17 Simulator with Xcode’s unsigned build, signed out, fictional data: `xcodebuild build-for-testing`, and `testWriteApproval`, `testUnconfirmedWriteIsChecked`, `testWriteIsOffWithoutConnection` and `testWriteApprovalAtLargestTextSize`, which reaches all three actions at the largest accessibility size. Looked at the card pending, edited, completed, unconfirmed and gated off in light mode, pending in dark mode and at the largest accessibility size. No hosted tour.
+- Unverified: any real GitHub request or response, real authorization, revocation and organization policy, Keychain storage for a write grant, two devices acting on one decision, VoiceOver focus order on a device, Reduce Motion and Increase Contrast. Nothing yet proposes a decision from a model response. That needs its own tool definition and review.
 
 ## Accessibility pass on main screens
 

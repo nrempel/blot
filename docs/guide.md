@@ -58,7 +58,11 @@ You can also search for a channel name in iPhone Search (Spotlight) and tap its 
 
 ## Send and steer
 
-Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. Blot defaults to the first model listed for your account. Choose another from **… → Model**. Blot remembers that choice for this workspace on this iPhone. If the model disappears from your account, choose a replacement before sending. Your draft stays put. Switching models leaves active requests on their original model.
+Sign in and explicitly allow use of your eligible ChatGPT plan. If you signed in without granting access, choose **Enable ChatGPT plan** in the composer or channel details. **Options → Using ChatGPT plan → Model** defaults to **Auto**. Choose a specific model to use it with its default effort in this channel, or switch back to Auto. If your saved model disappears, choose Auto or another model before sending. Your draft stays put, and switching models leaves active requests on their original choice.
+
+**How Auto picks.** Blot uses only the models discovered for the signed-in account, in the order returned by [OpenAI’s model discovery](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference). It counts the characters in the outgoing prompt and included context, including any writing preference. Independent reviews, worker replies with earlier instructions, requests allowed two local tool reads, web searches, and GitHub investigations use high effort, as does any request with at least 8,000 characters. Other requests with 2,000–7,999 characters use medium effort; shorter requests use low effort. Low effort prefers the first model whose name or identifier includes “mini,” “nano,” or “fast” as a distinct word. Other requests prefer the first model without one of those words. If that type isn’t listed, Blot uses the first listed model and says so in **Review activity**. The answer’s activity shows which model and effort Blot requested. Auto does not make a separate model call to decide.
+
+OpenAI’s ChatGPT-plan catalog does not document reasoning support per model. If OpenAI rejects the reasoning field by name before the first stream opens, Blot can send the same request once without that field. **Review activity** then says **effort not supported**. Blot does not make this retry once a stream has opened or a tool has run.
 
 | When you want to… | Try this |
 | --- | --- |
@@ -117,7 +121,7 @@ Once the first model is ready for a workspace, tap **Got it**. Open **… → Ma
 
 If OpenAI temporarily limits sign-in or session renewals, wait for the suggested time before trying again. Your draft stays on the phone. A renewal delay leaves the account connected. If OpenAI gives Blot a time to try renewing again, the channel and worker composers show it. Keep writing while you wait. New drafts stay editable and retries are unavailable for that account, even after reopening. You can still stop active work. When the notice disappears, choose **Reload ChatGPT models** if needed, then send your draft or review a blocked task when you’re ready. Blot won’t resend it automatically.
 
-When Blot shows **Usage limit reached**, it pauses new requests across the account and keeps your draft. The limit may be your ChatGPT plan’s or one set for Blot. On Plus, the five-hour limit is shared with every app that uses your plan. Choose **Manage usage** to review it in [ChatGPT usage](https://chatgpt.com/settings/usage). Blot can’t tell when a limit resets. If OpenAI asks Blot to wait, both composers show the earliest time to try again. That time does not guarantee more usage. You can keep editing drafts. When **Resume requests** appears, choose it when ready. Resuming leaves drafts and interrupted tasks untouched.
+When Blot shows **Usage limit reached**, it pauses new requests across the account and keeps your draft. As [OpenAI’s recovery guide](https://developers.openai.com/siwc/token-sharing-open-source/errors-and-recovery) explains, the limit may be your ChatGPT plan’s or one set for Blot. On Plus, the five-hour limit is shared with every app that uses your plan. Choose **Manage usage** to review it in [ChatGPT usage](https://chatgpt.com/settings/usage). Blot can’t tell when a limit resets. If OpenAI supplies a valid HTTP `Retry-After` header, both composers show the earliest time to try again, not a reset or a guarantee of more usage. Otherwise no time is shown. You can keep editing drafts. When **Resume requests** appears, choose it when ready. Resuming leaves drafts and interrupted tasks untouched.
 
 If you stop during account checks, **Stopped before sending to OpenAI** means the instruction stayed on your phone. Once Blot hands a request to the network, delivery can be uncertain until OpenAI responds. Reopening Blot never resends an interrupted instruction.
 
@@ -151,7 +155,7 @@ For a longer check, try “Use the calculator to add 12.50 and 7.50, work out 8.
 
 A tool call can use a second request on your plan. If there's no calculation in the assignment, treat the numbers as an ordinary model answer.
 
-For a question that needs two checks, try “Read the UTC clock, then use the calculator to work out how many minutes remain until 18:00 UTC tomorrow.” Open **Review before sending** and turn on **Allow a second device check**. This lets each worker call the clock or calculator up to twice in sequence. Each result goes back to ChatGPT, so this can use up to three requests per worker or six with an independent review. The model may use fewer. Expand the assignment to see each result in order. The switch applies only to this send. Replies and retries go back to one check per worker.
+For a question that needs two checks, try “Read the clock, then use the calculator to work out how many minutes remain until 18:00 UTC tomorrow.” Open **Review before sending** and turn on **Allow a second device check**. This lets each worker call the clock or calculator up to twice in sequence. Each result goes back to ChatGPT, so this can use up to three requests per worker or six with an independent review. The model may use fewer. Expand the assignment to see each result in order. The switch applies only to this send. Replies and retries go back to one check per worker.
 
 If the connection drops, open the thread. **Device result kept on this iPhone** means the tool ran locally and Blot held its result. The initial request may still count toward usage. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
 
@@ -372,6 +376,8 @@ The alert repeats every week even if nothing changed. It takes a tap to review t
 
 Repeating keeps the same **Use in replies** setting. Turn on **Alert on future dates** to request one alert for the next date each time you mark an occurrence complete. This starts off. It leaves any alert on the current date unchanged. Review scheduled alerts under **Reminders**. If you complete a follow-up late, skipped dates get no alerts. A denied notification request leaves the follow-up in your brief.
 
+**Ask about your week.** Ask “What’s on my week?” or “Which reminders are overdue?” in a channel. The first time, Blot stops and shows what it would read and send to OpenAI. Tap **Choose calendars** or **Choose lists**, switch on the ones this channel may read, then **Allow** and confirm the retry. Blot only reads. Change or turn this off in **Channel details → Calendar and Reminders**.
+
 Calendar events are separate. Imported Calendar events can’t repeat in Blot. Changing a copy’s start time removes its end time and leaves Calendar unchanged.
 
 If you edit, reschedule, complete or delete a follow-up after using **Prepare** or **Plan together** in its channel, tap **Follow-ups changed · Review draft**. Compare your text with a fresh draft based on the remaining open items. Choose **Keep my wording** to keep your edits and detach the draft from those follow-ups, or **Replace draft with this text** to use the updated version. Neither choice sends the draft. Cancel leaves the review pending.
@@ -385,6 +391,22 @@ If you wrote a question in the share sheet, it becomes your editable draft. When
 In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight, choose **Include selected passage** for just those words. A selection can span up to 16 neighboring paragraphs or section headings in one article, or in the main section of a page without an article. If it crosses a form or hidden section, Blot skips the passage. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
+
+## Review before anything is published
+
+**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+
+When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+
+| Choice | What happens |
+| --- | --- |
+| **Open PR** or **Post comment** | Approves the text on screen once. Blot checks access again, then sends one request. |
+| **Edit** | Changes the title or text. The destination and account are fixed. An edited card needs its own decision. |
+| **Decline** | Closes the decision. Nothing is sent. |
+
+Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
+
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
 ## Review or share a result
 

@@ -362,10 +362,6 @@ struct Conversation: View {
                                 }
                             } else if store.testServerMode && !store.models.isEmpty {
                                 PlanModelMenu()
-                            } else if !store.models.isEmpty {
-                                Picker("Model", selection: $store.model) {
-                                    ForEach(store.models) { Text($0.displayName).tag($0.slug) }
-                                }
                             }
                         } label: {
                             Label("Options", systemImage: "ellipsis")
@@ -543,7 +539,7 @@ struct Conversation: View {
             } message: { consent in
                 Text(
                     "OpenAI receives only this question from your workspace. Search queries may go to external providers. Uses your ChatGPT plan if supported.\n\n"
-                        + consent.account + " · " + consent.model + "\n\n" + consent.draft.text)
+                        + consent.account + " · " + consent.model.label + "\n\n" + consent.draft.text)
             }
     }
 
@@ -1155,6 +1151,66 @@ struct Conversation: View {
         let count: Int
     }
 
+    private struct TranscriptTurns: View, Equatable {
+        let channelID: UUID
+        let turns: [Turn]
+        let writes: [WriteProposal]
+        let expanded: Set<UUID>
+        let keep: (BriefItem) -> Void
+        let followUp: (AnswerCapture) -> Void
+        let remind: (Turn) -> Void
+        let showSource: (ResultLink) -> Void
+        let edit: (Worker) -> Void
+        let toggleExpanded: (UUID, Bool) -> Void
+        let reply: (Worker) -> Void
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
+                lhs.writes == rhs.writes, lhs.turns.count == rhs.turns.count
+            else { return false }
+            if lhs.turns.isEmpty { return true }
+            let sameBuffer = lhs.turns.withUnsafeBufferPointer { a in
+                rhs.turns.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+            }
+            return sameBuffer || lhs.turns == rhs.turns
+        }
+
+        /// The decisions that belong under one request, or the ones with no request left to sit under.
+        private func reviews(_ items: [WriteProposal]) -> some View {
+            ForEach(items) { item in
+                WriteReview(item: item).padding(.horizontal, 20).id(item.id)
+            }
+        }
+
+        var body: some View {
+            LazyVStack(alignment: .leading, spacing: 26) {
+                ForEach(turns) { turn in
+                    Assignment(
+                        turn: turn,
+                        keep: keep,
+                        followUp: followUp,
+                        remind: { remind(turn) },
+                        showSource: showSource,
+                        edit: edit,
+                        expanded: Binding(
+                            get: { expanded.contains(turn.id) },
+                            set: { toggleExpanded(turn.id, $0) })
+                    ) { worker in
+                        reply(worker)
+                    }
+                    .padding(.horizontal, 20)
+                    .id(turn.id)
+                    if !writes.isEmpty { reviews(writes.filter { $0.origin == turn.id }) }
+                }
+                if !writes.isEmpty {
+                    let known = Set(turns.map(\.id))
+                    reviews(writes.filter { $0.origin.map(known.contains) != true })
+                }
+                Color.clear.frame(height: 16)
+            }.scrollTargetLayout().padding(.top, 16)
+        }
+    }
+
     private var timeline: some View {
         let channelID = channel.id
         let latest = channel.turns.last
@@ -1166,72 +1222,64 @@ struct Conversation: View {
                         opening(at: time.date)
                     }.padding(.vertical, 16).id(channel.id)
                 } else {
-                    LazyVStack(alignment: .leading, spacing: 26) {
-                        ForEach(channel.turns) { turn in
-                            Assignment(
-                                turn: turn,
-                                keep: { item in
-                                    focused = false
-                                    capture = Capture(channel: channel.id, draft: nil, item: item)
-                                },
-                                followUp: { selection in
-                                    focused = false
-                                    answerCapture = selection
-                                },
-                                remind: {
-                                    focused = false
-                                    reminderRequest = turn
-                                },
-                                showSource: { link in
-                                    guard store.state.reviewed(link, in: channel.id) != nil else { return }
-                                    store.open(link.channel)
-                                    destination = link.turn
-                                },
-                                edit: { worker in
-                                    if store.channel.editCopy(worker.id) {
-                                        store.save()
-                                        focused = true
-                                    } else {
-                                        store.issue = "Finish your draft first. It hasn’t been replaced."
-                                    }
-                                },
-                                expanded: Binding(
-                                    get: { expanded.contains(turn.id) },
-                                    set: { open in
-                                        withAnimation(reduceMotion ? nil : .snappy) {
-                                            if open {
-                                                expanded.insert(turn.id)
-                                            } else {
-                                                expanded.remove(turn.id)
-                                            }
-                                        }
-                                    })
-                            ) { worker in
-                                guard
-                                    channel.passage == nil && !channel.includeSource
-                                        && channel.reference == nil
-                                        && channel.parallelReview != true
-                                else {
-                                    store.issue =
-                                        "Remove the draft source before replying. Replies use the original evidence."
-                                    return
-                                }
-                                store.channel.address(worker.id)
+                    TranscriptTurns(
+                        channelID: channel.id,
+                        turns: channel.turns,
+                        writes: channel.writes ?? [],
+                        expanded: expanded,
+                        keep: { item in
+                            focused = false
+                            capture = Capture(channel: channel.id, draft: nil, item: item)
+                        },
+                        followUp: { selection in
+                            focused = false
+                            answerCapture = selection
+                        },
+                        remind: { turn in
+                            focused = false
+                            reminderRequest = turn
+                        },
+                        showSource: { link in
+                            guard store.state.reviewed(link, in: channel.id) != nil else { return }
+                            store.open(link.channel)
+                            destination = link.turn
+                        },
+                        edit: { worker in
+                            if store.channel.editCopy(worker.id) {
+                                store.save()
                                 focused = true
+                            } else {
+                                store.issue = "Finish your draft first. It hasn’t been replaced."
                             }
-                            .padding(.horizontal, 20)
-                            .id(turn.id)
+                        },
+                        toggleExpanded: { id, open in
+                            withAnimation(reduceMotion ? nil : .snappy) {
+                                if open { expanded.insert(id) } else { expanded.remove(id) }
+                            }
+                        },
+                        reply: { worker in
+                            let current = store.channel
+                            guard
+                                current.passage == nil && !current.includeSource
+                                    && current.reference == nil
+                                    && current.parallelReview != true
+                            else {
+                                store.issue =
+                                    "Remove the draft source before replying. Replies use the original evidence."
+                                return
+                            }
+                            store.channel.address(worker.id)
+                            focused = true
                         }
-                        ComputerTasks(channel: channel).padding(.horizontal, 20)
-                        Color.clear.frame(height: 16)
-                    }.scrollTargetLayout().padding(.top, 16)
+                    ).equatable()
+                    ComputerTasks(channel: channel).padding(.horizontal, 20).padding(.bottom, 16)
                 }
             }
             .accessibilityIdentifier("conversation-transcript")
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition($position, anchor: .top)
             .onChange(of: position.viewID(type: UUID.self)) { _, id in
-                if let id, channel.turns.contains(where: { $0.id == id }) { store.channel.anchor = id }
+                if let id, !channel.turns.isEmpty, id != channel.id { store.setAnchor(id) }
             }
             .onChange(of: channel.id, initial: true) { _, _ in
                 focused = false
@@ -1777,7 +1825,7 @@ struct Conversation: View {
                 if !store.tour && channel.target == nil { contextActions }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
-                    text: $store.channel.draft, axis: .vertical
+                    text: $store.draft, axis: .vertical
                 )
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12
@@ -2025,11 +2073,20 @@ struct PlanModelMenu: View {
             if store.needsModelChoice {
                 Text("Your saved model isn’t listed for this account.")
             }
+            Button {
+                store.chooseModel(nil)
+            } label: {
+                if store.channel.selectedModel == nil {
+                    Label("Auto", systemImage: "checkmark")
+                } else {
+                    Text("Auto")
+                }
+            }
             ForEach(store.models) { choice in
                 Button {
                     store.chooseModel(choice.slug)
                 } label: {
-                    if choice.slug == store.model {
+                    if choice.slug == store.channel.selectedModel {
                         Label(choice.displayName, systemImage: "checkmark")
                     } else {
                         Text(choice.displayName)
@@ -2041,7 +2098,8 @@ struct PlanModelMenu: View {
                 Label("Choose another model", systemImage: "arrow.triangle.2.circlepath")
                     .frame(minHeight: 44)
             } else {
-                let name = store.models.first { $0.slug == store.model }?.displayName ?? store.model
+                let name =
+                    store.models.first { $0.slug == store.channel.selectedModel }?.displayName ?? "Auto"
                 Label("Model · " + name, systemImage: "cpu")
             }
         }

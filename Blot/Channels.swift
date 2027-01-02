@@ -114,6 +114,12 @@ struct Channels: View {
             .navigationTitle("Channels").searchable(
                 text: $query, prompt: needs ? "Find a task or status" : "Find a channel or answer"
             )
+            .onChange(of: query) { _, value in
+                if !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    // Search reads only channels that allow it. Load those once, before typing continues.
+                    store.ensureChannelsLoaded(where: \.allowsSidebarSearch)
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
@@ -1147,6 +1153,7 @@ struct Details: View {
                 notifications
                 preferenceSettings
             }
+            if store.channel.archived != true { DeviceDataSettings() }
             history
             contextSettings
             connections
@@ -1204,7 +1211,7 @@ struct Details: View {
                     }
                 }
                 .confirmationDialog(
-                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them.",
+                    "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them. Your OpenAI API key stays on this iPhone. Remove it under Use a computer.",
                     isPresented: $signOut,
                     titleVisibility: .visible
                 ) {

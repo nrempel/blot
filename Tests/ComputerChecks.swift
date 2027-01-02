@@ -20,6 +20,7 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
     private var log = [Sent]()
     private var handler: (Sent) throws -> AgentsResponse = { _ in AgentsResponse(status: 500) }
     private var stream = [String]()
+    private var gate: (@Sendable (Sent) async -> Void)?
 
     var sent: [Sent] { lock.withLock { log } }
     func answer(_ next: @escaping (Sent) throws -> AgentsResponse) { lock.withLock { handler = next } }
@@ -40,8 +41,12 @@ private final class ScriptedAgents: AgentsTransport, @unchecked Sendable {
         return entry
     }
 
+    /// Holds a request open until the test lets it finish.
+    func hold(_ next: (@Sendable (Sent) async -> Void)?) { lock.withLock { gate = next } }
+
     func send(_ request: URLRequest) async throws -> AgentsResponse {
         let entry = record(request)
+        await lock.withLock { gate }?(entry)
         return try lock.withLock { handler }(entry)
     }
 
@@ -540,4 +545,229 @@ private func demand(_ condition: Bool, _ message: String) {
     lockedKeys.locked = false
     third.computers!.request("Again", in: third.channel.id)
     demand(third.computers!.connected, "key found once Keychain unlocks")
+    try await checkComputerSecurity()
+}
+
+private final class TaskBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: ComputerTask
+    private(set) var readyWithoutEvidence = false
+    init(_ task: ComputerTask) { self.task = task }
+    var current: ComputerTask { lock.withLock { task } }
+    func update(_ change: (inout ComputerTask) -> Void) -> ComputerTask {
+        lock.withLock {
+            change(&task)
+            if task.state == .ready, task.steps.first?.shot == nil { readyWithoutEvidence = true }
+            return task
+        }
+    }
+}
+
+/// One check per finding of the independent security review.
+@MainActor private func checkComputerSecurity() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let agents = ScriptedAgents()
+    let keys = MemoryKeys()
+    try keys.save(ComputerCredential(key: testKey, identity: KeyIdentity()))
+    let store = Store(localFolder: root)
+    store.computerServices = ComputerCenter.Services(
+        keys: keys, transport: agents, files: MemoryFiles(),
+        pause: { _ in try? await Task.sleep(for: .milliseconds(1)) })
+    let computers = store.computers!
+    var calls = [String]()
+    var deleted = false
+    agents.answer { sent in
+        calls.append(sent.method + " " + sent.path)
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions"): return json(session("in_progress"))
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return json([:], status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/items"): return json(["data": [Any](), "has_more": false])
+        case ("GET", "/v1/agents/sessions/asess_1/artifacts"):
+            return json(["data": [Any](), "has_more": false])
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            deleted = true
+            return json(["id": "asess_1", "deleted": true])
+        default: return json([:], status: 500)
+        }
+    }
+
+    // Stop while the create request is in flight, and a second tap on Start.
+    let (opened, open) = AsyncStream<Void>.makeStream()
+    agents.hold { sent in
+        guard sent.method == "POST", sent.path == "/v1/agents/sessions" else { return }
+        for await _ in opened { break }
+    }
+    computers.request("Find the hours", in: store.channel.id)
+    let setup = computers.setup!
+    computers.start(setup)
+    computers.start(setup)
+    demand(store.channel.computerTasks?.count == 1, "a second start adds no task")
+    let id = store.channel.computerTasks![0].id
+    await wait { agents.sent.contains { $0.method == "POST" } }
+    let stopping = Task { await computers.stop(id) }
+    await wait { computers.task(id)?.stopRequested == true }
+    let held = computers.task(id)!
+    demand(
+        held.state == .working && !held.settled && held.session == nil,
+        "stopping, not stopped, before the answer")
+    var notes = [held.note]
+    open.yield()
+    open.finish()
+    while computers.task(id)?.remote != .deleted, notes.count < 4000 {
+        notes.append(computers.task(id)?.note ?? "")
+        try? await Task.sleep(for: .milliseconds(1))
+    }
+    await stopping.value
+    computers.suspend()
+    let stopped = computers.task(id)!
+    demand(stopped.session == "asess_1" && stopped.state == .stopped, "the late session is kept and stopped")
+    demand(stopped.remote == .deleted && deleted, "the late session is deleted")
+    demand(calls.contains("POST /v1/agents/sessions/asess_1/events"), "the late session is cancelled")
+    demand(!notes.contains { $0.contains("Starting") }, "never shows Starting after Stop")
+    demand(
+        !calls.contains { $0.hasSuffix("/events") && $0.hasPrefix("GET") }, "a stopped task is not followed")
+    let creates = agents.sent.filter { $0.method == "POST" && $0.path == "/v1/agents/sessions" }
+    demand(creates.count == 1, "one create request for two starts")
+    demand(
+        creates[0].headers["idempotency-key"] == "create-" + id.uuidString, "idempotency key from the task")
+    demand(
+        (creates[0].body["metadata"] as? [String: Any])?["request_id"] as? String == id.uuidString,
+        "request id kept for reconciliation")
+
+    // Origins are judged as sent, before any cleaning.
+    func origin(_ raw: String) -> ComputerAction {
+        ComputerAction.parse([
+            "type": "computer_use_approval_request", "request_id": "req_o",
+            "request": ["type": "browser_origin_access", "origin": raw],
+        ])!
+    }
+    let unsafe = [
+        "https://example.com\nhttps://evil.example", "https://example.com\u{07}",
+        "https://exa\u{200B}mple.com",
+        "https://example.com\u{202E}", "https://example.com\u{200F}", " https://example.com",
+        "https://user:pw@example.com", "https://user@example.com", "https://example.com:8443\u{200D}",
+        "https://example.com/" + String(repeating: "a", count: 600),
+    ]
+    for raw in unsafe {
+        let action = origin(raw)
+        demand(!action.validOrigin, "unsafe origin is deny-only: " + String(reflecting: raw))
+        demand(
+            ComputerReply.origin(approve: true).event(for: action) == nil, "no approval for an unsafe origin")
+        demand(
+            ComputerReply.origin(approve: false).event(for: action) != nil, "an unsafe origin can be denied")
+        let signIn = ComputerAction.parse([
+            "type": "computer_use_approval_request", "request_id": "req_s",
+            "request": [
+                "type": "browser_authentication", "credential_origin": raw,
+                "fields": [["id": "f1", "label": "Password", "type": "password", "required": true]],
+            ],
+        ])!
+        var task = ComputerTask(prompt: "p")
+        if let shown = signIn.origin {
+            task.decisions.append(.init(origin: shown, approved: true, date: .now))
+        }
+        demand(!signIn.validOrigin, "unsafe sign-in origin is refused")
+        demand(
+            ComputerReply.signIn(option: nil, values: ["f1": "x"]).event(for: signIn) == nil,
+            "nothing is sent to an unsafe sign-in origin")
+    }
+    let ported = origin("https://example.com:8443")
+    demand(
+        ported.validOrigin && ported.origin == "https://example.com:8443",
+        "a port is shown and approved as sent")
+    demand(
+        ComputerReply.origin(approve: true).event(for: ported) != nil,
+        "a plain origin with a port can be approved")
+
+    // Subagent text is not the answer.
+    let sub: [String: Any] = ["id": "turn_s", "subagent_id": "sub_1"]
+    demand(
+        AgentEvent.parse([
+            "type": "agent.session.turn.output_text.delta", "item_id": "i", "delta": "hidden", "turn": sub,
+        ]) == .ignored, "subagent delta ignored")
+    demand(
+        AgentEvent.parse([
+            "type": "agent.session.turn.output_text.done", "item_id": "i", "text": "hidden", "turn": sub,
+        ]) == .ignored, "subagent text ignored")
+    demand(
+        AgentEvent.parse([
+            "type": "agent.session.turn.output_text.delta", "item_id": "i", "delta": "shown",
+            "turn": ["id": "turn_1", "subagent_id": NSNull()],
+        ]) == .delta(item: "i", text: "shown"), "root delta kept")
+    demand(
+        AgentEvent.parse(["type": "agent.session.turn.output_text.done", "item_id": "i", "text": "shown"])
+            == .text(item: "i", text: "shown"), "root text kept")
+
+    // Signing out of ChatGPT leaves the separate API key and its tasks alone.
+    let before = agents.sent.count
+    store.disconnect()
+    demand(keys.current?.key == testKey && computers.connected, "sign-out keeps the API key")
+    demand(agents.sent.count == before, "sign-out cancels nothing on OpenAI")
+
+    // Evidence is saved before a reconciled task becomes Ready.
+    var seed = ComputerTask(prompt: "p")
+    seed.session = "asess_1"
+    seed.creation = .confirmed
+    let box = TaskBox(seed)
+    let scripted = ScriptedAgents()
+    scripted.answer { sent in
+        switch sent.path {
+        case "/v1/agents/sessions/asess_1": return json(session("idle"))
+        case "/v1/agents/sessions/asess_1/turns":
+            return json(["data": [["id": "turn_1", "status": "completed"]]])
+        case "/v1/agents/sessions/asess_1/items":
+            return json([
+                "data": [
+                    [
+                        "id": "item_0", "type": "computer_use_call", "status": "completed",
+                        "turn_id": "turn_1",
+                        "title": "Opened example.com",
+                        "output": [
+                            "type": "computer_screenshot",
+                            "image_url": "data:image/jpeg;base64,"
+                                + Data([0xFF, 0xD8, 0xFF]).base64EncodedString(),
+                        ],
+                    ], message("Open 9 to 5."),
+                ], "has_more": false,
+            ])
+        default: return json(["data": [Any](), "has_more": false])
+        }
+    }
+    let runner = ComputerRunner(
+        api: AgentsAPI(key: testKey, transport: scripted), files: MemoryFiles(),
+        update: { _, change in box.update(change) })
+    await runner.reconcile(seed.id)
+    demand(box.current.state == .ready && box.current.steps.first?.shot != nil, "ready with evidence")
+    demand(!box.readyWithoutEvidence, "never Ready before its evidence is saved")
+
+    // More steps than a card keeps: the kept ones still show their screenshots.
+    var long = ComputerTask(prompt: "p")
+    long.session = "asess_1"
+    long.creation = .confirmed
+    let longBox = TaskBox(long)
+    let shot = "data:image/jpeg;base64," + Data([0xFF, 0xD8, 0xFF]).base64EncodedString()
+    let many: [[String: Any]] = (0..<70).map {
+        [
+            "id": "item_" + String($0), "type": "computer_use_call", "status": "completed",
+            "turn_id": "turn_1", "title": "Step",
+            "output": ["type": "computer_screenshot", "image_url": shot],
+        ]
+    }
+    scripted.answer { sent in
+        switch sent.path {
+        case "/v1/agents/sessions/asess_1": return json(session("idle"))
+        case "/v1/agents/sessions/asess_1/turns":
+            return json(["data": [["id": "turn_1", "status": "completed"]]])
+        case "/v1/agents/sessions/asess_1/items":
+            return json(["data": many + [message("Done.")], "has_more": false])
+        default: return json(["data": [Any](), "has_more": false])
+        }
+    }
+    let longRunner = ComputerRunner(
+        api: AgentsAPI(key: testKey, transport: scripted), files: MemoryFiles(),
+        update: { _, change in longBox.update(change) })
+    await longRunner.reconcile(long.id)
+    let kept = longBox.current.steps
+    demand(kept.count == 60 && kept.allSatisfy { $0.shot != nil }, "screenshots survive the step limit")
 }

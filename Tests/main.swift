@@ -11,6 +11,14 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--loopback-che
     }
 }
 
+// Storage work can rerun its own checks alone: .build/check --storage
+if CommandLine.arguments.contains("--storage") {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    try StorageChecks.run()
+    try StorageChecks.runStore()
+    exit(EXIT_SUCCESS)
+}
+
 func rejects(_ action: () throws -> Void) {
     do {
         try action()
@@ -210,8 +218,13 @@ print("Independent assignment routing passed")
 let clock = [
     "type": "function_call", "namespace": "blot", "name": "utc_now", "arguments": "{}", "call_id": "one",
 ]
-let time = try DeviceCall(output: [clock], round: 0)?.result(now: Date(timeIntervalSince1970: 0))
-assert(time?["call_id"] == "one" && time?["output"] == "1970-01-01T00:00:00Z")
+let time = try DeviceCall(output: [clock], round: 0)?.result(
+    now: Date(timeIntervalSince1970: 0), zone: TimeZone(secondsFromGMT: 0)!)
+assert(time?["call_id"] == "one")
+assert(
+    time?["output"]
+        == #"{"local":"1970-01-01T00:00:00Z","time_zone":"GMT","utc":"1970-01-01T00:00:00Z","utc_offset":"+00:00"}"#
+)
 rejects { _ = try DeviceCall(output: [clock, clock], round: 0) }
 rejects { _ = try DeviceCall(output: [clock], round: 1) }
 for (key, value) in [
@@ -576,6 +589,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 
 // Registered suites — one call per line, sorted alphabetically by symbol.
 try await ConnectorChecks.run()
+try await DeviceDataChecks.run()
 try await DocsChecks.run()
 try await FakeResponsesChecks.run()
 try await HistoryChecks.channelRead()
@@ -614,6 +628,7 @@ try await SessionChecks.run()
 try SessionChecks.verifyObservation()
 try ShareChecks.run()
 try StorageChecks.run()
+try StorageChecks.runStore()
 try await WorkerChecks.checkAccessRecovery()
 try await WorkerChecks.checkAdmissionRecovery()
 try await WorkerChecks.checkAnswerEnding()
@@ -625,6 +640,7 @@ WorkerChecks.checkComposerStopAnswer()
 try await WorkerChecks.checkConcurrentFailures()
 try await WorkerChecks.checkContinuation()
 try WorkerChecks.checkConversationMove()
+try await WorkerChecks.checkDeviceData()
 try await WorkerChecks.checkDirection()
 try await WorkerChecks.checkDirectionScope()
 try WorkerChecks.checkDraftCheckpoints()
@@ -652,6 +668,7 @@ try await WorkerChecks.checkSpecialists()
 try await WorkerChecks.checkStreamingDirection()
 try await WorkerChecks.checkStressCases()
 try await WorkerChecks.run()
+try await WriteChecks.run()
 try checkAnswerCapture()
 try checkAnswerPair()
 try checkAttention()

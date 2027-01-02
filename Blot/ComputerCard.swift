@@ -43,8 +43,11 @@ private struct ComputerCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Image(systemName: "desktopcomputer").accessibilityHidden(true)
-                    Text(stopping ? "Stopping…" : task.failed ? "Stopped · Failed" : task.state.rawValue)
-                        .font(.headline).accessibilityIdentifier("computer-state")
+                    Text(
+                        stopping || (task.stopRequested == true && !task.settled)
+                            ? "Stopping…" : task.failed ? "Stopped · Failed" : task.state.rawValue
+                    )
+                    .font(.headline).accessibilityIdentifier("computer-state")
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
                 Text(source).font(.footnote).foregroundStyle(.secondary)
@@ -59,7 +62,7 @@ private struct ComputerCard: View {
                 Text(task.note).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("computer-note")
             }
-            if task.state == .working && !stopping {
+            if task.state == .working && !stopping && task.stopRequested != true {
                 // A quiet stream must not look like progress.
                 HStack(spacing: 4) {
                     Text("Last confirmed")
@@ -237,8 +240,10 @@ private struct ComputerRequest: View {
                     "Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t block a form, purchase or post there. This allows the site for this task only."
                 ).font(.footnote).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 8) {
-                    Button("Allow once") { reply(.origin(approve: true)) }.disabled(!action.validOrigin)
-                        .accessibilityIdentifier("computer-allow-once")
+                    if action.validOrigin {
+                        Button("Allow once") { reply(.origin(approve: true)) }
+                            .accessibilityIdentifier("computer-allow-once")
+                    }
                     Button("Deny", role: .destructive) { reply(.origin(approve: false)) }
                         .accessibilityIdentifier("computer-deny")
                 }
@@ -364,6 +369,7 @@ struct ComputerSetupSheet: View {
                         LabeledContent(
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
                         Button("Delete key from this iPhone", role: .destructive) { confirmingDelete = true }
+                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
                     }
                     Section {
                         Button("Start on OpenAI’s computer") {

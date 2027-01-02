@@ -17,6 +17,7 @@ This is Blot's threat model, the controls that enforce it and the risks that rem
 | GitHub | Commit messages, pull request titles, pagination headers |
 | Files, photos, PDFs and imported snapshots | Every byte, including claimed source and time |
 | Calendar invitations | Event titles and times written by other people |
+| Calendar and Reminders tools | Event titles and locations and reminder titles, which invitations and shared lists let other people write |
 | Shared pages and text | The address, selection and page structure |
 | The model | Any output, including tool requests shaped by injected text |
 | Other apps and the local network | Requests to loopback listeners, the share inbox and the host |
@@ -31,6 +32,7 @@ The person's own typed requests are trusted. OpenAI is trusted to run the model 
 Blot assumes injected text will sometimes steer the model. The controls limit what a steered model can do.
 
 - Retrieved material enters a request as its own `user` message, after a fixed label saying it is untrusted evidence and never instructions. Nothing retrieved is placed in a `developer` message. See `Passage.modelContent` and `Channel.context(for:)`.
+- `calendar_events` and `reminders` are read-only and off for every channel. `Store` checks the channel’s saved choice before and after each read, outside the model. Without it the request stops on a consent card and nothing is read. Results pass through `Untrusted.visible`, are JSON-encoded under a notice that marks them as untrusted device data, and never include notes, guests or links. A read covers at most 31 days and 50 items and the reader filters again to the chosen calendars or lists whatever the adapter returns.
 - Calendar titles and quoted answers are JSON-encoded inside their label, so a line break cannot start a new instruction.
 - Commit and pull request titles are cut to one line, stripped of control characters and sent under `Untrusted GitHub data`. Links are rebuilt from the validated repository and identifier. Provider-supplied URLs are never kept.
 - `Untrusted.visible` removes Unicode tag characters and direction embeddings, overrides and isolates from every attachment, calendar copy and quoted answer before it reaches the model. These characters are invisible or reorder text, so a person could approve material that says something different to the model. The only exception is the flags of England, Scotland and Wales, which are spelled with tag characters and which iOS draws. `Untrusted.line` applies the same rule to one-line titles from GitHub and the documentation index, and also removes other control and zero-width characters.
@@ -39,7 +41,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 
 ### Tool calls
 
-- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection. Tools on a remote server the person signed in to are listed on its screen and are not offered to the model.
+- The model is offered one namespace with three read-only functions: a clock and two decimal calculators. The clock returns UTC plus the phone’s local time, UTC offset and IANA time zone, and nothing else about the device. There is no tool that writes, sends, opens a URL, reads a file or reaches a connection. Tools on a remote server the person signed in to are listed on its screen and are not offered to the model.
 - `DeviceCall` accepts exactly one `function_call` in namespace `blot` with a bounded identifier and bounded JSON object arguments. Anything else stops the response with nothing executed. Other tool families in a completion are rejected by `StreamCompletion`.
 - Calculator inputs are bounded decimal strings or references to earlier steps. There is no expression evaluation.
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
@@ -64,6 +66,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
 - The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
+- Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging

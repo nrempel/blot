@@ -4,6 +4,7 @@ Blot/Computer.swift
 Blot/ComputerCenter.swift
 Blot/Connector.swift
 Blot/ConnectorAuth.swift
+Blot/DeviceData.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
 Blot/Identity.swift
@@ -19,3 +20,4 @@ Blot/Storage.swift
 Blot/Store.swift
 Blot/VoiceConversation.swift
 Blot/Workspace.swift
+Blot/WriteApproval.swift
