@@ -1,6 +1,6 @@
 # Using Blot
 
-[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md)
+[Run the app](../README.md#run-locally) · [Check current limitations](../README.md#development-status) · [Privacy and recovery](privacy.md) · [Optional iCloud sync](sync.md)
 
 ## Start with one channel
 
@@ -82,9 +82,9 @@ While either answer is attached, the original pair stays out of automatic recent
 
 **Stop an investigation.** Type “stop that” or “stop the investigation” in the channel. If there’s a public check or pending browser read, choose what to stop. **Stop check** ends the current GitHub read. Blot keeps the saved question and any commits already listed. Future automatic checks keep their settings. For a paired developer browser, **Open browser controls** takes you to the job. Choose **Stop browser** there, or use the job ID on your computer if you have read-only access. A stop command addressed to a particular chat worker stays in that thread.
 
-**Keep a writing style.** After a finished reply, a short direction like “Lead with the conclusion” can offer **Keep this style** in the thread or conversation. For another wording, expand the finished request and choose **Keep as writing preference**. Review the channel and its current rule. Edit the proposed text to remove anything specific to this task. **Replace** overwrites the previous rule. **Just this time** leaves it unchanged.
+**Keep a writing format.** After a finished reply, a short direction like “Lead with the conclusion” can offer **Keep this format in** followed by the channel name, next to **Just this time**, in the thread or conversation. For another wording, expand the finished request and choose **Keep as writing preference**. Review the channel and its current rule. Edit the proposed text to remove anything specific to this task. **Replace** overwrites the previous rule. **Just this time** leaves it unchanged. After saving, the reply shows the rule, that it applies only to future answers in this channel, and **Undo**. A writing preference only changes how answers read. Blot won’t save one that asks it to send, publish, delete or otherwise act.
 
-The saved text appears with **Undo**. Future ordinary messages in this channel can include the preference. It never authorizes an action. Open the channel title to revise or forget it later. Isolated threads such as specialists and time-only plans don’t offer this shortcut.
+The saved text appears with **Undo**. Future ordinary messages in this channel can include the preference. A saved preference never grants permission to act: writes always require preview and your explicit approval regardless of what the preference filter allows. Open the channel title to revise and save or forget it later; edits there enforce the same no-action rule. Isolated threads such as specialists and time-only plans don’t offer this shortcut.
 
 **Already typed a correction?** Choose **+ → Reply to running task…** with a plain text draft. While work is running, sending a message that begins with a phrase like “Only include …” or “I meant …” also opens this choice. These are local English shortcuts. Choose the specific task to revise, **Send as new question**, or cancel to keep editing. The list shows the original request, the latest correction and the attached file or repository when present. Blot never picks the latest task on your behalf.
 
@@ -286,7 +286,7 @@ To hear about changes while you’re away, expand **Alert me to changes** under 
 
 By default, only complete checks can notify you. Blot compares IDs against prior reviews in this channel and looks for your phrase anywhere in each new commit title, ignoring case. Tap a change notification to open the saved review with matching new commits first and only those commits selected. Without a phrase, the selection includes all new commits. **Select all** adds the rest, including previously reviewed commits. Opening the same review directly from a channel starts with everything selected. **Select only alert matches** narrows it to the titles that triggered your phrase alert. Nothing is attached until you choose to attach it.
 
-By default, nonmatching changes wait for review and can hold up the next check. Turn on **Save nonmatching checks quietly** to keep watching. When a complete check finds new commits but no new title matches, Blot saves their titles and links under **Saved checks → No matching titles**. Only this automatic rule advances. You can still review the same dates manually. Changing the alert rule can bring those dates back into scope.
+By default, nonmatching changes wait for review and can hold up the next check. Turn on **Save nonmatching checks quietly** to keep watching. When a complete check finds new commits but no new title matches, Blot saves their titles and links under **Saved checks → Checked, no matching titles**. Only this automatic rule advances. You can still review the same dates manually. Changing the alert rule can bring those dates back into scope.
 
 Partial checks and new titles that are empty, redacted or at the preview limit still wait for review. Title matching can miss changes described with different words. Blot never attaches a match or sends it to ChatGPT automatically.
 
@@ -298,7 +298,7 @@ To take a break, choose **Pause checks** under **Check when I return**, or type 
 
 Pausing stops any automatic check in progress. The next eligible read starts from the last complete review. Resuming keeps the daily limit and waits for an eligible visit or background opportunity.
 
-If there’s nothing new, look under **Saved checks**. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
+If there’s nothing new, look under **Saved checks**. **Checked, no changes** means the read finished. **Couldn’t check** means nothing was read and those dates stay open. Otherwise, open the review above the composer or open **Channels** and tap the new commit count under **Ready for review**. This shortcut appears for active, unmuted channels with checks still enabled. Choose what to attach and whether to check linked pull requests. Failed, interrupted and partial checks keep the missed dates open. Turning the switch off cancels an active return check and keeps saved results. Archiving the channel or disconnecting GitHub turns it off too.
 
 ## Return to a decision
 
@@ -341,7 +341,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
 - Expand a completed request to set a one-time, daily or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
 
-**Revisit a result.** After one worker finishes, type “Do this every day” or “Do this every Friday” in the channel and tap the bell that replaces Send. Blot suggests 9 AM in your current time zone. Read the instructions, including corrections, and expand **Last answer** to check the sample. Choose **Once**, **Daily** or **Weekly** and check the next alert before confirming. A repeating reminder arrives even if nothing changed. It won’t run a worker. Closing leaves your message in place. An updated reminder replaces the existing one for that request. The bell keeps the version you reviewed, including corrections through that answer. Later edits to the thread won’t change those instructions.
+**Revisit a result.** After one worker finishes, type “Do this every day” or “Do this every Friday” in the channel and tap the bell that replaces Send. Blot suggests 9 AM in your current time zone. Read the instructions, including corrections, and expand **Last answer** to check the sample. Choose **Once**, **Daily** or **Weekly** and check the next alert before confirming. Under **Routine**, the proposal lists the source, scope, destination, next run, what will interrupt you and what still needs a tap. Blot can’t run model work while you’re away, so the only option is **Remind me to run this**. A repeating reminder arrives even if nothing changed. It won’t run a worker. Closing leaves your message in place. An updated reminder replaces the existing one for that request. The bell keeps the version you reviewed, including corrections through that answer. Later edits to the thread won’t change those instructions.
 
 **Name a time.** Try “Run this daily at noon”, “Run this every Monday at 4:15 PM” or “Remind me to do this every Sunday at 18:30 in UTC”. You can also specify a region like “in America/New_York”. When the time zone differs from your phone’s, check both times before you confirm. Repeating reminders keep the time in the chosen zone when you travel. If the time is ambiguous, like “at 5”, the button stays on Send. Edit the message to specify AM or PM before tapping.
 
@@ -410,3 +410,11 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Use Blot on a second device
+
+History stays on your iPhone unless you turn on sync. Open the channel title and choose **iCloud sync**. The screen lists what is copied to your private iCloud database, what stays on this iPhone and how edits from two devices are combined. Choose **Turn on iCloud sync…**, read the summary and confirm. Do the same on the other device. Each device signs in to ChatGPT separately.
+
+Channels, messages, drafts and channel briefs then follow you. Work that is still running, attachments, reminders and sign-in stay on the device they belong to. If you edit the same draft on two devices, the newer text stays in the composer and the other appears in saved drafts. Deleting a channel, message or brief entry removes it from your other devices too, and the confirmation says so.
+
+Choose **Turn off iCloud sync** at any time. Everything stays on this iPhone. You can also delete the iCloud copy. See [how sync behaves](sync.md) and its current limits. Builds need an [iCloud container](sync.md#enable-sync-in-your-own-build) before this screen can be turned on, and sync between two devices is not verified yet.
