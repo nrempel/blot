@@ -448,7 +448,8 @@ struct ConnectionDetail: View {
                     )
                 }
                 Section {
-                    ForEach(store.state.channels.filter { $0.archived != true }) { channel in
+                    ForEach(store.state.channels.filter { $0.archived != true || $0.reads(from: id) }) {
+                        channel in
                         let used = channel.reads(from: id)
                         Button {
                             if used {
