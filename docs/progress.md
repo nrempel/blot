@@ -2950,6 +2950,14 @@ On iPhone 17 / iOS 26.5, signed Debug, five process CPU readings starting after 
 - **Follow-up:** checked pasting a link and reviewing a library photo in light, dark and largest text without sending. Pasting no longer adds a trailing space that would leave an unchanged draft behind after starting a computer task.
 - **Unverified:** physical iPhone, real provider sign-ins, Gmail’s row (not enabled by the test server), real EventKit permissions, pasteboard permission, spoken VoiceOver and every below-fold disclosure at largest text. The Google and Microsoft **On here** state was seen only with fictional servers and a temporary local stand-in for a signed-in workspace.
 
+## Connector instructions before and after sign-in
+
+**Simulator-only.** Rechecked the [second live pass](research/product-pass-live-r2-2027-01-02.md) P2 finding. **Connected** describes the sign-in on this iPhone. Setup and the account page explain that chat can’t use these servers yet. With an API key saved, setup explains the separate approval and the account shows **Computer tasks → Use in background jobs** above the tool list. Each task also needs an account selection.
+
+Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and a fictional connected account on an iPhone 17 Simulator in light mode and in dark mode with the largest text size. The screenshots use presentation fixtures. The new copy wrapped cleanly. The existing field placeholders looked small and dim at the largest size.
+
+The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
+
 ## Full Simulator end-to-end pass (a6310da)
 
 Retested `main` at `a6310da` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server or `--tour`). No live OpenAI API call was made in this pass and no credentials were entered. No app code changed. File and line references are as of `a6310da`.
@@ -3100,3 +3108,11 @@ The reminder fallback asks for explicit acceptance and links the saved date and 
 **Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
 
 Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.
+
+## 2027-01-02 · One citation per opened page
+
+The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
+
+**Simulator only.** Compared a fictional local museum answer on an iPhone 17 before (`3f4635c`) and after (changes on `8f7d50d`) at default and largest accessibility text. Results previously needed scrolling at the largest size. The sentence and **Opening hours · museum.example.org ↗** now fit together in light and dark mode. A temporary local handler caught a tap and received the exact receipt URL. Live browsing and physical iPhone behavior remain unverified.
+
+`scripts/test.sh`, strict Swift formatting checks and the Simulator build for testing passed. Regression tests cover the separate preference line, inline and untrusted addresses, distinct queries, duplicate and failed reads, and saved evidence. A two-page check verifies that numbered references match each claim to its source even when the answer cites the pages in reverse order.

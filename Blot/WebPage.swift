@@ -15,6 +15,8 @@ struct PageReceipt: Codable, Equatable {
     var failure: String?
     /// Every host a request was sent to, in order, including redirects.
     var contacted: [String]?
+    /// Display only. Never use page text to choose a destination.
+    var pageTitle: String?
 
     var title: String {
         (failure == nil ? "Opened " : "Couldn’t open ") + (host ?? "that address")
@@ -346,8 +348,9 @@ struct PageReader {
                     .first { $0.hasPrefix("charset=") }?.dropFirst(8).trimmingCharacters(
                         in: CharacterSet(charactersIn: "\"' "))
                 let decoded = PageText.decode(reply.body, charset: charset)
-                let bounded = PageText.bounded(
-                    type == "text/html" ? try PageText.extract(html: decoded) : decoded)
+                let readable =
+                    type == "text/html" ? try PageText.extract(html: decoded) : (text: decoded, title: nil)
+                let bounded = PageText.bounded(readable.text)
                 let text = bounded.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !text.isEmpty else { throw Failure.empty }
                 // The label and the source come first, then the text between
@@ -360,6 +363,7 @@ struct PageReader {
                 var receipt = PageReceipt(
                     host: host, url: url.absoluteString, status: reply.status, bytes: reply.body.count)
                 receipt.contacted = contacted
+                receipt.pageTitle = readable.title
                 return PageOutcome(
                     receipt: receipt,
                     content: [
@@ -590,17 +594,19 @@ enum PageText {
 
     /// Drops scripts, styles, embedded content and elements hidden by their
     /// own attributes. Styles from a stylesheet are not evaluated.
-    static func readable(html: String) -> String { (try? extract(html: html)) ?? "" }
+    static func readable(html: String) -> String { (try? extract(html: html).text) ?? "" }
 
     /// Nesting inside a dropped element deeper than any real page has.
     static let depthLimit = 512
 
     /// One pass over the bytes. Each tag costs a bounded amount of work
     /// whatever came before it, and a cancelled task stops the pass.
-    static func extract(html: String) throws -> String {
+    static func extract(html: String) throws -> (text: String, title: String?) {
         let bytes = Array(html.utf8)
         let count = bytes.count
         var out = [UInt8]()
+        var titleStart: Int?
+        var pageTitle: String?
         out.reserveCapacity(count / 2)
         // Open elements inside a dropped one, outermost first, and how many
         // of each name, so an end tag that matches nothing is not searched for.
@@ -792,6 +798,19 @@ enum PageText {
                 }
                 continue
             }
+            // Use only text already accepted by the visible-text pass. Bound it
+            // before decoding so even a malformed title stays a small label.
+            if name == "title", pageTitle == nil {
+                if closing, let start = titleStart {
+                    let raw = String(decoding: out[start...].prefix(512), as: UTF8.self)
+                    let title = bounded(unescape(raw)).text.split(whereSeparator: \.isWhitespace).joined(
+                        separator: " ")
+                    if !title.isEmpty { pageTitle = String(title.prefix(64)) }
+                    titleStart = nil
+                } else if !closing {
+                    titleStart = out.count
+                }
+            }
             if closing {
                 if opened[name, default: 0] > 0 { opened[name, default: 1] -= 1 }
             } else if !empty, opened.count < 4096 || opened[name] != nil {
@@ -815,7 +834,7 @@ enum PageText {
             }
         }
         if lines.last?.isEmpty == true { lines.removeLast() }
-        return lines.joined(separator: "\n")
+        return (lines.joined(separator: "\n"), pageTitle)
     }
 }
 

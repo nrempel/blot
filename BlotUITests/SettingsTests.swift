@@ -33,6 +33,20 @@ extension BlotUITests {
         }
     }
 
+    /// The custom and reviewed sign-in sheets share the same availability notice.
+    /// Opening the custom sheet stops before discovery or any request to a provider.
+    @MainActor private func checkServerSetup(_ app: XCUIApplication, savedKey: Bool) {
+        let add = app.buttons["add-server"]
+        for _ in 0..<6 where !(add.exists && add.isHittable) { app.swipeDown() }
+        add.tap()
+        XCTAssertTrue(app.staticTexts["This server isn’t available in chat."].waitForExistence(timeout: 8))
+        let approval = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Connect first.'"))
+        XCTAssertEqual(approval.firstMatch.exists, savedKey)
+        XCTAssertFalse(app.descendants(matching: .any)["background-use"].exists)
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+    }
+
     @MainActor func testSettingsFitsAndSeparatesConnections() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -136,6 +150,7 @@ extension BlotUITests {
         checkDirectory("Connections-settings")
         app.buttons["connections-advanced"].firstMatch.tap()
         keep("Connections-advanced", after: app.buttons["add-server"])
+        checkServerSetup(app, savedKey: false)
     }
 
     @MainActor func testSettingsAddsAndRemovesAPIKey() throws {
@@ -204,6 +219,7 @@ extension BlotUITests {
         XCTAssertTrue(app.staticTexts["Use a computer"].exists)
         XCTAssertFalse(addKey.exists)
         keep("Advanced-saved", after: saved)
+        checkServerSetup(app, savedKey: true)
 
         // Check with a saved key: without it the button would always be hidden.
         app.terminate()
