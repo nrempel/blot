@@ -74,7 +74,7 @@ struct EarliestRefresh: Codable, Equatable {
     }
 }
 
-enum AccountStatus: Equatable {
+enum AccountStatus: Equatable, Sendable {
     case signedOut
     case planOff(String)
     case enabled(String)
@@ -106,6 +106,11 @@ enum AccountStatus: Equatable {
         case .enabled: return "Check plan access"
         }
     }
+}
+
+struct LocalAccountStatus: Equatable, Sendable {
+    let owner: UUID?
+    let status: AccountStatus
 }
 
 /// Only a local workspace key is used. Keep the original primary preference
@@ -199,6 +204,7 @@ struct SavedAccount: Identifiable, Equatable {
 /// The synchronous storage boundary keeps each read-modify-write in one actor turn.
 actor Sessions {
     private let load: (AccountSlot) throws -> Registration
+    private let readLocal: (AccountSlot) throws -> Registration?
     private let save: (Registration) throws -> Void
     private let refresh: (String, String) async throws -> Tokens
     private let revoke: (String, String) async throws -> Void
@@ -363,9 +369,11 @@ actor Sessions {
         save: @escaping (Registration) throws -> Void,
         refresh: @escaping (String, String) async throws -> Tokens,
         revoke: @escaping (String, String) async throws -> Void,
-        delay: @escaping (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) }
+        delay: @escaping (UInt64) async throws -> Void = { try await Task.sleep(nanoseconds: $0) },
+        readLocal: ((AccountSlot) throws -> Registration?)? = nil
     ) {
         self.load = load
+        self.readLocal = readLocal ?? load
         self.save = save
         self.refresh = refresh
         self.revoke = revoke
@@ -526,6 +534,27 @@ actor Sessions {
         guard record.pendingRevocation != nil else { return displayRecord(record).status }
         try await disconnect(slot)
         return .signedOut
+    }
+
+    func localStatus(_ slot: AccountSlot) throws -> LocalAccountStatus? {
+        guard !signingOut.contains(slot), authorization?.slot != slot else { return nil }
+        guard let record = try readLocal(slot) else {
+            return LocalAccountStatus(owner: nil, status: .signedOut)
+        }
+        guard record.slot == slot else { throw Problem.invalid }
+        return LocalAccountStatus(
+            owner: record.subject == nil ? nil : record.owner, status: displayRecord(record).status)
+    }
+
+    /// Match Keychain and history with a local random identifier, never email or OAuth data.
+    func owner(_ slot: AccountSlot) throws -> UUID? {
+        var record = try load(slot)
+        guard record.subject != nil else { return nil }
+        if record.owner == nil {
+            record.owner = UUID()
+            try save(record)
+        }
+        return record.owner
     }
 
     // An interrupted renewal leaves no usable session. Only the exact

@@ -158,6 +158,24 @@ final class FakeResponsesUITests: XCTestCase {
         if jump.exists && jump.isHittable { jump.tap() }
     }
 
+    @MainActor func testCalendarConsentAtLargestTextSize() async throws {
+        try await fixture("device-coverage", action: "__reset")
+        let app = try launch(
+            "device-coverage",
+            extra: [
+                "--device-data-tour", "-UIPreferredContentSizeCategoryName",
+                "UICTContentSizeCategoryAccessibilityXXXL",
+            ])
+        send("Check my calendar and reminders for September 22, 2026.", in: app)
+        let choose = app.buttons["device-data-choose"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        capture("calendar-largest", in: app)
+        assertAboveComposer(choose, in: app)
+        let badge = app.staticTexts["test-server-badge"]
+        XCTAssertTrue(badge.isHittable)
+        XCTAssertGreaterThanOrEqual(choose.frame.minY, badge.frame.maxY)
+    }
+
     @MainActor func testCombinedDeviceReads() async throws {
         try await fixture("device-coverage", action: "__reset")
         let app = try launch("device-coverage", extra: ["--device-data-tour"])
@@ -165,6 +183,8 @@ final class FakeResponsesUITests: XCTestCase {
             let choose = app.buttons["device-data-choose"].firstMatch
             assertAboveComposer(choose, in: app)
             capture("device-choose-" + id, in: app)
+            let scope = labelled("Off until you allow it for this channel", in: app.staticTexts)
+            XCTAssertGreaterThanOrEqual(BlotUITests.textContrast(scope), 4.5)
             choose.tap()
             let row = app.switches["device-data-" + id].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 8))

@@ -99,6 +99,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(app.buttons["write-decline"].exists)
         app.swipeUp()
         capture(prefix + "approval", after: approve)
+        XCTAssertGreaterThanOrEqual(Self.textContrast(status), 4.5)
 
         approve.tap()
         let receipt = app.descendants(matching: .any)["write-receipt"]
@@ -695,10 +696,23 @@ final class BlotUITests: XCTestCase {
         app.swipeUp(velocity: .slow)
         snap("largest-top")
         let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        let pill = app.buttons["attention-pill"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 5))
+        let transcript = app.scrollViews["conversation-transcript"]
+        let target = max(app.navigationBars.firstMatch.frame.maxY, transcript.frame.minY) + 24
+        for _ in 0..<4 where abs(approve.frame.minY - target) > 15 {
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+            let offset = min(100, max(-100, target - approve.frame.minY))
+            start.press(
+                forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: offset)),
+                withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        snap("largest-actions")
         XCTAssertTrue(approve.isHittable)
         XCTAssertTrue(app.buttons["write-edit"].firstMatch.isHittable)
         XCTAssertTrue(app.buttons["write-decline"].firstMatch.isHittable)
-        snap("largest-actions")
+        XCTAssertGreaterThanOrEqual(transcript.frame.minY, pill.frame.maxY)
+        XCTAssertGreaterThanOrEqual(approve.frame.minY, pill.frame.maxY)
         approve.tap()
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
     }
@@ -716,24 +730,29 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(approve.isHittable)
         snap("dark-actions")
         // Only the middle of the pill is read, so its rounded corners don't count as contrast.
-        let spread = luminanceSpread(approve.screenshot().image, inset: 0.3)
-        XCTAssertGreaterThan(spread, 0.5, "The approve label is not readable against its fill")
+        XCTAssertGreaterThanOrEqual(Self.textContrast(approve, inset: 0.3), 4.5)
         approve.tap()
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
     }
 
-    /// Difference between the lightest and darkest pixel in the middle of an image, from 0 to 1.
-    private func luminanceSpread(_ image: UIImage, inset: CGFloat) -> Double {
-        guard let source = image.cgImage else { return 0 }
+    /// WCAG contrast between the background and glyph interiors of an isolated label.
+    @MainActor static func textContrast(_ label: XCUIElement, inset: CGFloat = 0) -> Double {
+        guard let source = label.screenshot().image.cgImage,
+            let space = CGColorSpace(name: CGColorSpace.sRGB)
+        else { return 0 }
         let width = source.width
         let height = source.height
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         guard
             let context = CGContext(
                 data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return 0 }
         context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let linear = (0...255).map { value in
+            let s = Double(value) / 255
+            return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+        }
         var low = 1.0
         var high = 0.0
         let columns = Int(CGFloat(width) * inset)..<Int(CGFloat(width) * (1 - inset))
@@ -742,13 +761,13 @@ final class BlotUITests: XCTestCase {
             for x in columns {
                 let at = (y * width + x) * 4
                 let light =
-                    (0.2126 * Double(pixels[at]) + 0.7152 * Double(pixels[at + 1])
-                        + 0.0722 * Double(pixels[at + 2])) / 255
+                    0.2126 * linear[Int(pixels[at])] + 0.7152 * linear[Int(pixels[at + 1])]
+                    + 0.0722 * linear[Int(pixels[at + 2])]
                 low = min(low, light)
                 high = max(high, light)
             }
         }
-        return max(0, high - low)
+        return (high + 0.05) / (low + 0.05)
     }
 
     /// Without a write connection the decision can be read, edited or declined, and not sent.

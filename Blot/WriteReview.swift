@@ -16,7 +16,7 @@ struct WriteReview: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(adapter)
                 if item.phase == .declined || item.phase == .withdrawn {
-                    Text(summary(adapter)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(summary(adapter)).font(.subheadline).foregroundStyle(ReviewDetailStyle())
                 } else {
                     details(adapter)
                 }
@@ -43,7 +43,7 @@ struct WriteReview: View {
     private func header(_ adapter: WriteAdapter) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(adapter.title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(status(adapter)).font(.subheadline).foregroundStyle(.secondary)
+            Text(status(adapter)).font(.subheadline).foregroundStyle(ReviewDetailStyle())
                 .accessibilityIdentifier("write-status")
         }
     }
@@ -89,9 +89,10 @@ struct WriteReview: View {
     @ViewBuilder
     private func row(_ label: String, _ value: String, exact: Bool, dim: Bool = false) -> some View {
         let text = Text(verbatim: value).font(exact ? .subheadline.monospaced() : .subheadline)
-            .foregroundStyle(dim ? .secondary : .primary).textSelection(.enabled)
+            .foregroundStyle(dim ? AnyShapeStyle(ReviewDetailStyle()) : AnyShapeStyle(.primary))
+            .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
-        let name = Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        let name = Text(label).font(.caption.weight(.semibold)).foregroundStyle(ReviewDetailStyle())
         Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 2) {
@@ -114,7 +115,7 @@ struct WriteReview: View {
         case .pending:
             if !desk.sends(item) {
                 Text("This build can’t send it. Publishing needs its own GitHub registration.")
-                    .font(.subheadline).foregroundStyle(.secondary).fixedSize(
+                    .font(.subheadline).foregroundStyle(ReviewDetailStyle()).fixedSize(
                         horizontal: false, vertical: true
                     )
                     .accessibilityIdentifier("write-unavailable")
@@ -164,7 +165,7 @@ struct WriteReview: View {
             } else if store.tour, item.receipt != nil {
                 // The demo created nothing, so there is nothing real to open.
                 Text("Demo only. Nothing was created on \(item.identity.provider).")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(ReviewDetailStyle())
                     .accessibilityIdentifier("write-receipt")
             } else if let receipt = item.receipt {
                 Link(destination: receipt.url) {
