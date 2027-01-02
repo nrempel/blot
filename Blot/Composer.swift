@@ -1,164 +1,137 @@
 import SwiftUI
 
 extension Conversation {
-    private func add(_ action: @escaping () -> Void) {
-        afterAdd = action
-        router.dismiss()
+    func addFromCamera(scanning: Bool = false) {
+        focused = false
+        let origin = channel.id
+        Task {
+            if scanning && !ScanCapture.isSupported {
+                store.issue = "Document scanning isn’t available on this device."
+            } else if let problem = await CameraAccess.request() {
+                store.issue = problem
+            } else if store.channel.id == origin, let id = store.beginFileSelection() {
+                scansDocument = scanning
+                selectionID = id
+                router.camera = true
+            }
+        }
     }
 
-    func finishAdd() {
-        let action = afterAdd
-        afterAdd = nil
-        action?()
+    func addPhoto(image: Bool) {
+        focused = false
+        router.present(
+            .photo(PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner, image: image)))
     }
 
-    private var addButton: some View {
-        Button {
-            focused = false
-            router.present(.shared(nil))
-        } label: {
-            Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-        }.accessibilityLabel("Connections and context").accessibilityHint("Opens Add")
-            .accessibilityIdentifier("composer-add")
+    @ViewBuilder func computerMenuActions(_ computers: ComputerCenter) -> some View {
+        let repeatTask = channel.computerTasks?.last(where: { computers.canRepeat($0) })
+        let keepGoing =
+            computers.hasSavedKey && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if repeatTask != nil && keepGoing {
+            Button("Computer actions…", systemImage: "desktopcomputer") {
+                closeComposerAdd()
+                router.present(.composerActions(.computer))
+            }
+        } else {
+            computerActions(computers, repeatTask: repeatTask, keepGoing: keepGoing)
+        }
     }
 
-    @ViewBuilder var addActions: some View {
+    @ViewBuilder private func computerActions(
+        _ computers: ComputerCenter, repeatTask: ComputerTask?, keepGoing: Bool, fromSheet: Bool = false
+    ) -> some View {
+        if let repeatTask {
+            Button(
+                computers.testServer ? "Repeat a computer task…" : "Run last computer task once…",
+                systemImage: computers.testServer ? "calendar.badge.clock" : "arrow.clockwise"
+            ) {
+                focused = false
+                if fromSheet { router.dismiss() } else { closeComposerAdd() }
+                computers.offer(repeatTask.id, draft: channel.draft)
+            }.accessibilityIdentifier("repeat-computer")
+        }
+        if keepGoing {
+            Button("Keep going when I close Blot", systemImage: "icloud.and.arrow.up") {
+                focused = false
+                if fromSheet { router.dismiss() } else { closeComposerAdd() }
+                computers.requestKeepGoing(channel.draft, in: channel.id)
+            }.accessibilityIdentifier("keep-going-composer")
+        }
+    }
+
+    func composerActions(_ group: ComposerActionGroup) -> some View {
+        NavigationStack {
+            List {
+                switch group {
+                case .draft:
+                    additionalDraftActions
+                case .computer:
+                    if let computers = store.computers {
+                        let task = channel.computerTasks?.last { computers.canRepeat($0) }
+                        computerActions(
+                            computers, repeatTask: task,
+                            keepGoing: computers.hasSavedKey, fromSheet: true)
+                    }
+                }
+            }
+            .navigationTitle(group == .draft ? "Draft actions" : "Computer actions")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { router.dismiss() } }
+            }
+        }
+    }
+
+    @ViewBuilder private var additionalDraftActions: some View {
+        if let consent = store.searchConsent {
+            Button("Search the web…", systemImage: "globe") {
+                router.dismiss()
+                searchConsent = consent
+            }
+        }
         if let item = store.incoming {
-            Section {
-                Button("Review " + item.title.lowercased(), systemImage: "square.and.arrow.down") {
-                    add { router.present(.shared(item)) }
-                }
+            Button("Review " + item.title.lowercased(), systemImage: "square.and.arrow.down") {
+                router.dismiss()
+                router.present(.shared(item))
             }
         }
-        if channel.passage == nil && !store.readingFile {
-            if !store.tour && !store.sourceTour {
-                Section("Photo") {
-                    Button("Camera", systemImage: "camera") {
-                        add {
-                            let origin = channel.id
-                            Task {
-                                if let problem = await CameraAccess.request() {
-                                    store.issue = problem
-                                } else if store.channel.id == origin, let id = store.beginFileSelection() {
-                                    selectionID = id
-                                    router.camera = true
-                                }
-                            }
-                        }
-                    }
-                    Button("Photo library", systemImage: "photo.on.rectangle") {
-                        add {
-                            router.present(
-                                .photo(
-                                    PhotoChoice(
-                                        id: UUID(), channel: channel.id, owner: store.state.owner, image: true
-                                    )))
-                        }
-                    }
-                    Button("Text from photo", systemImage: "text.viewfinder") {
-                        add {
-                            router.present(
-                                .photo(PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner))
-                            )
-                        }
-                    }
-                }
-            }
-            Section("File") {
-                Button("Attach from Files", systemImage: "paperclip") {
-                    add {
-                        selectionID = store.beginFileSelection()
-                        importing = selectionID != nil
-                    }
-                }
+        if let page = store.pageReview {
+            Button("Review saved page", systemImage: "globe") {
+                router.dismiss()
+                router.present(.page(page))
             }
         }
-        let usesGitHub =
-            github.account(for: channel.id) != nil || channel.repo != nil
-            || !PublicHistory.suggestedRepos(in: channel.draft).isEmpty
-        let usesDocs = Documentation.linked(in: channel.draft)
-        Section("Link or source") {
-            Button("Paste a link", systemImage: "link") { add { pasteLink() } }
-                .accessibilityIdentifier("paste-link")
-            if usesGitHub { publicGitHub }
-            if usesDocs { openAIDocs }
-            if let page = store.pageReview {
-                Button("Review saved page", systemImage: "globe") {
-                    add { router.present(.page(page)) }
-                }
+        draftActions { action in
+            router.dismiss()
+            action()
+        }
+        if channel.parallelReview == true {
+            Button("Remove independent review", systemImage: "person.2") {
+                router.dismiss()
+                store.channel.parallelReview = nil
             }
-            if let consent = store.searchConsent {
-                Button("Search the web…", systemImage: "globe") {
-                    add { searchConsent = consent }
-                }
+        } else if !channel.includeSource {
+            Button("Add independent review", systemImage: "person.2") {
+                router.dismiss()
+                store.channel.parallelReview = true
             }
         }
-        Section {
-            Button("Earlier answer", systemImage: "text.quote") {
-                add { router.present(.results) }
-            }
-            if let computers = store.computers {
-                Button("Use a computer…", systemImage: "desktopcomputer") {
-                    add { computers.request(channel.draft, in: channel.id) }
-                }.accessibilityIdentifier("use-computer")
-                if let task = channel.computerTasks?.last(where: { computers.canRepeat($0) }) {
-                    RepeatComputerAction(testServer: computers.testServer, inComposer: true) {
-                        add { computers.offer(task.id, draft: channel.draft) }
-                    }.accessibilityIdentifier("repeat-computer")
-                }
+        if store.canDirectDraft {
+            Button("Reply to running task…", systemImage: "arrowshape.turn.up.left") {
+                router.dismiss()
+                store.chooseDirection()
             }
         }
-        Section("More") {
-            if let computers = store.computers,
-                !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            {
-                KeepGoingComposerButton(computers: computers) {
-                    add { computers.requestKeepGoing(channel.draft, in: channel.id) }
-                }
-            }
-            draftActions(perform: add)
-            if channel.parallelReview == true {
-                Button("Remove independent review", systemImage: "person.2") {
-                    add { store.channel.parallelReview = nil }
-                }
-            } else if !channel.includeSource {
-                Button("Add independent review", systemImage: "person.2") {
-                    add { store.channel.parallelReview = true }
-                }
-            }
-            if store.canDirectDraft {
-                Button("Reply to running task…", systemImage: "arrowshape.turn.up.left") {
-                    add { store.chooseDirection() }
-                }
-            }
-            if store.canReviewDraft {
-                Button("Review before sending", systemImage: "text.magnifyingglass") {
-                    add { store.reviewDraft() }
-                }
-            }
-            if !usesGitHub { publicGitHub }
-            if !usesDocs { openAIDocs }
-        }
-    }
-
-    @ViewBuilder private var publicGitHub: some View {
-        if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil {
-            Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
-                add { router.present(.source()) }
-            }
-        }
-    }
-
-    @ViewBuilder private var openAIDocs: some View {
-        if !store.tour && !store.sourceTour && store.canAttachPage {
-            Button("OpenAI Docs", systemImage: "book") {
-                add { router.present(.documentation) }
+        if store.canReviewDraft {
+            Button("Review before sending", systemImage: "text.magnifyingglass") {
+                router.dismiss()
+                store.reviewDraft()
             }
         }
     }
 
     /// Puts the copied link in the draft. Blot reads the page only after the question is sent and allowed.
-    private func pasteLink() {
+    func pasteLink() {
         let board = UIPasteboard.general
         guard let link = Channel.webLink(board.url?.absoluteString ?? board.string) else {
             store.issue = "There’s no link to paste. Copy a web address first, then choose Paste a link."
@@ -702,7 +675,8 @@ extension Conversation {
                         suggestedRepo: suggestedRepo, correction: correction)
                 case .plan:
                     Link("Using ChatGPT plan · Manage usage", destination: PlanPause.usage)
-                        .font(.subheadline).frame(minHeight: 44)
+                        .font(.subheadline).multilineTextAlignment(.center).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
                 case nil:
                     EmptyView()
                 }
@@ -711,7 +685,11 @@ extension Conversation {
                 if !accessibilityLayout && showsAdd { addButton }
                 TextField(
                     channel.recipient.map { "Message " + $0.title } ?? "Message Blot",
-                    text: $store.draft, axis: .vertical
+                    text: $store.draft,
+                    selection: Binding(
+                        get: { draftSelection },
+                        set: { _ in if draftSelection != nil { draftSelection = nil } }),
+                    axis: .vertical
                 )
                 .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 6)).focused($focused).padding(
                     .vertical, 12

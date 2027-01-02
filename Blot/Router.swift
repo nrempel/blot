@@ -81,10 +81,10 @@ enum Sheet: Identifiable {
     case channels
     case computer(ComputerSetup)
     case computerSchedule(ScheduleDraft)
+    case composerActions(ComposerActionGroup)
     case consent(SearchConsent?)
     case docsWatch(DocsWatch)
     case document(DocumentChoice)
-    case documentation
     case draftReview(DraftReview)
     case followUpDraft(FollowUpReview)
     case format(FormatRequest)
@@ -104,7 +104,7 @@ enum Sheet: Identifiable {
     case revisit(Revisit)
     case role(RoleChange)
     case savedQuestion(SavedQuestionChoice)
-    case shared(SharedItem?)
+    case shared(SharedItem)
     case source(continuing: String? = nil, alert: ReminderTap? = nil)
     case voice(UUID)
     case weekly(WeeklyStart)
@@ -119,10 +119,10 @@ enum Sheet: Identifiable {
         case .channels: "channels"
         case .computer(let setup): "computer-" + setup.id.uuidString
         case .computerSchedule(let draft): "computerSchedule-" + draft.id.uuidString
+        case .composerActions(let group): "composerActions-" + group.rawValue
         case .consent: "consent"
         case .docsWatch(let watch): "docsWatch-" + watch.id.uuidString
         case .document(let choice): "document-" + choice.id.uuidString
-        case .documentation: "documentation"
         case .draftReview(let review): "draftReview-" + review.id.uuidString
         case .followUpDraft(let review): "followUpDraft-" + review.id.uuidString
         case .format(let request): "format-" + request.id.uuidString
@@ -142,7 +142,7 @@ enum Sheet: Identifiable {
         case .revisit(let proposal): "revisit-" + proposal.id.uuidString
         case .role(let change): "role-" + change.id.uuidString
         case .savedQuestion(let choice): "savedQuestion-" + choice.id.uuidString
-        case .shared(let item): item.map { "shared-" + $0.id.uuidString } ?? "add"
+        case .shared(let item): "shared-" + item.id.uuidString
         case .source: "source"
         case .voice: "voice"
         case .weekly(let proposal): "weekly-" + proposal.id.uuidString
@@ -164,6 +164,10 @@ enum Sheet: Identifiable {
         default: false
         }
     }
+}
+
+enum ComposerActionGroup: String {
+    case draft, computer
 }
 
 /// Owns where the conversation goes. One modal is up at a time and the next one waits for it to close,

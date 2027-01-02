@@ -1,11 +1,12 @@
 import SwiftUI
 
 enum InkHaptic: Hashable {
-    case messageAccepted, stopConfirmed, decisionRecorded, needsYou, companionTapped
+    case messageAccepted, stopConfirmed, decisionRecorded, needsYou, companionTapped, dictationEmpty
+    case composerAddOpened
 
     var feedback: SensoryFeedback {
         switch self {
-        case .messageAccepted, .companionTapped: .impact(weight: .light)
+        case .messageAccepted, .companionTapped, .dictationEmpty, .composerAddOpened: .impact(weight: .light)
         case .stopConfirmed: .impact(weight: .medium)
         case .decisionRecorded: .success
         case .needsYou: .warning

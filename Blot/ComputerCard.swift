@@ -268,7 +268,7 @@ private struct ComputerCard: View {
         .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
         if computers.canRepeat(task) {
             // On its own line so three controls never crowd one row.
-            RepeatComputerAction(testServer: computers.testServer, inComposer: false) {
+            RepeatComputerAction(testServer: computers.testServer) {
                 computers.offer(task.id)
             }
             .font(.subheadline).buttonStyle(.borderless).disabled(busy || stopping)
@@ -279,21 +279,16 @@ private struct ComputerCard: View {
 
 struct RepeatComputerAction: View {
     let testServer: Bool
-    let inComposer: Bool
     let action: () -> Void
 
     var body: some View {
         if testServer {
-            Button(
-                inComposer ? "Repeat a computer task…" : "Do this every…",
-                systemImage: "calendar.badge.clock", action: action)
+            Button("Do this every…", systemImage: "calendar.badge.clock", action: action)
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 Text(ComputerFailure.unsupportedScheduleLimit.message)
                     .font(.footnote).foregroundStyle(.secondary)
-                Button(
-                    inComposer ? "Run last computer task once…" : "Run once…",
-                    systemImage: "arrow.clockwise", action: action)
+                Button("Run once…", systemImage: "arrow.clockwise", action: action)
             }
         }
     }
@@ -828,18 +823,6 @@ extension View {
             modifier(ComputerSetupPresenter(computers: computers, router: router))
         } else {
             self
-        }
-    }
-}
-
-struct KeepGoingComposerButton: View {
-    @ObservedObject var computers: ComputerCenter
-    let action: () -> Void
-
-    var body: some View {
-        if computers.connected {
-            Button("Keep going when I close Blot", systemImage: "icloud.and.arrow.up", action: action)
-                .accessibilityIdentifier("keep-going-composer")
         }
     }
 }

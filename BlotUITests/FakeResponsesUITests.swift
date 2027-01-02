@@ -92,9 +92,11 @@ final class FakeResponsesUITests: XCTestCase {
 
     @MainActor private func startPair(_ app: XCUIApplication) {
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let independent = app.buttons["Add independent review"]
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 8))
-        tap(independent, in: app)
+        XCTAssertTrue(independent.waitForExistence(timeout: 8))
+        independent.tap()
         XCTAssertTrue(app.buttons["Answer + independent review · 2 requests"].waitForExistence(timeout: 8))
         send("Compare the launch plan", in: app)
     }
@@ -432,8 +434,13 @@ final class FakeResponsesUITests: XCTestCase {
         revealStarter(sort, in: app)
         capture("general-starters" + suffix, in: app)
         sort.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draft(app).value as? String, "Help me sort out this week. ")
         XCTAssertFalse(app.buttons["Plan a trip"].exists)
+        XCTAssertFalse(status(", Working,", in: app).exists)
+        draft(app).typeText("Start with Monday")
+        XCTAssertEqual(draft(app).value as? String, "Help me sort out this week. Start with Monday")
+        capture("general-starter-draft" + suffix, in: app)
         app.buttons["channels"].tap()
         app.buttons["New channel"].tap()
         let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
@@ -452,19 +459,30 @@ final class FakeResponsesUITests: XCTestCase {
         revealStarter(reminder, in: app)
         capture("channel-starters" + suffix, in: app)
         reminder.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draft(app).value as? String, "Remind me about ")
         XCTAssertFalse(app.buttons["Help me plan…"].exists)
+        XCTAssertFalse(status(", Working,", in: app).exists)
+        draft(app).typeText("the boiler")
+        XCTAssertEqual(draft(app).value as? String, "Remind me about the boiler")
+        capture("channel-starter-draft" + suffix, in: app)
     }
 
     @MainActor private func revealStarter(_ starter: XCUIElement, in app: XCUIApplication) {
         let transcript = app.scrollViews["conversation-transcript"]
         let composer = draft(app)
         func isVisible() -> Bool {
-            starter.isHittable && starter.frame.midY < composer.frame.minY
+            starter.isHittable && starter.frame.minY >= transcript.frame.minY
+                && starter.frame.maxY < composer.frame.minY - 16
         }
         for _ in 0..<6 where !isVisible() {
-            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            let end = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            let visibleHeight = min(transcript.frame.maxY, composer.frame.minY - 16) - transcript.frame.minY
+            let top = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let upper = top.withOffset(CGVector(dx: 0, dy: visibleHeight * 0.25))
+            let lower = top.withOffset(CGVector(dx: 0, dy: visibleHeight * 0.75))
+            let scrollBack = starter.frame.minY < transcript.frame.minY
+            let start = scrollBack ? upper : lower
+            let end = scrollBack ? lower : upper
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(isVisible(), "Could not reveal \(starter)")

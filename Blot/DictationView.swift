@@ -20,7 +20,9 @@ extension Dictation {
             let arguments = ProcessInfo.processInfo.arguments
             if Store.isTourLaunch(arguments) {
                 return Dictation(
-                    service: ExampleDictation(denied: arguments.contains("--dictation-denied")), defaults: nil
+                    service: ExampleDictation(
+                        denied: arguments.contains("--dictation-denied"),
+                        silent: arguments.contains("--dictation-silent")), defaults: nil
                 )
             }
         #endif
@@ -100,8 +102,8 @@ struct DictationKey: View {
                 }
             }
         }
-        .sheet(item: $dictation.page, onDismiss: dictation.pageClosed) {
-            DictationPage(dictation: dictation, page: $0)
+        .sheet(item: $dictation.page, onDismiss: dictation.pageClosed) { _ in
+            DictationPage(dictation: dictation)
         }
         .onChange(of: spot) { _, value in dictation.composerChanged(to: value) }
         .onChange(of: blocked) { _, value in if value { dictation.cancel() } }
@@ -111,21 +113,13 @@ struct DictationKey: View {
                 dictation.cancel()
             }
         }
-        .onChange(of: dictation.phase) { old, value in
-            if value == .idle, old == .listening || old == .finishing, dictation.issue == nil {
-                AccessibilityNotification.Announcement("Dictation stopped. Your draft hasn’t been sent.")
-                    .post()
-            }
+        .onChange(of: dictation.completedStops) {
+            AccessibilityNotification.Announcement("Dictation stopped. Your draft hasn’t been sent.").post()
         }
-        .alert(
-            "Dictation",
-            isPresented: Binding(get: { dictation.issue != nil }, set: { if !$0 { dictation.issue = nil } }),
-            presenting: dictation.issue
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text($0)
+        .onChange(of: dictation.issue) { _, issue in
+            if let issue { AccessibilityNotification.Announcement(issue).post() }
         }
+        .inkHaptic(.dictationEmpty, trigger: dictation.emptyStops)
         .onReceive(NotificationCenter.default.publisher(for: .blotWillSpeak)) { _ in dictation.cancel() }
         .onDisappear { dictation.cancel() }
     }
@@ -152,11 +146,45 @@ struct ComposerStack<Rows: View>: View {
                 ForEach(
                     rows.dropLast().filter { !dictation.active || $0.containerValues.staysWhileDictating }
                 ) { $0 }
-                if dictation.active { DictationStatus(dictation: dictation) }
+                if dictation.active {
+                    DictationStatus(dictation: dictation)
+                } else if let issue = dictation.issue {
+                    dictationNotice(issue)
+                }
                 // The field stays in place so it keeps its focus and dictation keeps running.
                 rows.last
             }
         }
+    }
+
+    private func dictationNotice(_ issue: String) -> some View {
+        HStack(alignment: .top, spacing: 4) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(issue)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(
+                        dictation.microphoneBlocked ? "dictation-blocked" : "dictation-issue")
+                if dictation.microphoneBlocked,
+                    let settings = URL(string: UIApplication.openSettingsURLString)
+                {
+                    Link("Open Settings", destination: settings).frame(minHeight: 44)
+                }
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            Button {
+                dictation.issue = nil
+            } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss dictation message")
+            .accessibilityIdentifier("dismiss-dictation-issue")
+        }
+        .padding(.horizontal, 8)
+        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dictation-notice")
     }
 }
 
@@ -193,20 +221,15 @@ private struct DictationStatus: View {
 }
 
 private struct DictationPage: View {
-    @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @ObservedObject var dictation: Dictation
-    let page: Dictation.Page
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    switch page {
-                    case .introduction: introduction
-                    case .blocked: blocked
-                    }
+                    introduction
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(22)
                 // A pinned button would cover the explanation at the largest sizes.
@@ -226,8 +249,7 @@ private struct DictationPage: View {
                 }
             }
         }
-        .presentationDetents(
-            page == .introduction || typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+        .presentationDetents([.large])
     }
 
     @ViewBuilder private var introduction: some View {
@@ -247,14 +269,6 @@ private struct DictationPage: View {
         }
     }
 
-    @ViewBuilder private var blocked: some View {
-        Text("Microphone is off for Blot")
-            .font(.title2.bold()).accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("dictation-blocked")
-        Text("Turn on Microphone for Blot in Settings, then tap the microphone again.")
-        Text("Your draft is unchanged. You can keep typing.").foregroundStyle(.secondary)
-    }
-
     private func fact(_ symbol: String, _ text: String) -> some View {
         Label {
             Text(text).fixedSize(horizontal: false, vertical: true)
@@ -264,27 +278,15 @@ private struct DictationPage: View {
     }
 
     @ViewBuilder private var actions: some View {
-        switch page {
-        case .introduction:
-            if dictation.enabled {
-                Button("Turn off dictation") { dictation.disable() }.buttonStyle(.glass)
-            } else {
-                Button {
-                    dictation.enable()
-                } label: {
-                    Text("Turn on dictation").foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.glassProminent).accessibilityIdentifier("enable-dictation")
-            }
-        case .blocked:
-            if let settings = URL(string: UIApplication.openSettingsURLString) {
-                Button {
-                    openURL(settings)
-                } label: {
-                    Text("Open Settings").foregroundStyle(Color(uiColor: .systemBackground))
-                        .frame(maxWidth: .infinity)
-                }.buttonStyle(.glassProminent)
-            }
+        if dictation.enabled {
+            Button("Turn off dictation") { dictation.disable() }.buttonStyle(.glass)
+        } else {
+            Button {
+                dictation.enable()
+            } label: {
+                Text("Turn on dictation").foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(maxWidth: .infinity)
+            }.buttonStyle(.glassProminent).accessibilityIdentifier("enable-dictation")
         }
     }
 }
@@ -423,8 +425,12 @@ private final class DeviceDictation: DictationService {
     @MainActor
     private final class ExampleDictation: DictationService {
         private let denied: Bool
+        private let silent: Bool
         private var speaking: Task<Void, Never>?
-        init(denied: Bool) { self.denied = denied }
+        init(denied: Bool, silent: Bool) {
+            self.denied = denied
+            self.silent = silent
+        }
 
         func language() async -> String? { "English (United States)" }
         var access: DictationAccess { denied ? .denied : .granted }
@@ -432,6 +438,7 @@ private final class DeviceDictation: DictationService {
 
         func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws {
             report(.listening)
+            guard !silent else { return }
             speaking = Task {
                 let words = ["Only", "compare", "the", "iPhone", "numbers"]
                 for count in 1...words.count {

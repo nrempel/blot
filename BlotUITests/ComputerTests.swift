@@ -21,7 +21,9 @@ extension BlotUITests {
         }
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        saveTestComputerKey(in: app)
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
         app.buttons["use-computer"].tap()
         let prompt = app.descendants(matching: .any).matching(identifier: "computer-prompt").firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
@@ -32,26 +34,6 @@ extension BlotUITests {
         prompt.typeText("Find the opening hours")
         app.swipeUp()
         keep("computer-setup")
-        let key = app.secureTextFields["computer-key"]
-        if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
-            let details = app.descendants(matching: .any).matching(
-                NSPredicate(format: "label == %@", "How it works and what is shared")
-            ).firstMatch
-            app.revealInReview(details)
-            let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
-            XCTAssertFalse(permissions.exists)
-            app.buttons["computer-setup"].tap()
-            XCTAssertTrue(permissions.waitForExistence(timeout: 5))
-            XCTAssertEqual(app.buttons["computer-copy-permissions"].label, "Copy the three permissions")
-            keep("computer-permissions")
-            app.buttons["computer-next-limit"].tap()
-            XCTAssertTrue(app.buttons["computer-next-paste"].waitForExistence(timeout: 5))
-            app.buttons["computer-next-paste"].tap()
-            XCTAssertTrue(key.waitForExistence(timeout: 5))
-            key.tap()
-            key.typeText("sk-test-server-not-a-real-key-0000")
-            app.buttons["computer-connect"].tap()
-        }
         let start = app.buttons["computer-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["computer-account"].exists)
@@ -120,20 +102,12 @@ extension BlotUITests {
         }
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        saveTestComputerKey(in: app)
         draft.tap()
         draft.typeText("Find the opening hours")
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
         app.buttons["use-computer"].tap()
-        let key = app.secureTextFields["computer-key"]
-        if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
-            app.buttons["computer-setup"].tap()
-            app.buttons["computer-next-limit"].tap()
-            app.buttons["computer-next-paste"].tap()
-            XCTAssertTrue(key.waitForExistence(timeout: 5))
-            key.tap()
-            key.typeText("sk-test-server-not-a-real-key-0000")
-            app.buttons["computer-connect"].tap()
-        }
         let begin = app.buttons["computer-start"]
         XCTAssertTrue(begin.waitForExistence(timeout: 10))
         begin.tap()
@@ -146,6 +120,9 @@ extension BlotUITests {
         let offer = app.buttons["computer-repeat"]
         XCTAssertTrue(offer.waitForExistence(timeout: 40))
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
+        let computerActions = app.buttons["Computer actions…"]
+        if computerActions.exists { computerActions.tap() }
         app.buttons["repeat-computer"].tap()
         let prompt = app.descendants(matching: .any).matching(identifier: "schedule-prompt").firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
@@ -184,5 +161,40 @@ extension BlotUITests {
         app.swipeUp()
         app.buttons["job-delete"].tap()
         XCTAssertTrue(state.waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor private func saveTestComputerKey(in app: XCUIApplication) {
+        app.buttons["channels"].tap()
+        app.buttons["settings"].tap()
+        app.staticTexts["Connections"].tap()
+        let advanced = app.buttons["connections-advanced"].firstMatch
+        app.revealInReview(advanced)
+        advanced.tap()
+        let addKey = app.buttons["Add API key"]
+        let removeKey = app.buttons["Remove key"]
+        if !removeKey.exists {
+            app.revealInReview(addKey)
+            addKey.tap()
+            let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
+            app.revealInReview(permissions)
+            XCTAssertEqual(app.buttons["computer-copy-permissions"].label, "Copy the three permissions")
+            keep("computer-permissions")
+            let limit = app.buttons["computer-next-limit"]
+            app.revealInReview(limit)
+            limit.tap()
+            let paste = app.buttons["computer-next-paste"]
+            app.revealInReview(paste)
+            paste.tap()
+            let key = app.secureTextFields["computer-key"]
+            XCTAssertTrue(key.waitForExistence(timeout: 5))
+            key.tap()
+            key.typeText("sk-test-server-not-a-real-key-0000")
+            app.buttons["computer-connect"].tap()
+        }
+        XCTAssertTrue(app.navigationBars["Advanced"].waitForExistence(timeout: 8))
+        for title in ["Advanced", "Connections", "Settings"] {
+            app.navigationBars[title].buttons.firstMatch.tap()
+        }
+        app.buttons["channel-General"].tap()
     }
 }

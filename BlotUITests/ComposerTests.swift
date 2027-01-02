@@ -90,12 +90,14 @@ extension BlotUITests {
         self.add(screenshot)
 
         add.tap()
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 5))
-        app.revealInReview(app.buttons["Attach from Files"])
+        keep("Add-menu-AX5", after: app.buttons["Photos"])
+        let files = app.buttons["Files"]
+        let menu = app.scrollViews.containing(.button, identifier: "Photos").firstMatch
+        if !files.isHittable { menu.swipeUp() }
+        XCTAssertTrue(files.isHittable)
     }
 
-    /// Developer sources stay under More until the draft names one.
-    @MainActor func testAddSheetLeadsWithPersonalSources() {
+    @MainActor func testAddMenuLeadsWithPersonalSources() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
@@ -105,32 +107,46 @@ extension BlotUITests {
         app.launch()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        app.buttons["composer-add"].tap()
+        let add = app.buttons["composer-add"]
+        let usage = app.links["Using ChatGPT plan · Manage usage"]
+        if usage.exists { XCTAssertLessThan(usage.frame.maxY, draft.frame.minY) }
+        add.tap()
         let paste = app.buttons["paste-link"]
-        keep("Add-empty", after: app.buttons["Photo library"])
-        for _ in 0..<4 where !paste.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(paste.exists)
+        keep("Add-menu-empty", after: app.buttons["Photos"])
+        for title in ["Photos", "Camera", "Scan document", "Files", "More"] {
+            XCTAssertTrue(app.buttons[title].isHittable, title)
+        }
+        XCTAssertTrue(paste.isHittable)
+        XCTAssertFalse(app.buttons["use-computer"].exists)
         XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
         let github = app.buttons["Public GitHub"]
-        let more = app.staticTexts["More"]
         let docs = app.buttons["OpenAI Docs"]
-        for _ in 0..<6 where !(docs.exists && docs.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(docs.isHittable)
+        XCTAssertFalse(github.exists)
+        XCTAssertFalse(docs.exists)
+        app.buttons["More"].tap()
+        keep("Add-menu-more", after: app.buttons["Earlier answer"])
+        XCTAssertTrue(app.buttons["Text from photo"].isHittable)
+        XCTAssertFalse(github.exists)
+        XCTAssertFalse(docs.exists)
         XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
-        XCTAssertTrue(more.exists)
-        XCTAssertGreaterThan(github.frame.minY, more.frame.minY)
-        keep("Add-empty-more", after: github)
-        app.buttons["Done"].tap()
+        app.buttons["Back"].tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(add.isHittable)
 
         draft.tap()
         draft.typeText("What changed in https://github.com/example/project")
         app.buttons["composer-add"].tap()
-        XCTAssertTrue(app.buttons["Photo library"].waitForExistence(timeout: 8))
-        let earlier = app.buttons["Earlier answer"]
-        for _ in 0..<8 where !(github.exists && earlier.exists) { app.swipeUp(velocity: .slow) }
-        XCTAssertLessThan(github.frame.minY, earlier.frame.minY)
-        XCTAssertFalse(more.exists && more.frame.minY < github.frame.minY)
-        keep("Add-link", after: github)
+        XCTAssertTrue(app.buttons["Photos"].waitForExistence(timeout: 8))
+        XCTAssertFalse(github.exists)
+        app.buttons["More"].tap()
+        keep("Add-menu-draft", after: app.buttons["Earlier answer"])
+        XCTAssertFalse(github.exists)
+        XCTAssertFalse(docs.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        XCTAssertEqual(draft.value as? String, "What changed in https://github.com/example/project")
     }
 
     @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
@@ -151,11 +167,12 @@ extension BlotUITests {
         XCTAssertFalse(app.alerts.firstMatch.exists)
         let add = app.buttons["composer-add"]
         add.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+        app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let search = app.buttons["Search the web…"]
-        for _ in 0..<4 where !(search.exists && search.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(search.isHittable)
+        XCTAssertTrue(search.waitForExistence(timeout: 5) && search.isHittable)
         search.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
         let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
@@ -170,9 +187,11 @@ extension BlotUITests {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         add.tap()
-        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 8))
+        app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let move = app.buttons["New channel from draft"]
-        for _ in 0..<3 where !move.isHittable { app.swipeUp() }
+        app.revealInReview(move)
         XCTAssertTrue(move.isHittable)
         move.tap()
         let name = app.textFields["new-channel-name"]

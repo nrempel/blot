@@ -18,7 +18,7 @@ final class BlotUITests: XCTestCase {
 
     @MainActor func testPersonalTourDark() { personalTour(dark: true) }
 
-    @MainActor func testPersonalTourPublicGitHubIsFictional() {
+    @MainActor func testPersonalTourAddMenuOmitsDeveloperSources() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
@@ -27,38 +27,12 @@ final class BlotUITests: XCTestCase {
         let add = app.buttons["composer-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 10))
-        let github = app.buttons["Public GitHub"].staticTexts["Public GitHub"]
-        for _ in 0..<6 where !(github.exists && github.isHittable) { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(github.waitForExistence(timeout: 10))
-        github.tap()
-        let repo = app.textFields["public-repo"]
-        XCTAssertTrue(repo.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.staticTexts["Shows fictional commits. No request goes to GitHub."].exists)
-        let preview = app.buttons["preview-commits"]
-        XCTAssertFalse(preview.isEnabled)
-
-        func focusRepository() {
-            let keyboard = app.keyboards.firstMatch
-            let point = repo.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
-            point.tap()
-            if !keyboard.waitForExistence(timeout: 3) {
-                point.tap()
-                XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
-            }
-        }
-
-        focusRepository()
-        repo.typeText("sample")
-        preview.staticTexts.firstMatch.tap()
-        XCTAssertTrue(
-            app.staticTexts["Use a public GitHub address like owner/project."].waitForExistence(timeout: 8))
-        focusRepository()
-        repo.typeText("/demo")
-        preview.staticTexts.firstMatch.tap()
-        XCTAssertTrue(app.buttons["include-b735aac0"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.staticTexts["Fictional tour"].exists)
-        XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Public GitHub"].exists)
+        app.buttons["More"].tap()
+        XCTAssertTrue(app.buttons["Earlier answer"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Public GitHub"].exists)
+        XCTAssertFalse(app.buttons["OpenAI Docs"].exists)
     }
 
     @MainActor func testPersonalTourApprovalLight() { personalApproval(dark: false) }
@@ -149,11 +123,10 @@ final class BlotUITests: XCTestCase {
         ready.tap()
 
         app.buttons["composer-add"].tap()
-        let addSheet = app.navigationBars["Add"]
-        XCTAssertTrue(addSheet.waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Attach from Files"].exists)
+        let attach = app.buttons["Files"]
+        XCTAssertTrue(attach.waitForExistence(timeout: 8))
         screenshot("add")
-        addSheet.buttons["Done"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
 
         app.buttons["channels"].tap()
         let attention = app.buttons.matching(identifier: "attention-item")
@@ -571,6 +544,47 @@ final class BlotUITests: XCTestCase {
 
     @MainActor func testExampleDictationFillsDraft() { dictateExample([], named: "dictation-light") }
 
+    @MainActor func testSilentDictationLeavesDraftWithoutAnAlert() { quietDictation(denied: false) }
+
+    @MainActor func testDictationDenialIsInline() { quietDictation(denied: true) }
+
+    @MainActor private func quietDictation(denied: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--dictation-tour", denied ? "--dictation-denied" : "--dictation-silent",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 12))
+        draft.tap()
+        draft.typeText("Keep this draft")
+        let key = app.buttons["dictate"]
+        key.tap()
+        let enable = app.buttons["enable-dictation"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 5))
+        enable.tap()
+        if denied {
+            XCTAssertTrue(app.staticTexts["dictation-blocked"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.links["Open Settings"].exists || app.buttons["Open Settings"].exists)
+            keep("dictation-denied-inline")
+            app.buttons["dismiss-dictation-issue"].tap()
+        } else {
+            let status = app.descendants(matching: .any).matching(identifier: "dictation-status").firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 5))
+            keep("dictation-silent-listening")
+            key.tap()
+            XCTAssertTrue(status.waitForNonExistence(timeout: 5))
+            keep("dictation-silent-draft")
+        }
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(app.staticTexts["dictation-blocked"].exists)
+        XCTAssertFalse(app.staticTexts["dictation-issue"].exists)
+        XCTAssertEqual(draft.value as? String, "Keep this draft")
+        XCTAssertEqual(key.label, "Dictate")
+    }
+
     @MainActor func testExampleDictationAtLargestTextSize() {
         dictateExample(
             [
@@ -642,14 +656,14 @@ final class BlotUITests: XCTestCase {
         let listening = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier == 'dictation-status' AND label CONTAINS 'Listening'")
         ).firstMatch
-        let failure = app.alerts["Dictation"]
+        let failure = app.staticTexts["dictation-issue"]
         let settled = expectation(
             for: NSPredicate { _, _ in listening.exists || failure.exists }, evaluatedWith: nil)
         wait(for: [settled], timeout: 60)
         XCTAssertFalse(system.alerts.firstMatch.exists)
         XCTAssertFalse(app.staticTexts["dictation-blocked"].exists)
         keep("dictation-microphone-only")
-        if failure.exists { failure.buttons["OK"].tap() } else { key.tap() }
+        if failure.exists { app.buttons["dismiss-dictation-issue"].tap() } else { key.tap() }
         XCTAssertTrue(listening.waitForNonExistence(timeout: 8))
         XCTAssertEqual(key.label, "Dictate")
     }
@@ -682,9 +696,10 @@ final class BlotUITests: XCTestCase {
         keep("dictation-permission")
         system.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["dictation-blocked"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Open Settings"].exists)
+        XCTAssertTrue(app.links["Open Settings"].exists || app.buttons["Open Settings"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
         keep("dictation-denied")
-        app.buttons["Close"].tap()
+        app.buttons["dismiss-dictation-issue"].tap()
         XCTAssertEqual(draft.value as? String, "Keep this")
         XCTAssertEqual(key.label, "Dictate")
     }

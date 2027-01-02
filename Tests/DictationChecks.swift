@@ -118,11 +118,10 @@ func checkDictation() async {
         let (service, desk, dictation) = make("Keep this")
         if asked { service.answer = .denied } else { service.access = .denied }
         dictation.toggle(desk.composer)
-        await settle { dictation.page != nil }
-        assert(dictation.page == .blocked && service.requests == (asked ? 1 : 0))
+        await settle { dictation.issue != nil }
+        assert(dictation.page == nil && dictation.microphoneBlocked && service.requests == (asked ? 1 : 0))
         assert(!dictation.active && service.starts == 0 && desk.writes == 0)
         // Allowing access in Settings works on the next tap.
-        dictation.page = nil
         service.access = .granted
         dictation.toggle(desk.composer)
         await settle { dictation.phase == .listening }
@@ -233,7 +232,8 @@ func checkDictation() async {
         await settle { dictation.phase == .listening }
         dictation.toggle(desk.composer)
         await settle { !dictation.active }
-        assert(dictation.issue != nil && desk.writes == 0)
+        assert(dictation.issue == nil && desk.spot.text == "Keep" && desk.writes == 0)
+        assert(dictation.emptyStops == 1 && dictation.completedStops == 0)
         dictation.toggle(desk.composer)
         await settle { dictation.phase == .listening }
         service.report?(.heard("these words", final: false))
@@ -245,6 +245,7 @@ func checkDictation() async {
         dictation.toggle(desk.composer)
         await settle { !dictation.active }
         assert(desk.spot.text == "Keep these words")
+        assert(dictation.issue == nil && dictation.emptyStops == 2 && dictation.completedStops == 0)
     }
 
     // Dictated “Stop” or a request stays an ordinary unsent draft.
