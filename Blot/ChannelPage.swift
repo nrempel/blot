@@ -300,6 +300,12 @@ struct ChannelPage: View {
             isOn: Binding(
                 get: { channel.muteResults != true }, set: { store.muteResults(!$0) })
         ).accessibilityHint("Turning off change alerts leaves decisions and scheduled reminders available.")
+        NavigationLink {
+            ProactiveUpdatesSettings(channelID: channel.id)
+        } label: {
+            LabeledContent("Change alerts", value: (channel.alerts ?? .inBlotOnly).label)
+        }
+        .accessibilityIdentifier("proactive-updates-link")
         Toggle(
             "Use recent messages",
             isOn: Binding(

@@ -29,6 +29,7 @@ struct Conversation: View {
     @State var selectionID: UUID?
     @State private var pageDestination: PageReview?
     @State var searchConsent: SearchConsent?
+    @State var afterAdd: (() -> Void)?
     @State private var selectedBrowser: ReadStops?
     @State var browserControls: SnapshotJob?
     @State private var selectedDirection: (UUID, TaskChoice.Action)?
@@ -146,6 +147,7 @@ struct Conversation: View {
                     }
                 }
                 .safeAreaInset(edge: .top, spacing: 0) {
+                    composerBrowserControls
                     #if DEBUG
                         if store.testServerMode { TestServerBadge().padding(.vertical, 4) }
                     #endif
@@ -311,6 +313,7 @@ struct Conversation: View {
                 freshRepo = nil
                 router.present(.source(continuing: repo))
             }
+        case .shared(nil): finishAdd()
         default: break
         }
         router.advance()
@@ -360,7 +363,7 @@ struct Conversation: View {
         case .role(let change): RoleChangeSheet(change: change) { skippedRole = change }
         case .savedQuestion(let choice):
             SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
-        case .shared(let item): ShareReview(item: item)
+        case .shared(let item): ShareReview(item: item) { addActions }
         case .source(let repo, let alert): sourceReview(continuing: repo, alert: alert)
         case .voice(let id): VoiceConversationSheet(channelID: id)
         case .weekly(let proposal): WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
@@ -469,6 +472,11 @@ struct Conversation: View {
                     focused = true
                 }
             }
+            .onChange(of: intents.proactiveRoute, initial: true) { _, route in
+                guard let route else { return }
+                intents.proactiveRoute = nil
+                openProactive(route)
+            }
             .onChange(of: store.state.planRetryAfter) { _, _ in
                 if store.state.waitingToResume { resume = false }
             }
@@ -530,6 +538,7 @@ struct Conversation: View {
 
     private func dismissChannelPresentations(keepingChannels: Bool) {
         focused = false
+        afterAdd = nil
         attentionTarget = nil
         pageDestination = nil
         returnChoice = nil
@@ -564,8 +573,38 @@ struct Conversation: View {
         return id
     }
 
+    private func openProactive(_ route: ProactiveRoute) {
+        switch route {
+        case .workerThread(let workerRoute):
+            dismissChannelPresentations(keepingChannels: false)
+            expanded.insert(workerRoute.turn)
+            router.path = [.worker(workerRoute)]
+        case .turn(_, let turnID):
+            dismissChannelPresentations(keepingChannels: false)
+            router.path.removeAll()
+            destination = turnID
+        case .followUp(_, let item):
+            dismissChannelPresentations(keepingChannels: false)
+            showChannelPage(item: item)
+        case .routine:
+            dismissChannelPresentations(keepingChannels: false)
+            if store.channel.repositoryCheck != nil {
+                router.path.removeAll()
+                router.present(.source())
+            } else {
+                showChannelPage()
+            }
+        case .resolved, .unavailable:
+            break
+        }
+    }
+
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
+        if tap.proactiveKind != nil {
+            _ = intents.perform(.proactive(tap))
+            return
+        }
         let id = tap.id
         if tap.publicCheck {
             guard !store.identityMismatch, let origin = store.state.publicDestination(for: tap) else {
@@ -910,6 +949,7 @@ struct Conversation: View {
         let edit: (Worker) -> Void
         let toggleExpanded: (UUID, Bool) -> Void
         let reply: (Worker) -> Void
+        let reviewLocal: (Turn) -> Void
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.channelID == rhs.channelID, lhs.expanded == rhs.expanded,
@@ -945,6 +985,7 @@ struct Conversation: View {
                     ) { worker in
                         reply(worker)
                     }
+                    .showingComposerProposal(turn) { reviewLocal(turn) }
                     .padding(.horizontal, 20)
                     .id(turn.id)
                     if !writes.isEmpty { reviews(writes.filter { $0.origin == turn.id }) }
@@ -1017,7 +1058,7 @@ struct Conversation: View {
                             }
                             store.channel.address(worker.id)
                             focused = true
-                        }
+                        }, reviewLocal: reviewComposerProposal
                     ).equatable()
                 }
             }
