@@ -604,32 +604,10 @@ final class BlotUITests: XCTestCase {
                     }
                 }
             }
-            func cancelControl() -> XCUIElement? {
-                let roots = safari.state == .runningForeground ? [safari, app] : [app]
-                let cancel = NSPredicate(
-                    format: "label IN %@ OR identifier IN %@", ["Cancel", "Close"], ["Cancel", "Close"])
-                for root in roots {
-                    guard !root.webViews.buttons.matching(cancel).firstMatch.exists,
-                        !root.alerts.buttons.matching(cancel).firstMatch.exists,
-                        !root.keyboards.buttons.matching(cancel).firstMatch.exists
-                    else { return nil }
-                }
-                for root in roots {
-                    for bars in [root.navigationBars, root.toolbars] {
-                        let matches = bars.buttons.matching(cancel)
-                        if matches.count == 1 && matches.firstMatch.isHittable {
-                            return matches.firstMatch
-                        }
-                    }
-                }
-                return nil
-            }
-            guard let cancelSession = cancelControl() else {
-                XCTFail("No accessible native web authentication dismissal button")
-                return
-            }
+            // The Safari service exposes the page but not the system sheet's top-left ×.
+            let close = safari.coordinate(withNormalizedOffset: CGVector(dx: 0.09, dy: 0.11))
             print("BlotCheck browser-controls")
-            cancelSession.tap()
+            close.tap()
             // A remote Safari service can retain a web view after dismissal.
             // Verify the user can actually reopen consent and cancel again.
             // The connecting indicator replaces the button until cancellation.

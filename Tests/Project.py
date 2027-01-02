@@ -230,10 +230,11 @@ probe = tour.split("#if BLOT_SIGN_IN_CHECK && targetEnvironment(simulator)", 1)[
 assert "testSignedOutHandoff" in probe and "capture(" not in probe
 assert ".typeText(" not in probe.split("proceed.tap()", 1)[1]
 assert "session.prefersEphemeralWebBrowserSession = false" in Path("Blot/Browser.swift").read_text()
-dismissal = probe.split("func cancelControl()", 1)[1].split("cancelSession.tap()", 1)[0]
-assert "root.navigationBars" in dismissal and "root.toolbars" in dismissal
-assert '"Cancel"' in dismissal and '"Close"' in dismissal and '"Done"' not in dismissal
-assert "root.webViews" in dismissal and "root.keyboards" in dismissal and "root.alerts" in dismissal
+assert 'XCUIApplication(bundleIdentifier: "com.apple.SafariViewService")' in probe
+assert "let close = safari.coordinate(" in probe
+dismissal = probe.split("close.tap()", 1)[1].split('print("BlotCheck browser-dismissed")', 1)[0]
+assert "signIn.wait(for: \\.isHittable" in dismissal
+assert 'XCTAssertEqual(draft.value as? String, "Save this draft")' in dismissal
 print("Signed-out handoff uses a fresh simulator, one isolated test and no uploaded artifacts")
 
 from contextlib import redirect_stdout
