@@ -344,9 +344,19 @@ enum DeviceDataChecks {
 
     private static func coverage() throws {
         let prompt = "What is on my calendar and reminders today? Check both. One line."
+        for question in [
+            "Check my calendar and list my reminders for today.",
+            "Show reminders for tomorrow, and check my calendar.",
+            "How many events and reminders are there today?",
+        ] {
+            let checks = DeviceCoverage(Worker(title: "Both", instructions: [question]))
+            assert(checks?.requested == [.calendar, .reminders])
+        }
         for other in [
             "Check my calendar.", "Which reminders are overdue?", "Explain Calendar and Reminders.",
             "How do I check my Calendar and Reminders?",
+            "Check my calendar and delete my reminders for today.",
+            "Check my calendar and don't list my reminders.",
             "Check Google Calendar and Reminders.", "Don't read Calendar and Reminders today.",
         ] {
             assert(DeviceCoverage(Worker(title: "Calendar and Reminders", instructions: [other])) == nil)

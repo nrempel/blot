@@ -50,14 +50,17 @@ struct DeviceCoverage {
     }
 
     private static func combined(_ text: String) -> Bool {
-        guard text.contains("reminders"), !text.hasPrefix("how "),
+        guard text.contains("reminders"), !text.hasPrefix("how ") || text.hasPrefix("how many "),
             text.firstMatch(of: #/\b(not|never|without|skip|ignore|don['’]t|avoid|no)\b/#) == nil,
             text.firstMatch(of: #/\b(google|outlook|microsoft|create|delete|explain|difference|sync)\b/#)
                 == nil,
             text.firstMatch(of: #/\b(check|read|list|show|look|review|today|tomorrow|week|which)\b/#) != nil
-                || text.firstMatch(of: #/\bwhat(['’]s| is) on\b/#) != nil
+                || text.firstMatch(of: #/\b(what(['’]s| is) on|how many|what (calendar|events|reminders))\b/#)
+                    != nil
         else { return false }
-        let join = #"(?:\s+(?:today|tomorrow))?\s*(?:\band\b|[+&])\s*(?:my\s+)?"#
+        let join =
+            #"(?:\s+(?:for\s+)?(?:today|tomorrow))?,?\s*(?:\band\b|[+&])\s*"#
+            + #"(?:(?:check|read|list|show|review|look at)\s+)?(?:my\s+)?"#
         let events = #"(?:calendars?(?: events)?|events)"#
         return text.range(
             of: #"\b(?:"# + events + join + "reminders|reminders" + join + events + #")\b"#,
