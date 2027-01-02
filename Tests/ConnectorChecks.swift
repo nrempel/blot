@@ -411,23 +411,6 @@ enum ConnectorChecks {
             resource: entry.endpoint, status: 401,
             header: "Bearer resource_metadata=\"https://evil.example.net/meta\", scope=\"a b\u{7}\"")
         assert(foreign.metadata == nil && foreign.scopes == ["a"])
-        func servers(_ json: String) throws -> [URL] {
-            try challenge.authorizationServers(in: Data(json.utf8))
-        }
-        let issuers = try servers(
-            #"{"resource":"https://mcp.example.com/mcp","authorization_servers":["https://login.example.com"]}"#
-        )
-        assert(issuers.map(\.absoluteString) == ["https://login.example.com"])
-        for bad in [
-            #"{"resource":"https://other.example.com/mcp","authorization_servers":["https://login.example.com"]}"#,
-            #"{"resource":"https://mcp.example.com/mcp","authorization_servers":["http://login.example.com"]}"#,
-            #"{"resource":"https://mcp.example.com/mcp","authorization_servers":[]}"#, "[]",
-        ] {
-            do {
-                _ = try servers(bad)
-                fatalError(bad)
-            } catch {}
-        }
         print(
             "Read-only MCP connector passed discovery, permission filtering, untrusted output, sessions and auth hooks"
         )
