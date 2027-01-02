@@ -81,6 +81,16 @@ extension Conversation {
         }
     }
 
+    var resumeTitle: String {
+        if ineligible && typeSize.isAccessibilitySize { return "Check access?" }
+        return checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?"
+    }
+
+    var resumeActionTitle: String {
+        if ineligible && typeSize.isAccessibilitySize { return "Check" }
+        return checkingAccess ? "Check access" : "Resume"
+    }
+
     var resumeMessage: String {
         #if DEBUG
             if store.testServerMode {
@@ -88,6 +98,7 @@ extension Conversation {
             }
         #endif
         if ineligible {
+            if typeSize.isAccessibilitySize { return "No message is sent." }
             return
                 "Choose another account or workspace. If your eligibility changed, choose Check access to reload the model list. Your previous request won’t be repeated."
         }

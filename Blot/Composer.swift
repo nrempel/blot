@@ -255,24 +255,36 @@ extension Conversation {
                         ? "Test server availability unknown" : "ChatGPT plan availability unknown"
                 }
             TimelineView(.explicit([Date.now, store.state.planRetryAfter ?? Date.now])) { context in
-                HStack {
-                    Text(title)
+                let recovery = HStack {
                     if let retryAfter = store.state.planRetryAfter, retryAfter > context.date {
                         Text("Try again after " + retryAfter.formatted(date: .abbreviated, time: .shortened))
                             .accessibilityIdentifier("plan-retry-wait")
                     } else {
-                        Button(
-                            reason == .access || reason == .ineligible ? "Check access…" : "Resume requests…"
-                        ) {
+                        Button {
                             resume = true
-                        }.frame(minHeight: 44)
+                        } label: {
+                            Text(checkingAccess ? "Check access…" : "Resume requests…")
+                                .frame(minHeight: 44).contentShape(Rectangle())
+                        }
                     }
                     if reason == .limit && !store.testServerMode {
                         Link(destination: PlanPause.usage) {
                             Image(systemName: "arrow.up.right").frame(width: 44, height: 44)
                         }.accessibilityLabel("Manage usage")
                     }
-                }.font(.subheadline).lineLimit(1)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        Text(title)
+                        recovery
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(spacing: 4) {
+                        Text(title)
+                        recovery
+                    }
+                }
+                .font(.subheadline).lineLimit(nil).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             }
         } else if store.needsModelChoice {
             PlanModelMenu()

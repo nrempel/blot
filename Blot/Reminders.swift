@@ -295,12 +295,13 @@ struct ReminderSheet: View {
                             Text(choice.rawValue).tag(choice)
                         }
                     }
+                    .tint(ReviewDetailStyle())
                     .onChange(of: frequency) { previous, current in
                         guard current == .once, date <= .now else { return }
                         date = ReminderSchedule(date: date, frequency: previous, zone: zone).nextDate
                     }
                 } footer: {
-                    Text("Opens Blot. Doesn't run by itself.")
+                    Text("Opens Blot. Doesn't run by itself.").foregroundStyle(ReviewDetailStyle())
                 }
                 .disabled(loading || saving)
                 if previewOnly {

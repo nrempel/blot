@@ -644,9 +644,9 @@ final class Store: ObservableObject {
                 if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
                     deviceData = StaticDeviceData.fictional
                 }
-                if ProcessInfo.processInfo.arguments.contains("--plan-limit-tour") {
+                if arguments.contains("--plan-limit-tour") || arguments.contains("--plan-access-tour") {
                     // Synthetic pause for visual checks. No account or request exists.
-                    state.planPause = .limit
+                    state.planPause = arguments.contains("--plan-access-tour") ? .ineligible : .limit
                     accountStatus = .enabled("Tour")
                 }
                 return
