@@ -83,10 +83,18 @@ struct ShareInbox {
     #if os(iOS) && !BLOT_FREE_TEAM
         static var shared: ShareInbox? {
             guard var id = Bundle.main.bundleIdentifier else { return nil }
-            if Bundle.main.bundleURL.pathExtension == "appex" { id = String(id.dropLast(".share".count)) }
+            if Bundle.main.bundleURL.pathExtension == "appex", id.hasSuffix(".share") {
+                id.removeLast(".share".count)
+            }
+            let group = Bundle.main.object(forInfoDictionaryKey: "BLOT_APP_GROUP") as? String
+            let configured = group?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let identifier =
+                configured.flatMap {
+                    $0.isEmpty || $0.contains("$(") || $0.contains("${") ? nil : $0
+                } ?? "group." + id
             guard
                 let root = FileManager.default.containerURL(
-                    forSecurityApplicationGroupIdentifier: "group." + id)
+                    forSecurityApplicationGroupIdentifier: identifier)
             else { return nil }
             return ShareInbox(directory: root.appendingPathComponent("Inbox", isDirectory: true))
         }

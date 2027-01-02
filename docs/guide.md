@@ -56,8 +56,23 @@ Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me
 - **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+- **Run a Blot Routine** starts instructions you saved in a channel. See [Run a routine from a Shortcuts automation](#run-a-routine-from-a-shortcuts-automation).
 
 You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
+### Run a routine from a Shortcuts automation
+
+A routine is a name and instructions saved in one channel. Open the channel title, choose **Routines**, then **New routine**. Saving a routine sends and schedules nothing.
+
+To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
+
+- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run routines in the background or while the phone is locked.
+- By default the instructions are placed in the composer for you to review and send. Shortcuts reports **Needs you**.
+- Turn on **Let Shortcuts send this** for a routine to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
+- If you are signed out or Blot cannot ask right now, nothing is sent and the instructions wait in the composer. A text draft that was there moves to **Saved drafts**. If the composer holds an attachment or a selected answer, nothing changes.
+- **Routines** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
+
+Shortcuts only tells Blot which routine to run. It cannot change the instructions. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
 
 ## Send and steer
 
@@ -453,6 +468,14 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Glance at work from iOS
+
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+
+Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.
+
+The widget picks its last answer from channel history Blot has already loaded. Open a quiet channel in Blot to load its saved history.
 
 ## Use Blot on a second device
 

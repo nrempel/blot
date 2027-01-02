@@ -1,3 +1,4 @@
+import BackgroundTasks
 import SwiftUI
 import UserNotifications
 
@@ -1200,27 +1201,6 @@ struct ReturnCheckSettings: View {
     }
 }
 
-private struct RoutineReceiptsSection: View {
-    @EnvironmentObject private var store: Store
-    let channel: UUID
-
-    var body: some View {
-        let receipts = store.routines(in: channel).flatMap(\.receipts).sorted { $0.date > $1.date }
-        if !receipts.isEmpty {
-            Section("Recent runs") {
-                ForEach(receipts) { receipt in
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(receipt.label)
-                        if let detail = receipt.detail {
-                            Text(detail).font(.footnote).foregroundStyle(.secondary)
-                        }
-                    }.accessibilityElement(children: .combine)
-                }
-            }
-        }
-    }
-}
-
 struct SavedCheckRow: View {
     let entry: CommitCheck
 
@@ -1259,5 +1239,45 @@ struct SavedCheckRow: View {
             Text("Saved " + entry.date.formatted())
                 .font(.caption).foregroundStyle(.secondary)
         }.padding(.vertical, 4).accessibilityElement(children: .combine)
+    }
+}
+
+@MainActor enum PublicRefresh {
+    static let identifier = (Bundle.main.bundleIdentifier ?? "com.nrempel.blot") + ".public-history"
+
+    static func schedule(_ store: Store) {
+        let scheduler = BGTaskScheduler.shared
+        guard let date = store.nextPublicRefresh() else {
+            scheduler.cancel(taskRequestWithIdentifier: identifier)
+            return
+        }
+        let request = BGAppRefreshTaskRequest(identifier: identifier)
+        request.earliestBeginDate = date
+        do {
+            try scheduler.submit(request)
+        } catch {
+            store.issue = "Couldn’t schedule Background App Refresh. Blot can still check when you return."
+        }
+    }
+
+    static func apply(_ proposal: CheckTiming, to store: Store) {
+        do {
+            try store.applyTiming(proposal)
+            if case .once = proposal.action { return }
+            schedule(store)
+        } catch { store.issue = error.localizedDescription }
+    }
+
+    static func run(_ workspace: WorkspaceHub, github: GitHubConnections) async {
+        let store = workspace.current
+        guard store.historyAvailable else { return }
+        // A cold background wake has no view yet. Bound channels must still be skipped.
+        github.follow(store)
+        defer { if workspace.current === store { schedule(store) } }
+        await store.refreshPublicHistory(available: {
+            workspace.current === store && UIApplication.shared.isProtectedDataAvailable
+                && UIApplication.shared.backgroundRefreshStatus == .available
+                && UIApplication.shared.applicationState == .background
+        })
     }
 }

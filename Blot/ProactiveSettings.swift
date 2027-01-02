@@ -86,3 +86,24 @@ struct ChannelAlertsSection: View {
             })
     }
 }
+
+struct RoutineReceiptsSection: View {
+    @EnvironmentObject private var store: Store
+    let channel: UUID
+
+    var body: some View {
+        let receipts = store.routines(in: channel).flatMap(\.receipts).sorted { $0.date > $1.date }
+        if !receipts.isEmpty {
+            Section("Recent runs") {
+                ForEach(receipts) { receipt in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(receipt.label)
+                        if let detail = receipt.detail {
+                            Text(detail).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }.accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+}

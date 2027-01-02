@@ -8,7 +8,7 @@ Blot asks for microphone access when you tap **Start voice**. Apple’s on-devic
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
 
-Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **New Task** only opens the last channel’s composer.
+Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **New Task** only opens the last channel’s composer. **Run a Blot Routine** shows Shortcuts the names of your saved routines and their channels, and receives only which routine to run. Its instructions stay in Blot. It sends them to ChatGPT without a tap only for a routine where you turned on **Let Shortcuts send this**, and only after Blot is open and unlocked. Blot keeps a short local record of each run: the routine name, time, outcome and the request it started.
 
 ## Suggestions on this iPhone
 
@@ -93,6 +93,16 @@ Preparing the draft saves a new copy. Removing either original or stopping a che
 **+ → OpenAI Docs** starts with a blank search. Only tapping **Search** sends the terms to the public documentation server. Tapping a result asks the server for that page. Both actions include protocol and client information. Keep sensitive details out of searches. The server receives no ChatGPT token, drafts, channel history or attachments. Opening a link in the browser visits the site separately.
 
 **Attach** saves the page title, URL, read time, excerpt and truncation status in the current draft. You can remove it before sending. Sending includes the excerpt, URL and coverage with your message. The text is treated as untrusted evidence. No documentation read uses a model request.
+
+## Microsoft 365
+
+Off until you connect an account and choose it for a channel. Blot offers it inline only when your draft asks about Outlook mail or calendar; that check runs on the phone and sends nothing.
+
+Signing in opens Microsoft’s page in a private system sheet. Microsoft receives the app’s client ID, the requested read-only permissions and your sign-in. Blot never sees your password. The resulting sign-in stays in this iPhone’s Keychain, is not synced or backed up to another device and is never sent to OpenAI.
+
+In a bound channel, ChatGPT can ask Blot for upcoming events in a date range, mail subjects and previews matching a search, or one message. Blot asks Microsoft Graph directly, so Microsoft receives the date range, search phrase or message ID, and your IP address. Blot keeps a few fields and sends them to OpenAI as untrusted evidence to answer that request. The answer stays in channel history. Blot saves a receipt of each read (tool, coverage and number of sources), not the mail or events themselves. Attachments, shared mailboxes and other people’s calendars are never read, and nothing is sent, changed or deleted.
+
+Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel and erases the sign-in from the phone. Microsoft gives apps like Blot no way to revoke it, so remove Blot on Microsoft’s consent page to end access there. Answers already in history and data already sent to OpenAI remain.
 
 ## GitHub
 
