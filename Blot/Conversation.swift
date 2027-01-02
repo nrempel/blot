@@ -345,6 +345,7 @@ struct Conversation: View {
         case .home(let request):
             HomeReview(
                 request: request, skip: { skippedHome = request }, open: { attentionTarget = $0 })
+        case .microsoft(let channel): MicrosoftConsent(channel: channel)
         case .newChannel(let draft): ChannelFromDraft(draft: draft)
         case .page(let review): PageReviewSheet(review: review)
         case .photo(let choice): PhotoReview(choice: choice)

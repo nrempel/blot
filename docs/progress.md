@@ -2281,9 +2281,9 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
 
 Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-router-change-nothing-visible). `Blot.swift`, `Channels.swift` and `Store.swift` are divided into the files of the ownership table, attention and check types left `Workspace.swift`, and the follow-up editors left `ChannelBrief.swift`. Apart from access levels, the split commit only moves code. Nothing visible is meant to change.
 
-The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover.
+The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover. The Microsoft 365 consent sheet offered above the draft goes through the router too, so changing channel can’t close it during sign-in. That sheet hasn’t been run on a Simulator or device.
 
-`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 34 sheets and covers, 52 alerts, 27 confirmation dialogs and 45 toggles.
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 37 sheets and covers, 52 alerts, 29 confirmation dialogs and 46 toggles.
 
 - Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
 - Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.
@@ -2392,12 +2392,6 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
 
-## 2027-01-02 — D4 channel page
-
-- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
-- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
-- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
-
 ## Run a saved routine from a Shortcuts automation
 
 Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
@@ -2407,3 +2401,9 @@ Built the Apple-side path only. A channel keeps routines (name and instructions)
 Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
+
+## 2027-01-02 — D4 channel page
+
+- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
+- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
+- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.

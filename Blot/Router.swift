@@ -71,6 +71,7 @@ enum Sheet: Identifiable {
     case followUpDraft(FollowUpReview)
     case format(FormatRequest)
     case home(HomeRequest)
+    case microsoft(UUID)
     case newChannel(ChannelDraft)
     case page(PageReview)
     case photo(PhotoChoice)
@@ -103,6 +104,7 @@ enum Sheet: Identifiable {
         case .followUpDraft(let review): "followUpDraft-" + review.id.uuidString
         case .format(let request): "format-" + request.id.uuidString
         case .home(let request): "home-" + request.id.uuidString
+        case .microsoft(let channel): "microsoft-" + channel.uuidString
         case .newChannel(let draft): "newChannel-" + draft.id.uuidString
         case .page(let review): "page-" + review.id.uuidString
         case .photo(let choice): "photo-" + choice.id.uuidString
@@ -126,7 +128,7 @@ enum Sheet: Identifiable {
     /// Opening a channel from Siri or Spotlight never interrupts these.
     fileprivate var outlastsRouting: Bool {
         switch self {
-        case .accounts, .signIn, .voice: true
+        case .accounts, .microsoft, .signIn, .voice: true
         default: false
         }
     }
