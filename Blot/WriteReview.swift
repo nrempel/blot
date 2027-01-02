@@ -124,9 +124,15 @@ struct WriteReview: View {
                 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
                 : AnyLayout(HStackLayout(spacing: 8))
             layout {
-                Button(adapter.action) {
+                Button {
                     // The revision on screen is the one approved. A card that is out of date does nothing.
                     run { await desk.approve(item.id, revision: item.revision) }
+                } label: {
+                    // The fill is the primary color, white in dark mode, so the label takes the
+                    // background color instead of the style's fixed white.
+                    Text(adapter.action).foregroundStyle(
+                        desk.available && !working
+                            ? AnyShapeStyle(Color(uiColor: .systemBackground)) : AnyShapeStyle(.secondary))
                 }
                 .buttonStyle(.borderedProminent).disabled(!desk.available || working)
                 .accessibilityIdentifier("write-approve")

@@ -1599,6 +1599,7 @@ struct Conversation: View {
             {
                 BrowserNotice(notice: notice)
             }
+            if let purpose = store.microsoftOffer { MicrosoftOfferBar(purpose: purpose) }
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false

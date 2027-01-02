@@ -691,6 +691,14 @@ Local scripts/test.sh, strict Swift lint and parsing passed on Linux. A stub MCP
 
 Unverified: the Xcode build with this file, any authenticated server, a real OAuth grant, refresh and revocation, and Keychain storage. GitHub, a Connections screen, saved settings and model-initiated calls are not wired.
 
+## Microsoft 365 calendar and mail, read-only
+
+Phase 1 of the [connector plan](connectors-plan.md). `Blot/Microsoft.swift` adds public-client sign-in with PKCE, per-account token storage and renewal, and three Graph reads behind the existing `Connector` and `ConnectorEvidence`. `Blot/MicrosoftDevice.swift` adds the Keychain vault, the system sign-in sheet, a **Connections · Microsoft 365** section in channel settings and an inline offer when a draft asks about Outlook mail or calendar. A channel reads only the account chosen for it. The client ID comes from `BLOT_MS_CLIENT_ID`, empty by default, so a fresh build shows **Not configured in this build**. See the [provider notes](providers.md#microsoft-365-calendar-and-mail).
+
+Local scripts/test.sh, strict Swift lint and parsing passed on Linux. An in-process test server covered PKCE and state, forged and duplicate callbacks, a swapped verifier and nonce, two accounts, wrong-account reconnect, expiry with shared renewal and rotation, `invalid_grant`, throttled renewal, 401, 403, 404, 429 with `Retry-After`, the two-page cap, partial against empty, a next-page link leaving Graph, hostile mail text, rejected arguments, a failed Keychain write, disconnect during a read and a sign-in finishing after disconnect. A worker check covered the model round trip, per-channel binding, receipts and that no token or code reaches a request, the archive or a receipt.
+
+Unverified: a real Entra registration, Microsoft’s sign-in sheet and consent, Keychain storage on a device, any live Graph read and the new screens at large type, in dark mode and with VoiceOver. Visual checks to batch: the settings section in all four states, the consent sheet, the inline offer above the keyboard and the disconnect dialog.
+
 ## Curated remote MCP directory research
 
 Added [docs/research/mcp-directory.md](research/mcp-directory.md) (linked from [docs/connectors-plan.md](connectors-plan.md)) evaluating 24 official first-party remote Streamable HTTP MCP servers and summarizing the MCP `2026-07-28` authorization specification for an iOS public client, including Client ID Metadata Documents (CIMD) hosting on GitHub Pages, RFC 8707 resource indicators, and RFC 9207 issuer validation. Docs only; no code or connector was enabled.
@@ -2317,6 +2325,7 @@ A grant is one account and one repository, kept in its own Keychain service apar
   - Expiry (L1): a token without an expiry and refresh token is refused and revoked at sign-in and at refresh.
   - Revocation (L2): tokens GitHub did not confirm revoking wait in a separate Keychain record and are sent again at launch and before the next sign-in.
   - Hidden text (L3): bidirectional, zero-width, tag and control characters are refused in titles, descriptions and comments; emoji with joiners pass. A branch mixing ASCII letters with another alphabet is refused.
+- Dark mode: the Simulator E2E found the approve button (**Open PR**, **Post comment**) was a white pill with a white label. The label now takes the background color on the primary fill. Added `testWriteApprovalInDarkMode`, which captures the actions and asserts contrast inside the button. Unverified: the fix and the new UI test were written on Linux and have not been run in a Simulator; CI only compiles them.
 - Verified: strict `swift format lint` on Linux for the changed files.
 - Unverified: every real GitHub request and response, a real app registration, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML, rate limits, and Keychain on a device. The new screens have not been seen in a simulator or on a device: layout, Dynamic Type, dark mode and VoiceOver are unchecked. The native `xcodebuild build-for-testing` result is the pull request’s macOS check.
 
@@ -2385,3 +2394,13 @@ Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Si
 - **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
 - **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
 - **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
+
+## Run a saved routine from a Shortcuts automation
+
+Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
+
+Built the Apple-side path only. A channel keeps routines (name and instructions) under the channel title → **Routines**. The **Run a Blot Routine** App Intent lets a Shortcuts automation start one. It runs in the foreground with local device authentication, like the other intents. It sends the saved instructions as an ordinary Sign in with ChatGPT request only when the routine has **Let Shortcuts send this** on and Blot can ask; otherwise it fills the composer and reports Needs you. Each run leaves a local record whose status (Working, Needs you, Paused, Ready, Stopped) is read from the saved work. Only a finished answer is Ready. The intent refuses in tour and test workspaces. No API key, hosted job, schedule, polling or background execution is involved.
+
+Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChecks.swift` (validation, archived and missing routines refused, signed-out and not-allowed runs only draft, held composer, send with record, persistence, status mapping where failures are never Ready, record cap, no instructions in records).
+
+Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
