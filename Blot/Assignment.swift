@@ -133,11 +133,11 @@ struct Assignment: View {
             .inkHaptic(.taskResolved, trigger: finishedGenerations) { old, new in
                 feedbackVisible && turn.ordinaryAnswer == nil && !new.subtracting(old).isEmpty
             }
-            .inkHaptic(.taskResolved, trigger: turn.needsDecision?.generation) { old, new in
+            .inkHaptic(.taskResolved, trigger: turn.needsDecision?.id) { old, new in
                 feedbackVisible && old != nil && new == nil
                     && turn.workers.contains {
-                        ($0.generation == old && ($0.phase == .closed || $0.keptPartial == true))
-                            || $0.phase == .running
+                        $0.id == old
+                            && ($0.phase == .closed || $0.keptPartial == true || $0.phase == .running)
                     }
             }
     }
