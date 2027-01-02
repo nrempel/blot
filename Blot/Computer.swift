@@ -21,9 +21,7 @@ struct ComputerEnvironment: Codable, Equatable, Sendable {
     /// hosted environment only.
     var browses: Bool { isHosted && desktop }
     var publishesArtifacts: Bool { isHosted }
-    var label: String {
-        (isHosted ? "Runs on OpenAI’s computer" : "Runs on your computer") + " · your API account"
-    }
+    var label: String { isHosted ? "OpenAI’s computer" : "Your computer" }
 
     var payload: [String: Any] {
         var body: [String: Any] = [:]
@@ -688,6 +686,22 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
 
     var taskKind: Kind { kind ?? .computer }
 
+    var sourceLabel: String {
+        if testServer == true { return "Test server on this Mac · not OpenAI" }
+        let source = taskKind == .keepGoing ? "Keep going" : environment.label
+        if creation == .confirmed { return source + " · billed to your OpenAI account" }
+        return source + " · your OpenAI account"
+    }
+
+    var webResult: Bool {
+        testServer != true && (taskKind == .computer || !steps.isEmpty)
+    }
+
+    var answerLabel: String {
+        let title = state == .ready ? "Answer" : "Partial result"
+        return webResult ? title + " · from the web" : title
+    }
+
     init(
         prompt: String, environment: ComputerEnvironment = .hosted, testServer: Bool = false,
         kind: Kind = .computer, handoffTurn: UUID? = nil, sentTranscript: Bool = false
@@ -1280,9 +1294,13 @@ struct ComputerRunner: Sendable {
                 $0.creation = .confirmed
                 $0.remote = .active
                 if $0.stopRequested != true {
-                    $0.note =
-                        $0.taskKind == .keepGoing
-                        ? "Working · on OpenAI · your API key" : "Starting OpenAI’s computer"
+                    if $0.testServer == true {
+                        $0.note = "Working"
+                    } else {
+                        $0.note =
+                            $0.taskKind == .keepGoing
+                            ? "Working · on OpenAI · your API key" : "Starting OpenAI’s computer"
+                    }
                 }
             }
             // Stop arrived while the request was in flight. The session exists and bills until it is cancelled.

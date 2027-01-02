@@ -135,6 +135,30 @@ private func demand(_ condition: Bool, _ message: String) {
 }
 
 @MainActor func checkComputer() async throws {
+    var background = ComputerTask(prompt: "Suggest three snacks", kind: .keepGoing)
+    demand(!background.sourceLabel.contains("billed"), "no charge implied before confirmation")
+    background.creation = .confirmed
+    for state in [ComputerTask.State.ready, .paused] {
+        background.state = state
+        demand(
+            background.spent == nil && background.sourceLabel.contains("billed to your OpenAI account"),
+            "Keep going shows who pays even without reported cost")
+        demand(
+            background.answerLabel == (state == .ready ? "Answer" : "Partial result"),
+            "non-browser work is not attributed to the web")
+    }
+    background.decisions = [.init(origin: "https://example.com", approved: true, date: .now)]
+    demand(!background.webResult, "permission alone does not establish a browser visit")
+    background.spent = 7
+    background.steps = [.init(id: "visit", title: "Read a page")]
+    demand(
+        background.sourceLabel.contains("billed to your OpenAI account")
+            && background.answerLabel == "Partial result · from the web",
+        "browser work identifies web content separately from billing")
+    background.testServer = true
+    demand(
+        background.sourceLabel == "Test server on this Mac · not OpenAI" && !background.webResult,
+        "the local fixture isn't paid or real web activity")
     #if canImport(Darwin)
         let formatted = ComputerTask.formattedAnswer("**Try** `items[0]` [here](https://example.com/)")
         demand(

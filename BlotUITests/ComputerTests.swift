@@ -35,9 +35,12 @@ extension BlotUITests {
         let key = app.secureTextFields["computer-key"]
         if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
             XCTAssertTrue(app.staticTexts["How it works and what is shared"].exists)
-            XCTAssertFalse(app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"].exists)
+            let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
+            XCTAssertFalse(permissions.exists)
             app.buttons["computer-setup"].tap()
-            XCTAssertTrue(app.buttons["computer-copy-permissions"].waitForExistence(timeout: 5))
+            XCTAssertTrue(permissions.waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons["computer-copy-permissions"].label, "Copy the three permissions")
+            keep("computer-permissions")
             app.buttons["computer-next-limit"].tap()
             XCTAssertTrue(app.buttons["computer-next-paste"].waitForExistence(timeout: 5))
             app.buttons["computer-next-paste"].tap()
@@ -65,6 +68,8 @@ extension BlotUITests {
         XCTAssertEqual(app.buttons["computer-deny"].label, "Deny")
         app.buttons["computer-allow-task"].tap()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Answer"].exists)
+        XCTAssertFalse(app.staticTexts["Answer · from the web"].exists)
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "computer-answer").firstMatch.label
                 .hasPrefix("Test server answer."))

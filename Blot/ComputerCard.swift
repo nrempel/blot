@@ -39,10 +39,6 @@ private struct ComputerCard: View {
     @State private var stopping = false
     @State private var confirmingStop = false
 
-    private var source: String {
-        task.testServer == true ? "Test server on this Mac · not OpenAI" : task.environment.label
-    }
-
     private var cost: String? {
         task.spent.map { "$" + String(format: "%.2f", Double($0) / 100) }
     }
@@ -57,8 +53,8 @@ private struct ComputerCard: View {
     }
 
     private var runningOnOpenAI: Bool {
-        task.taskKind == .keepGoing && task.state == .working && task.creation == .confirmed
-            && task.session != nil && !stopping && task.stopRequested != true
+        task.testServer != true && task.taskKind == .keepGoing && task.state == .working
+            && task.creation == .confirmed && task.session != nil && !stopping && task.stopRequested != true
     }
 
     private var statusTitle: String {
@@ -78,12 +74,13 @@ private struct ComputerCard: View {
                         .font(.headline).accessibilityIdentifier("computer-state")
                     if task.state == .working || busy { ProgressView().controlSize(.small) }
                 }
-                if task.taskKind == .computer {
-                    Text(source).font(.footnote).foregroundStyle(.secondary)
+                if !runningOnOpenAI {
+                    Text(task.sourceLabel).font(.footnote).foregroundStyle(.secondary)
                         .accessibilityIdentifier("computer-source")
                 }
                 if let cost {
-                    Text("About " + cost).font(.footnote).accessibilityIdentifier("computer-cost")
+                    Text((task.testServer == true ? "Simulated cost: " : "About ") + cost)
+                        .font(.footnote).accessibilityIdentifier("computer-cost")
                 }
             }
             if !task.settled, task.session != nil, task.testServer != true, task.environment.isHosted,
@@ -125,7 +122,7 @@ private struct ComputerCard: View {
             }
             if !task.answer.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(task.state == .ready ? "Answer · from the web" : "Partial result · from the web")
+                    Text(task.answerLabel)
                         .font(.caption).foregroundStyle(.secondary)
                     ResultText(text: task.answer).accessibilityIdentifier("computer-answer")
                 }
@@ -146,14 +143,18 @@ private struct ComputerCard: View {
         {
             DisclosureGroup("How this was made") {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(source).font(.footnote)
-                    Text(
-                        "Blot asked it only to read. Check before acting on web content. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
-                    ).font(.footnote)
-                    if let cost {
-                        Text("OpenAI reports about " + cost + " spent.").font(.footnote)
-                    } else if task.testServer != true {
-                        Text(ComputerConfiguration.unreportedCost).font(.footnote)
+                    Text(task.sourceLabel).font(.footnote)
+                    if task.webResult || !task.approvedOrigins.isEmpty {
+                        Text(
+                            "Blot asked it only to read. Check before acting on web content. Once you allow a site, OpenAI doesn’t check with Blot before each click, so Blot can’t confirm nothing was submitted, bought or posted there."
+                        ).font(.footnote)
+                    }
+                    if task.testServer != true {
+                        if let cost {
+                            Text("OpenAI reports about " + cost + " spent.").font(.footnote)
+                        } else {
+                            Text(ComputerConfiguration.unreportedCost).font(.footnote)
+                        }
                     }
                     if let connections = task.connections, !connections.isEmpty {
                         Text("Servers you let this task read from").font(.caption).foregroundStyle(.secondary)
@@ -176,7 +177,10 @@ private struct ComputerCard: View {
                         }
                     }
                     if !task.steps.isEmpty {
-                        Text("Browser steps OpenAI reported").font(.caption).foregroundStyle(.secondary)
+                        Text(
+                            task.testServer == true
+                                ? "Simulated browser steps" : "Browser steps OpenAI reported"
+                        ).font(.caption).foregroundStyle(.secondary)
                         if task.steps.count > 12 {
                             Text("Only the last 12 saved steps are listed.").font(.caption)
                         }
@@ -672,22 +676,20 @@ struct ComputerKeyEntry: View {
     var onSaved: () -> Void = {}
     @State private var copied = false
 
-    static let permissions = ["api.agents.read", "api.agents.write", "api.responses.write"]
+    static let permissions = "api.agents.read\napi.agents.write\napi.responses.write"
 
     var body: some View {
         Section {
             Text("Create a key at OpenAI").font(.headline)
             Text(
-                "Sign in at OpenAI and create a new secret key. Choose Restricted and turn on only the three permissions Blot needs."
+                "Sign in at OpenAI and create a new secret key. Choose Restricted and turn on only these three permissions:"
             )
+            Text(Self.permissions).font(.footnote.monospaced()).lineLimit(3).minimumScaleFactor(0.5)
             Link("Open OpenAI", destination: URL(string: "https://platform.openai.com/api-keys")!)
             Button(copied ? "Copied the three permissions" : "Copy the three permissions") {
-                UIPasteboard.general.string = Self.permissions.joined(separator: "\n")
+                UIPasteboard.general.string = Self.permissions
                 copied = true
             }.accessibilityIdentifier("computer-copy-permissions")
-            if copied {
-                Text(Self.permissions.joined(separator: "\n")).font(.footnote.monospaced())
-            }
         } header: {
             Text("Step 1 of 3")
         } footer: {
