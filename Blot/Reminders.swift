@@ -1215,7 +1215,9 @@ struct SavedCheckRow: View {
         let scheduler = BGTaskScheduler.shared
         // Hosted computer work is only checked, never started, in the background.
         let computer = store.computers?.needsRefresh == true ? Date().addingTimeInterval(15 * 60) : nil
-        guard let date = [store.nextPublicRefresh(), computer].compactMap({ $0 }).min() else {
+        // A scheduled job runs on OpenAI. Blot looks shortly after each expected run.
+        let jobs = store.computers?.nextJobCheck
+        guard let date = [store.nextPublicRefresh(), computer, jobs].compactMap({ $0 }).min() else {
             scheduler.cancel(taskRequestWithIdentifier: identifier)
             return
         }

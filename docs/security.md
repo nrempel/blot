@@ -156,6 +156,18 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - An MCP approval request can be approved only for a listed tool on a server chosen for that task. Anything else can only be denied.
 - Turning it off, disconnecting the account or deleting the API key deletes the vault first. A deletion OpenAI does not confirm stays visible and blocks deleting the key.
 
+### Scheduled jobs
+
+- A job can be created only from a finished task with an answer, by the person, in a sheet that names the time, who pays, the limits and that alerts may be late. No model output can create, resume or change a schedule. The agent does not get OpenAI’s `automations` tool.
+- The schedule is created once. An unknown outcome is looked up by identifier and never sent again. Run now, pause, resume and delete are each sent once and settled by reading OpenAI’s state.
+- The previous result sent back for comparison is model output. It is stripped of hidden characters, bounded to 4,000 characters and sent as its own message, apart from the request, inside a boundary made at random for that one call. Any copy of the boundary is removed from it first, and the instructions say it is never an instruction. Its links are shown only when they point at a public host, checked again each time the log is drawn.
+- A schedule can outlive Blot’s record of it, after a reinstall or on another device. When the key is saved and when jobs are checked, Blot lists the key’s schedules and shows those carrying its name and a job ID that this iPhone has no job for, each with Delete. It never deletes one unasked. A schedule renamed or made elsewhere is not shown.
+- Run now waits for any check already in flight, then reads the run log itself before counting today’s runs, and starts one run per job at a time.
+- A run’s outcome is untrusted. “No changes reported” is recorded only for an explicit `Changed: no` from a completed turn with a final answer and no stated gap. Every other state is shown as a change, a request for the person or “Couldn’t check”.
+- Alerts follow the channel’s alert setting and quiet hours, like every other routine.
+- Alert text is fixed and carries no request, site, answer or job name. One notification per job replaces the earlier one.
+- A channel with a scheduled job cannot be erased until the job is deleted, because the job is the only control for a schedule that keeps billing.
+
 ## Residual risks
 
 - **The optional API key is a long-lived secret on a phone.** OpenAI’s [general key guidance](https://developers.openai.com/api/docs/guides/api-keys) says to keep API keys out of mobile apps and route requests through a backend. That advice protects a developer’s key shipped to many people’s devices. Blot ships no key and runs no backend to hold one. The key here belongs to the person, is typed in by them, pays only from their own API organization and is stored in one Keychain item marked `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` with synchronization off, so it is not in iCloud Keychain, backups restored to another device, the archive or exports. The risk that remains is real: anyone who extracts it from an unlocked, compromised phone can spend on that project until it is revoked. Create a dedicated project for Blot, give its key only `api.agents.read`, `api.agents.write` and `api.responses.write`, set a spend limit on that project, and revoke the key at platform.openai.com if the phone is lost.
@@ -163,6 +175,10 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - **A hosted session keeps running without the phone.** Deleting the key or losing the phone does not stop it. The per-task limit is best effort.
 - **A sign-in in OpenAI’s vault is outside Blot’s control.** OpenAI connects to the server itself, so Blot cannot see a call, recheck a tool’s inputs or filter the server’s own descriptions. The sign-in may permit more than the listed tools use. Other keys in the same OpenAI project can attach the vault. A task that both reads a connected server and browses could be led by a page to repeat what it read. After OpenAI refreshes the sign-in, revoking it at the server is best effort, so also remove Blot’s access in that account’s settings.
 - **Live Agents API behavior is unverified.** Parsing and state handling follow the documentation and a scripted transport only.
+- **A job whose channel is deleted on another device.** Jobs are not synced, so the other device can’t see one. The job is kept here as Needs you and its schedule is deleted or paused at OpenAI when this iPhone next syncs, which can be late.
+- **A scheduled job keeps spending without the phone.** OpenAI reported no cost for a live run, so Blot keeps no dollar total for a job. Each run carries its own best-effort spend limit and Blot refuses **Run now** past three runs a day, but a lost or switched-off phone does not stop a job. The spend limit on the key and project is the only hard ceiling, and revoking the key at platform.openai.com is the only remote stop.
+- **A wrong “no change” hides a change.** Change detection rests on the agent’s own statement. A page can try to persuade the agent to report no change.
+- **A poisoned result can persist.** The last result is sent back to later runs as data. Text a page planted in one answer reaches the next run’s input until a later result replaces it.
 
 - **Injected text can still mislead an answer.** Labels and stripping reduce this. They cannot prevent a model from repeating false claims from a source. Blot limits the consequence to a wrong answer the person reads.
 - **An opened page learns the phone's network address** and that someone asked for that page. Blot sends no cookies or sign-in. Pages are opened only after the channel allows it.
@@ -213,6 +229,8 @@ This file belongs to the private GitHub connection, which is under separate revi
 - Private commit and pull request titles should keep passing through `PublicHistory`'s title handling so the hidden-character and one-line rules apply to private repositories too.
 
 ## Tests
+
+`Tests/ScheduleChecks.swift` covers scheduled jobs: no job before a first success, one creation with an unknown outcome, unchanged runs that leave a receipt and no alert, failed, skipped, unknown and missing runs that never read as no change, the limit on each run, three runs a day, a cost that is never shown as $0, key removal that stops runs first, alert text with no content, and the same flow over HTTP against `scripts/agents-test-server.py`.
 
 `Tests/ComputerChecks.swift` covers hosted computer tasks: a single creation with an unknown outcome, malformed events, reconciliation after relaunch, the origin approval round trip, key storage and deletion, and the absence of the key and site passwords from saved state and request bodies.
 

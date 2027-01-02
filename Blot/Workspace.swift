@@ -2480,8 +2480,8 @@ struct ReminderTap: Equatable, Sendable {
             scheduled = false
             self.attempt = rule
             publicCheck = true
-        } else if identifier.hasPrefix("computer."),
-            let task = UUID(uuidString: String(identifier.dropFirst(9)))
+        } else if let prefix = ["computer.", "schedule."].first(where: identifier.hasPrefix),
+            let task = UUID(uuidString: String(identifier.dropFirst(prefix.count)))
         {
             id = task
             scheduled = false
@@ -2537,7 +2537,9 @@ extension Workspace {
             if channel.turns.contains(where: { $0.id == id }) {
                 return .request(channel: channel.id)
             }
-            if channel.computerTasks?.contains(where: { $0.id == id }) == true {
+            if channel.computerTasks?.contains(where: { $0.id == id }) == true
+                || channel.computerSchedules?.contains(where: { $0.id == id }) == true
+            {
                 return .request(channel: channel.id)
             }
         }
@@ -2545,7 +2547,10 @@ extension Workspace {
     }
 
     func computerDestination(_ taskID: UUID) -> UUID? {
-        channels.first { $0.computerTasks?.contains { $0.id == taskID } == true }?.id
+        channels.first {
+            $0.computerTasks?.contains { $0.id == taskID } == true
+                || $0.computerSchedules?.contains { $0.id == taskID } == true
+        }?.id
     }
 }
 
