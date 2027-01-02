@@ -24,21 +24,34 @@ final class BlotUITests: XCTestCase {
         let add = app.buttons["composer-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
-        app.buttons["Public GitHub"].tap()
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 10))
+        let github = app.buttons["Public GitHub"].staticTexts["Public GitHub"]
+        XCTAssertTrue(github.waitForExistence(timeout: 10))
+        github.tap()
         let repo = app.textFields["public-repo"]
         XCTAssertTrue(repo.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Shows fictional commits. No request goes to GitHub."].exists)
         let preview = app.buttons["preview-commits"]
         XCTAssertFalse(preview.isEnabled)
 
-        repo.tap()
+        func focusRepository() {
+            let keyboard = app.keyboards.firstMatch
+            let point = repo.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            point.tap()
+            if !keyboard.waitForExistence(timeout: 3) {
+                point.tap()
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+            }
+        }
+
+        focusRepository()
         repo.typeText("sample")
-        preview.tap()
+        preview.staticTexts.firstMatch.tap()
         XCTAssertTrue(
             app.staticTexts["Use a public GitHub address like owner/project."].waitForExistence(timeout: 8))
-        repo.tap()
+        focusRepository()
         repo.typeText("/demo")
-        preview.tap()
+        preview.staticTexts.firstMatch.tap()
         XCTAssertTrue(app.buttons["include-b735aac0"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts["Fictional tour"].exists)
         XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
