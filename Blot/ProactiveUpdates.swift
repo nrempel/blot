@@ -213,10 +213,6 @@ struct ScheduledProactiveNotification: Equatable, Hashable, Codable {
 
 extension Workspace {
     func proactiveRoute(for tap: ReminderTap) -> ProactiveRoute {
-        if tap.computer {
-            let home = channels.first { $0.holds(computerTask: tap) }
-            return home.map { .open(.channel($0.id)) } ?? .unavailable
-        }
         guard let kind = tap.proactiveKind else { return .unavailable }
         switch kind {
         case .workFinished:

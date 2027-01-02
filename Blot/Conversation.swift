@@ -689,16 +689,14 @@ struct Conversation: View {
             } else {
                 showChannelPage()
             }
-        case .open(.channel):
-            router.path.removeAll()
-        case .resolved, .unavailable:
+        case .open(.channel), .resolved, .unavailable:
             break
         }
     }
 
     private func openReminder(_ tap: ReminderTap) {
         guard reminders.navigation.consume(tap) else { return }
-        if tap.proactiveKind != nil || tap.computer {
+        if tap.proactiveKind != nil {
             _ = intents.perform(.proactive(tap))
             return
         }
