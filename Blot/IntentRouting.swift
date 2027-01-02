@@ -27,6 +27,7 @@ enum IntentRoute: Equatable, Sendable {
     case openChannel(UUID)
     case askChannel(channelID: UUID, prompt: String)
     case whatNeedsMe
+    case runRoutine(channelID: UUID, routineID: UUID)
     case newTask
 
     /// A new task takes over the screen: an open voice conversation ends and the composer gets focus.
@@ -121,6 +122,8 @@ enum IntentRouting {
             return store.openSettingIntentDraft(channel)
         case .whatNeedsMe:
             return true
+        case .runRoutine(let channelID, let routineID):
+            return store.startRoutine(routineID, in: channelID, trigger: .shortcuts) != nil
         case .newTask:
             return newTaskChannel(in: store.state) != nil
         }
