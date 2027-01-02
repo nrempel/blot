@@ -4,11 +4,13 @@ on:
     paths:
       - 'Blot/**'
       - 'Share/**'
+      - 'Widgets/**'
       - 'BlotShare/**'
       - 'BlotUITests/**'
       - 'Blot.xcodeproj/**'
       - 'Tests/**'
       - 'scripts/test.sh'
+      - 'scripts/portable-files.sh'
       - '.swift-format'
       - '.github/workflows/native.yml'
   workflow_dispatch:

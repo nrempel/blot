@@ -56,8 +56,23 @@ Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me
 - **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
+- **Run a Blot Routine** starts instructions you saved in a channel. See [Run a routine from a Shortcuts automation](#run-a-routine-from-a-shortcuts-automation).
 
 You can also search for a channel name in iPhone Search (Spotlight) and tap its result to open it. Blot adds current, non-archived channel names and a generic label to the local index, not the contents of conversations. See [Shortcuts and Search privacy](privacy.md#shortcuts-and-iphone-search).
+
+### Run a routine from a Shortcuts automation
+
+A routine is a name and instructions saved in one channel. Open the channel title, choose **Routines**, then **New routine**. Saving a routine sends and schedules nothing.
+
+To start it when something happens on your iPhone, open the Shortcuts app, create an automation (a time of day, a Focus turning on, arriving or leaving a place, CarPlay, a charger) and add the **Run a Blot Routine** action with your routine selected.
+
+- When the automation fires, Blot opens and iPhone asks you to unlock. Blot does not run routines in the background or while the phone is locked.
+- By default the instructions are placed in the composer for you to review and send. Shortcuts reports **Needs you**.
+- Turn on **Let Shortcuts send this** for a routine to have Blot send it as soon as it opens. It is an ordinary request in that channel with your ChatGPT sign-in and counts toward your plan.
+- If you are signed out or Blot cannot ask right now, nothing is sent and the instructions wait in the composer. A text draft that was there moves to **Saved drafts**. If the composer holds an attachment or a selected answer, nothing changes.
+- **Routines** lists recent runs with what started each one and its status: Working, Needs you, Paused, Ready or Stopped. Ready means a finished answer is in the channel.
+
+Shortcuts only tells Blot which routine to run. It cannot change the instructions. Blot has no trigger for changes in GitHub, Outlook or a calendar yet; see [the trigger research](research/event-triggers.md).
 
 ## Send and steer
 
@@ -418,6 +433,22 @@ Blot records the result only after GitHub confirms it, and links to the new pull
 
 If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
+## Keep a document updated
+
+*In progress. Not yet verified on a device or with a real ChatGPT account.*
+
+**Start from an answer you like.** Under a finished answer, open **Keep in brief** and choose **Keep this updated**. Blot copies only that answer's text and its source links into a document, split at the answer's headings. A line under the answer opens it. You can also tap the channel title and find it under **Living documents**.
+
+**Update it.** Open the document and tap **Update now**. Blot sends one ordinary request on your ChatGPT plan, and it appears in the conversation like any other. Under **Updates**, choose whether Blot also checks when you open Blot every six hours, daily or weekly, or only when you ask. Updates run only while Blot is open. Blot never uses an API key for them and never updates a document while closed.
+
+**See what changed.** Each change is a new dated version. **What changed** lists lines as Added, Changed or Removed under each section. A check that finds nothing new keeps the version and adds a dated entry under **Earlier versions → Checks**. If an update fails or is incomplete, the document keeps its last version and true age and shows **Stopped**.
+
+**Edit it yourself.** Choose **Edit** under a section, or **Add a section**. Your edit is its own version. When a later update differs from text you edited or would bring back a section you removed, Blot keeps your text, shows **Needs you**, and lets you choose **Use Blot’s update** or **Keep mine**.
+
+**Go back.** **Earlier versions** lists the first version and the newest 199. Open one and choose **Restore** to add it as the newest version. **Share as Markdown** shares only the document. **Remove** stops keeping the document and leaves the original answer. Clearing or deleting the channel removes its documents.
+
+Links inside a document come from the answer and are untrusted. Only `http` and `https` links are offered, each showing its site, and they open in your browser.
+
 ## Review or share a result
 
 **See what changed.** In **Work and results**, open a finished answer and choose **Compare answers**. Pick another version from the same thread or search finished answers in this channel. **Reference** is the answer you picked for comparison. **Selected** is the one you opened first. Blot groups changed lines together and skips unchanged passages. Expand either answer to read it in full. For answers over 256 lines or 64 KiB, Blot shows an excerpt around the first difference. The comparison runs locally, uses no ChatGPT requests and leaves your draft and export unchanged.
@@ -437,6 +468,14 @@ Blot suggests quarter-hour times using deadlines and events already in **Plan my
 You can also search by request, repository, coverage note, commit or pull request title, snapshot title or source URL. **Review sources** opens the GitHub links for inspection. To add titles and links to the text you save to Files or share, turn on **Include source links and titles**. For page comparisons, search by source URL in **Work and results** or **Channel files**. Open a result and expand **Page comparison** to see the attachment. Turn on **Include source link** to add the public URL without appending either capture. Search highlighting stays in Blot.
 
 To control future context, omit an individual request or turn off recent conversation history for the channel. The channel menu also lets you review connections, change writing preferences or clear local history.
+
+## Glance at work from iOS
+
+When Live Activities are enabled, the Lock Screen and Dynamic Island can show one running assignment with its channel, title and most recently observed status. Tap it to open the worker in Blot. Status updates come from this iPhone, not from a remote activity feed. When local work stops or is interrupted, Blot ends the activity. If updates go quiet, the activity directs you back to Blot to check.
+
+Add Blot’s **Needs you** widget from the Home Screen widget gallery. The small widget opens the leading pending item or, if everything is clear, the last answer. The medium widget offers separate taps for Needs you and the last answer. It shows a saved snapshot, not live worker progress. The widget can contain channel names, item titles and answer excerpts; remove it if you don’t want that content on your Home Screen.
+
+The widget picks its last answer from channel history Blot has already loaded. Open a quiet channel in Blot to load its saved history.
 
 ## Use Blot on a second device
 
