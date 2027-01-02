@@ -409,11 +409,13 @@ struct Assignment: View {
             .accessibilityHint("Open worker thread")
             .accessibilityIdentifier("thread-" + worker.title)
             if worker.canStop, turn.workers.count > 1 {
-                Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
+                Button {
                     stoppingWorkers.insert(worker.generation)
                     store.stop(worker)
+                } label: {
+                    Label(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill")
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                 }.disabled(waitingForStop)
-                    .frame(minHeight: 44)
                     .accessibilityLabel((waitingForStop ? "Stopping " : "Stop ") + worker.title)
             }
         }.font(.subheadline)
