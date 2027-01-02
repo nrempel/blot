@@ -314,7 +314,8 @@ struct SyncProjection {
     }
 
     static func draft(_ channel: Channel) -> String {
-        channel.target == nil ? channel.draft : (channel.parkedDrafts?[channel.id] ?? "")
+        let text = channel.target == nil ? channel.draft : (channel.parkedDrafts?[channel.id] ?? "")
+        return text == channel.localProposalDraft?.text ? "" : text
     }
 
     init(_ state: Workspace) {
@@ -332,7 +333,7 @@ struct SyncProjection {
                     .savedDraft, saved.id, channel.id,
                     SyncFields.SavedDraftFields(saved: saved.saved, text: saved.text, position: position))
             }
-            for turn in channel.turns {
+            for turn in channel.turns where !turn.isComposerProposal {
                 // A request leaves with its work, never ahead of it.
                 add(
                     .turn, turn.id, channel.id, Self.fields(turn),
@@ -1082,8 +1083,10 @@ struct SyncJournal: Codable {
                     unreadable(record)
                     continue
                 }
-                // The composer is addressed to a task. Wait until it returns to the channel.
-                guard state.channels[c].target == nil else {
+                // Defer remote changes while the composer is addressed to a task or holds a local proposal.
+                guard state.channels[c].target == nil,
+                    state.channels[c].draft != state.channels[c].localProposalDraft?.text
+                else {
                     hold(record)
                     continue
                 }
