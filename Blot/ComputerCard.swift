@@ -371,15 +371,10 @@ private struct ComputerRequest: View {
     }
 }
 
-/// The only place the optional key is entered. Shown when a request needs a
-/// computer, never at onboarding.
 struct ComputerSetupSheet: View {
     @ObservedObject var computers: ComputerCenter
     let setup: ComputerSetup
     @Environment(\.dismiss) private var dismiss
-    @State private var key = ""
-    @State private var problem: String?
-    @State private var confirmingDelete = false
     @State private var sources = [ComputerConnection]()
     @State private var reading = Set<UUID>()
 
@@ -410,32 +405,7 @@ struct ComputerSetupSheet: View {
                             "Organization", value: computers.identity?.organization ?? "Not reported")
                         LabeledContent(
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
-                        if confirmingDelete {
-                            let open = computers.openTasks.count
-                            Text(
-                                open == 0
-                                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
-                                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
-                            ).font(.footnote)
-                            if open > 0 {
-                                Button(
-                                    "Stop " + String(open) + " task(s), then delete key", role: .destructive
-                                ) {
-                                    confirmingDelete = false
-                                    Task { problem = await computers.disconnect(stopping: true) }
-                                }
-                            }
-                            Button(open > 0 ? "Delete key only" : "Delete key", role: .destructive) {
-                                confirmingDelete = false
-                                Task { problem = await computers.disconnect(stopping: false) }
-                            }.accessibilityIdentifier("computer-delete-confirm")
-                            Button("Keep key") { confirmingDelete = false }
-                        } else {
-                            Button("Delete key from this iPhone", role: .destructive) {
-                                confirmingDelete = true
-                            }
-                        }
-                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+                        ComputerKeyRemoval(computers: computers, title: "Delete key from this iPhone")
                     }
                     if !sources.isEmpty {
                         Section {
@@ -477,41 +447,7 @@ struct ComputerSetupSheet: View {
                         }.accessibilityIdentifier("computer-start")
                     }
                 } else {
-                    Section {
-                        Link(
-                            "1. Create a key at platform.openai.com/api-keys",
-                            destination: URL(string: "https://platform.openai.com/api-keys")!)
-                        Text(
-                            "2. Choose Restricted and allow only api.agents.read, api.agents.write and api.responses.write."
-                        )
-                        Text(
-                            "3. Set a monthly hard spend limit on the key, and on its project under Limits, before you paste it."
-                        )
-                        Link(
-                            "Pro and Business plans may include API credits",
-                            destination: URL(
-                                string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
-                    } header: {
-                        Text("Set up your own API key")
-                    }.font(.footnote)
-                    Section {
-                        SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
-                            .autocorrectionDisabled().accessibilityIdentifier("computer-key")
-                        Button(computers.checking ? "Checking…" : "Check and save key") {
-                            let entered = key
-                            Task {
-                                problem = await computers.connect(entered)
-                                if problem == nil { key = "" }
-                            }
-                        }
-                        .disabled(key.isEmpty || computers.checking)
-                        .accessibilityIdentifier("computer-connect")
-                        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
-                    } footer: {
-                        Text(
-                            "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
-                        )
-                    }
+                    ComputerKeyEntry(computers: computers)
                 }
             }
             .navigationTitle("Use a computer")
@@ -520,6 +456,99 @@ struct ComputerSetupSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
+        }
+    }
+}
+
+struct ComputerKeyEntry: View {
+    @ObservedObject var computers: ComputerCenter
+    var onSaved: () -> Void = {}
+    @State private var key = ""
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            Link(
+                "1. Create a key at platform.openai.com/api-keys",
+                destination: URL(string: "https://platform.openai.com/api-keys")!)
+            Text(
+                "2. Choose Restricted and allow only api.agents.read, api.agents.write and api.responses.write."
+            )
+            Text(
+                "3. Set a monthly hard spend limit on the key, and on its project under Limits, before you paste it."
+            )
+            Link(
+                "Pro and Business plans may include API credits",
+                destination: URL(
+                    string: "https://developers.openai.com/api/docs/guides/chatgpt-api-credits")!)
+        } header: {
+            Text("Set up your own API key")
+        }.font(.footnote)
+        Section {
+            SecureField("sk-…", text: $key).textInputAutocapitalization(.never)
+                .autocorrectionDisabled().accessibilityIdentifier("computer-key")
+            Button(computers.checking ? "Checking…" : "Check and save key") {
+                let entered = key
+                Task {
+                    problem = await computers.connect(entered)
+                    if problem == nil {
+                        key = ""
+                        onSaved()
+                    }
+                }
+            }
+            .disabled(key.isEmpty || computers.checking)
+            .accessibilityIdentifier("computer-connect")
+            if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+        } footer: {
+            Text(
+                "Blot checks the key with one free request, then keeps it in this iPhone’s Keychain only. It is never synced, logged, exported or shown to a model. Never paste a ChatGPT password or token."
+            )
+        }
+    }
+}
+
+struct ComputerKeyRemoval: View {
+    @ObservedObject var computers: ComputerCenter
+    let title: String
+    @State private var problem: String?
+    @State private var confirmingDelete = false
+    @State private var removing = false
+
+    var body: some View {
+        if confirmingDelete {
+            let open = computers.openTasks.count
+            Text(
+                open == 0
+                    ? "This disconnects Blot. Revoke the key at platform.openai.com to disable it everywhere."
+                    : "Deleting the key does not stop work on OpenAI. Tasks left running keep costing money until they finish or you stop them in your API account."
+            ).font(.footnote)
+            if open > 0 {
+                Button(
+                    "Stop " + String(open) + " task(s), then delete key", role: .destructive
+                ) {
+                    remove(stopping: true)
+                }.disabled(removing)
+            }
+            Button(open > 0 ? "Delete key only" : "Delete key", role: .destructive) {
+                remove(stopping: false)
+            }.disabled(removing).accessibilityIdentifier("computer-delete-confirm")
+            Button("Keep key") { confirmingDelete = false }.disabled(removing)
+        } else {
+            Button(title, role: .destructive) {
+                confirmingDelete = true
+            }
+        }
+        if let problem { Text(problem).foregroundStyle(.secondary).font(.footnote) }
+    }
+
+    private func remove(stopping: Bool) {
+        guard !removing else { return }
+        removing = true
+        Task {
+            problem = await computers.disconnect(stopping: stopping)
+            removing = false
+            confirmingDelete = problem != nil
         }
     }
 }

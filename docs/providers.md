@@ -100,6 +100,8 @@ Blot operates no hosted computer of its own. [Use a computer](#use-a-computer-th
 
 Maintainer decision, 2027-01-01: the agent’s computer, browser, long-running jobs and scheduled jobs use OpenAI’s [Agents API](https://developers.openai.com/api/docs/guides/agents-api) with an optional API key from the person’s own OpenAI API organization. Blot runs no server and no user-owned runner. Chat stays on the ChatGPT sign-in and never falls back to the key.
 
+ChatGPT Pro and Business subscriptions include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) of $20–$500, depending on the plan, covering the Agents API and hosted sandboxes.
+
 **Status: implemented; requests probed live once, app not run live.** On 2027-01-01 a separate session sent Blot’s exact request bodies to OpenAI with curl on Linux, using a spend-limited key. The key check, create, lookup by request ID, list, events, items, turns, two origin approvals, cancel and delete all worked and matched Blot’s parsers. No Simulator or iPhone run has used OpenAI. No sign-in handoff was reached, and the artifacts list was empty, so sign-in and file download remain unverified. Other statements below about OpenAI’s behavior come from the linked documentation, read on 2027-01-01, and from portable tests against a scripted transport.
 
 What the probe showed that the documentation did not:
