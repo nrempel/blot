@@ -15,6 +15,35 @@ final class BlotUITests: XCTestCase {
 
     @MainActor func testPersonalTourDark() { personalTour(dark: true) }
 
+    @MainActor func testPersonalTourPublicGitHubIsFictional() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let add = app.buttons["composer-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        app.buttons["Public GitHub"].tap()
+        let repo = app.textFields["public-repo"]
+        XCTAssertTrue(repo.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Shows fictional commits. No request goes to GitHub."].exists)
+        let preview = app.buttons["preview-commits"]
+        XCTAssertFalse(preview.isEnabled)
+
+        repo.tap()
+        repo.typeText("sample")
+        preview.tap()
+        XCTAssertTrue(
+            app.staticTexts["Use a public GitHub address like owner/project."].waitForExistence(timeout: 8))
+        repo.tap()
+        repo.typeText("/demo")
+        preview.tap()
+        XCTAssertTrue(app.buttons["include-b735aac0"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Fictional tour"].exists)
+        XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
+    }
+
     @MainActor private func personalTour(dark: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
