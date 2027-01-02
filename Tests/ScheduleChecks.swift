@@ -81,7 +81,7 @@ private func date(_ text: String) -> Date { ISO8601DateFormatter().date(from: te
 
 private func finished(_ prompt: String, answer: String = "Two changes. https://example.com/a") -> ComputerTask
 {
-    var task = ComputerTask(prompt: prompt)
+    var task = ComputerTask(prompt: prompt, testServer: true)
     task.session = "asess_first"
     task.creation = .confirmed
     task.remote = .active
@@ -396,8 +396,30 @@ private func checkScheduleModel() {
     let notices = Box([ComputerNotice]())
     let permissionRequests = Box(0)
     let store = Store(localFolder: root)
+    let live = ComputerCenter(
+        store: store, services: .init(keys: Keys(), transport: agents, files: NoFiles()))
+    agents.handler.value = { _ in json(["data": [Any](), "has_more": false]) }
+    demand(await live.connect(testKey) == nil, "scripted key accepted")
+    agents.log.value = []
+    var result = finished("Check the example page title")
+    result.testServer = nil
+    store.state.channels[0].computerTasks = [result]
+    let channel = store.state.channels[0].id
+    live.offer(result.id)
+    demand(
+        live.scheduling == nil && live.setup?.prompt == result.prompt && live.setup?.channel == channel,
+        "live repeat opens one-time consent in the original channel")
+    let stale = ScheduleDraft(task: result.id, channel: channel, prompt: result.prompt)
+    let daily = ScheduleTime(hour: 9, minute: 0, weekdays: [], timezone: "UTC")!
+    demand(
+        await live.start(stale, time: daily) == ComputerFailure.unsupportedScheduleLimit.message,
+        "a stale live schedule cannot start")
+    demand(live.jobs.isEmpty && agents.log.value.isEmpty, "no automatic run or schedule request")
+    var configuration = ComputerConfiguration()
+    configuration.testServer = true
+    configuration.endpoint = URL(string: "http://127.0.0.1/v1")!
     store.computerServices = ComputerCenter.Services(
-        keys: keys, transport: agents, files: NoFiles(),
+        keys: keys, transport: agents, files: NoFiles(), configuration: configuration,
         permit: { permissionRequests.change { $0 += 1 } },
         notify: { notice in notices.change { $0.append(notice) } },
         pause: { _ in try? await Task.sleep(for: .milliseconds(2)) })
@@ -735,7 +757,7 @@ private func checkScheduleModel() {
     demand(again.jobs.isEmpty && saved.value.isEmpty, "a refused limit creates no job")
     demand(agents.count("POST", "/v1/agents/automations") == sends + 1, "and is not sent again without it")
     demand(
-        refusal?.contains("per-run spend limit") == true && refusal?.contains("No job was created") == true
+        refusal?.contains("spending limit") == true && refusal?.contains("No job was created") == true
             && relaunched.issue == nil, "the unsupported cap is explained without a raw error code")
     demand(
         AgentsAPI.failure(

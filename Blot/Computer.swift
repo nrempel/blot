@@ -935,7 +935,7 @@ enum ComputerFailure: Error, Equatable {
         case .conflict: return "OpenAI had already moved on."
         case .limit(let code): return ComputerTask.explain(code ?? "rate_limit_exceeded").note
         case .unsupportedScheduleLimit:
-            return "OpenAI doesn’t support the per-run spend limit Blot requires for scheduled jobs."
+            return "Scheduling is unavailable. OpenAI can’t apply a spending limit to each scheduled run."
         case .refused(let status, let code):
             return "OpenAI refused the request (" + (code ?? String(status)) + ")."
         case .unknown: return "No answer from OpenAI."

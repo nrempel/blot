@@ -542,7 +542,10 @@ extension AgentsAPI {
     /// Sent once. The caller never repeats this after an unknown outcome.
     /// Every run’s target carries the spend limit. A refusal is never retried without it.
     func schedule(_ job: ComputerSchedule) async throws -> String {
-        try automation(
+        guard configuration.testServer, job.testServer == true else {
+            throw ComputerFailure.unsupportedScheduleLimit
+        }
+        return try automation(
             try await perform(request("POST", "agents/automations", body: configuration.automation(job)))
         ).id
     }
@@ -797,8 +800,12 @@ extension ComputerCenter {
 
     func offer(_ id: UUID) {
         guard let place = locate(id), let task = task(id), canRepeat(task), let store else { return }
-        scheduling = ScheduleDraft(
-            task: id, channel: store.state.channels[place.channel].id, prompt: task.prompt)
+        let channel = store.state.channels[place.channel].id
+        if testServer {
+            scheduling = ScheduleDraft(task: id, channel: channel, prompt: task.prompt)
+        } else {
+            request(task.prompt, in: channel)
+        }
     }
 
     private func alert(_ kind: ScheduleAlert, job id: UUID) {
@@ -832,6 +839,7 @@ extension ComputerCenter {
     /// before this: the result the person chose to repeat. Returns why OpenAI
     /// refused, and then the draft stays open to change and send again.
     @discardableResult func start(_ draft: ScheduleDraft, time: ScheduleTime) async -> String? {
+        guard testServer else { return ComputerFailure.unsupportedScheduleLimit.message }
         guard let store else { return nil }
         guard let runner = runner(), let task = task(draft.task), canRepeat(task),
             let index = store.state.channels.firstIndex(where: { $0.id == draft.channel })

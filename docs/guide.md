@@ -18,7 +18,7 @@
 | **No account** | Draft across channels, [reuse a private brief](#reuse-a-brief), or try the [fictional personal tour](install.md#run-locally). In **Needs you**, review a boiler service appointment without changing your calendar. In your own workspace, preview public commits and pull requests, watch an OpenAI Docs excerpt for changes on return, or select PDF pages. |
 | **iPhone permissions** | [Dictate a draft](#dictate-a-draft) using on-device recognition, attach a photo after reviewing it, preview Calendar events, or set local reminders. Photo attachments are downscaled with location metadata removed. The Share extension requires an [App Group](install.md#install-it-yourself). |
 | **Eligible ChatGPT plan** | Stream replies, run independent reviews, steer individual workers, read [public web pages](#read-a-public-web-page) with per-channel permission, or include [Calendar and Reminders](#bring-context) with explicit access. Replies can include source links and distinguish partial coverage from missing results. |
-| **Your own OpenAI API key** | Send a read-only web task to an [OpenAI-hosted computer and browser](providers.md#use-a-computer-through-the-agents-api). OpenAI bills your API account, not your ChatGPT plan. Site approval is for one task; Blot can’t inspect or block every click after you allow a site. Read-only [background connectors](providers.md#connected-servers-in-hosted-jobs) require separate opt-in and sign-in, and a job uses them only when you choose them for that task. Scheduled jobs are not on main. |
+| **Your own OpenAI API key** | Send a read-only web task to an [OpenAI-hosted computer and browser](providers.md#use-a-computer-through-the-agents-api). OpenAI bills your API account, not your ChatGPT plan. Site approval is for one task; Blot can’t inspect or block every click after you allow a site. Read-only [background connectors](providers.md#connected-servers-in-hosted-jobs) require separate opt-in and sign-in, and a job uses them only when you choose them for that task. New [computer schedules](#repeat-a-computer-task-on-a-schedule) are unavailable. |
 | **Developer experiments** | With a Debug build and your own paired computer, [review two public pages](../Host/README.md#review-two-pages-in-separate-channels), [choose a screen](../Host/README.md#choose-a-screen), or [schedule one public read](../Host/README.md#schedule-one-public-read). This is distinct from hosted scheduled jobs. [Cited web search](device-checks.md#optional-cited-search-check) has a private Simulator check. |
 
 ## Development status
@@ -412,13 +412,13 @@ Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the serv
 
 ## Repeat a computer task on a schedule
 
-This is optional, unverified against OpenAI, and needs the API key from [Use a computer](providers.md#use-a-computer-through-the-agents-api). You pay OpenAI for every run.
+**New schedules are unavailable.** OpenAI doesn’t support the [per-run spending limit](providers.md#scheduled-jobs-through-agents-api-automations) Blot requires. This doesn’t affect reminders.
 
-1. Run the task once with **+ → Use a computer…** and wait for **Ready**. A job is only offered on a result that worked.
-2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
-3. The job appears under the conversation with one status word, its schedule and the next run.
+To repeat a finished request, choose **Run once…** on its card or **+ → Run last computer task once…**. Review the request, cost and permissions in **Use a computer**. Nothing runs unless you choose **Start on OpenAI’s computer**. This uses your own API key, not your ChatGPT plan. It doesn’t create a schedule.
 
-A job’s finished runs also appear in the channel’s **Recent runs**. Starting a job doesn’t change alerts or ask for notification permission. To opt in, open **Alerts** on the channel page. Until you choose otherwise, updates stay in Blot.
+### If you already have a job
+
+Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first. Finished runs appear in the channel’s **Recent runs**. To opt in to notifications, open **Alerts** on the channel page. Until you choose otherwise, updates stay in Blot.
 
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 
@@ -429,9 +429,7 @@ OpenAI starts each run, whether or not Blot is open. Blot finds out when you ope
 
 **Run now** starts one extra run. **More** has **Pause**, **Resume**, **Check now** and **Delete job…**. Open **Log** for each run’s start, end, outcome, reported cost, cited addresses and anything it couldn’t check.
 
-A job starts at most three runs a day, counting **Run now**. OpenAI is asked to stop each run at about $5, on a best-effort basis. OpenAI may not report what a run cost. The log then says **Cost not reported by OpenAI**, and Blot can’t add up a total for the job. Set a spend limit for your project at platform.openai.com. Deleting the API key from Blot does not stop a job on OpenAI. Delete the job first.
-
-If OpenAI refuses a schedule, no job is created. The sheet says why and stays open so you can change it and try again. Blot never creates a job without a spend limit on each run.
+Don’t assume an existing job has a spending limit. OpenAI may not report what a run cost. The log then says **Cost not reported by OpenAI**, and Blot can’t add up a total for the job. Check your project’s spending controls at platform.openai.com.
 
 If you delete a job’s channel on another device, the job moves to your first channel as **Needs you**. Blot deletes its schedule on OpenAI, or pauses it if that fails, and the job says which. Delete the job to dismiss it.
 

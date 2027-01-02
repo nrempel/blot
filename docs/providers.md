@@ -167,9 +167,9 @@ What differs from the brief, per the documentation and the MCP specification:
 
 ## Scheduled jobs through Agents API automations
 
-**Status: implemented. The request path was probed live once; the app was not.** Statements about OpenAI’s behavior come from [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations), its [API reference](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) and [Manage sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage), read on 2027-01-01, from portable tests against a scripted transport and `scripts/agents-test-server.py`, and from one live probe on 2027-01-01.
+**Status: new live schedules are disabled.** Blot offers a one-time run with normal consent instead. Existing job controls remain available. Only the Debug test server and scripted tests simulate creating a capped schedule. See [Scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) and [Manage sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions/manage).
 
-The probe used `curl` on Linux with the request bodies Blot builds, at revision `69e2be8`, and one **Run now**. What it showed:
+An earlier probe used `curl` on Linux with the request bodies at revision `69e2be8`, before Blot required a cap, and one **Run now**. What it showed:
 
 - Create answered `201`. Get, list, Run now, the invocations list, pause, resume and delete all worked. The schedule expression and time zone came back as sent.
 - Run now answered `queued` with no `session_id`. A later invocations list showed the same invocation `completed` with its `session_id`.
@@ -177,9 +177,9 @@ The probe used `curl` on Linux with the request bodies Blot builds, at revision 
 - The run’s session reported `spend_control: {limit: null, consumed: null}` and token usage only (about 21,000 tokens). There was no dollar figure.
 - The run’s answer ended with `Changed: no` and Blot’s rule read it as unchanged.
 
-The probe ran before the limit per run was added to the target. A capped request on 2027-01-02 returned HTTP 400 `unknown_parameter` for `target.spend_control`. The [automation creation schema](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) lists no per-run spending limit for `new_session`. Blot explains this specific refusal beside Start and never retries without the cap. Other invalid parameters are not attributed to the limit. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
+A capped request on 2027-01-02 returned HTTP 400 `unknown_parameter` for `target.spend_control`. The [automation creation schema](https://developers.openai.com/api/reference/resources/beta/subresources/agents/subresources/automations/methods/create) lists no per-run spending limit for `new_session`. Blot now blocks creation before setup or any live POST. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults and notifications.
 
-A job reuses the key, client and environment of [Use a computer](#use-a-computer-through-the-agents-api). It is offered only on a finished result with an answer, so the first success always comes before the schedule.
+The following describes the test contract and existing job management, not live schedule availability. A job reuses the client and environment of [Use a computer](#use-a-computer-through-the-agents-api).
 
 | Step | What Blot sends | Source |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ A job reuses the key, client and environment of [Use a computer](#use-a-computer
 | Pause and resume | `POST …/pause` and `POST …/resume`. | Change or stop a schedule |
 | Delete | `DELETE /v1/agents/automations/{id}`. | Change or stop a schedule |
 | Carry the last result forward | `POST /v1/agents/automations/{id}` with the whole `target`, after a run reports a change. | Change or stop a schedule |
-| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target, and a Simulator run at `171d29a` reported that OpenAI refused it. Blot never sends a schedule without it: after a `400` no job is created, the sheet says why and stays open to change and send again. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
+| Limit one run | The fixture requires `target.spend_control.limit` in US cents (500 by default) at creation. A target update also includes it. For a run still in progress when Blot sees it, Blot also sends `POST /v1/agents/sessions/{id}` with `spend_control.limit`. That cannot protect a run before Blot sees it. | Set a session budget (the target field is unsupported) |
 
 What the documentation means for the design:
 
