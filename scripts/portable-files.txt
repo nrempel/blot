@@ -6,6 +6,7 @@ Blot/DeviceData.swift
 Blot/Directory.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
+Blot/GitHubConnection.swift
 Blot/Identity.swift
 Blot/Inference.swift
 Blot/Ink/InkCore.swift

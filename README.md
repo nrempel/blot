@@ -33,7 +33,7 @@
 - **Corrections that stick, routines that wait for you.** Keep a correction as a [writing format](docs/guide.md#send-and-steer) for one channel (it never grants permission to act), or turn a finished answer into a [reminder routine](docs/guide.md#return-to-a-decision) that still needs your tap. Saved checks tell “Checked, no changes” apart from “Couldn’t check”.
 - **Siri and Shortcuts.** Jump into a channel, prepare a draft or open **Needs you** from iPhone Search or Shortcuts.
 - **Calendar & Reminders *(in progress)*.** Native EventKit calendar import works today; read-only Calendar & Reminders agent tools are in progress.
-- **Connectors via MCP.** Public GitHub commit and pull request reads work today; phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
+- **Connectors via MCP.** Public GitHub commit and pull request reads work today. Builds with their own [GitHub App registration](docs/providers.md#private-github-groundwork) can read private ones, read-only, with an account chosen per channel (live sign-in unverified); phone-side MCP OAuth sign-in is merged in code (device unverified) and the Outlook read-only connector is in progress.
 
 ## Two accounts, no Blot server
 
