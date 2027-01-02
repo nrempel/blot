@@ -152,6 +152,8 @@ extension Store {
             keys: ComputerKeychain(slot: account.slot, testServer: configuration.testServer),
             transport: ComputerTransport(), files: computerFolder,
             configuration: configuration,
+            // The Debug test server never sees a real sign-in.
+            connections: configuration.testServer ? nil : .device,
             permit: {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert])
             },

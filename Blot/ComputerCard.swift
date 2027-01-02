@@ -54,6 +54,13 @@ private struct ComputerCard: View {
                     .secondary)
             }
             Text(task.prompt).font(.subheadline)
+            if let connections = task.connections, !connections.isEmpty {
+                Text(
+                    "Can read from " + connections.map { $0.host + " · " + $0.label }.joined(separator: ", ")
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("computer-connections")
+            }
             if task.note != task.state.rawValue {
                 Text(task.note).font(.footnote).foregroundStyle(.secondary)
                     .accessibilityIdentifier("computer-note")
@@ -113,7 +120,7 @@ private struct ComputerCard: View {
         }
         let cost = (task.spent ?? 0) > 0
         if cost || !task.approvedOrigins.isEmpty || !task.cited.isEmpty || !task.steps.isEmpty
-            || !task.files.isEmpty
+            || !task.files.isEmpty || task.connections?.isEmpty == false
         {
             DisclosureGroup("How this was made · untrusted") {
                 VStack(alignment: .leading, spacing: 8) {
@@ -126,6 +133,16 @@ private struct ComputerCard: View {
                             "OpenAI reports about $" + String(format: "%.2f", Double(spent) / 100) + " spent."
                         )
                         .font(.footnote)
+                    }
+                    if let connections = task.connections, !connections.isEmpty {
+                        Text("Servers you let this task read from").font(.caption).foregroundStyle(.secondary)
+                        ForEach(connections) { connection in
+                            Text(connection.host + " · " + connection.tools.joined(separator: ", "))
+                                .font(.footnote)
+                        }
+                        Text(
+                            "OpenAI connected with the sign-in in your vault. Blot didn’t see the calls, so it can’t confirm which were made."
+                        ).font(.footnote)
                     }
                     if !task.approvedOrigins.isEmpty {
                         Text("Sites you allowed for this task").font(.caption).foregroundStyle(.secondary)
@@ -297,6 +314,25 @@ private struct ComputerRequest: View {
                         .disabled(answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("Decline", role: .destructive) { reply(.decline) }
                 }
+            case .tool:
+                let known = task.connections?.first { $0.name == action.server }
+                Text("Allow this read from a connected server?").font(.subheadline.weight(.semibold))
+                Text((known.map { $0.host + " · " + $0.label } ?? action.server ?? "Unknown server"))
+                    .font(.footnote)
+                Text(action.name ?? "Unnamed tool").font(.body.monospaced())
+                    .accessibilityIdentifier("computer-tool")
+                if let arguments = action.arguments {
+                    Text("Sent with it (untrusted): " + arguments).font(.footnote.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                if !task.permits(action) {
+                    Text("This isn’t a read-only tool you allowed for this task, so it can only be denied.")
+                        .font(.footnote)
+                }
+                HStack(spacing: 16) {
+                    Button("Allow once") { reply(.tool(approve: true)) }.disabled(!task.permits(action))
+                    Button("Deny", role: .destructive) { reply(.tool(approve: false)) }
+                }
             case .function:
                 Text("The agent asked for a tool Blot doesn’t offer").font(.subheadline.weight(.semibold))
                 Text(action.name ?? "").font(.footnote.monospaced())
@@ -325,6 +361,8 @@ struct ComputerSetupSheet: View {
     @State private var key = ""
     @State private var problem: String?
     @State private var confirmingDelete = false
+    @State private var sources = [ComputerConnection]()
+    @State private var reading = Set<UUID>()
 
     var body: some View {
         NavigationStack {
@@ -358,10 +396,39 @@ struct ComputerSetupSheet: View {
                             "Project", value: computers.identity?.project ?? "Not reported by OpenAI")
                         Button("Delete key from this iPhone", role: .destructive) { confirmingDelete = true }
                     }
+                    if !sources.isEmpty {
+                        Section {
+                            ForEach(sources) { source in
+                                Toggle(
+                                    source.host + " · " + source.label,
+                                    isOn: Binding(
+                                        get: { reading.contains(source.account) },
+                                        set: { on in
+                                            if on {
+                                                reading.insert(source.account)
+                                            } else {
+                                                reading.remove(source.account)
+                                            }
+                                        }))
+                            }
+                        } header: {
+                            Text("Let this task read from")
+                        } footer: {
+                            Text(
+                                "Off unless you turn it on here. OpenAI connects with the sign-in in your vault and may call only that server’s read-only tools. What it reads goes to the model, and a page the task opens could try to make it repeat that elsewhere."
+                            )
+                        }.accessibilityIdentifier("computer-sources")
+                    }
                     Section {
                         Button("Start on OpenAI’s computer") {
-                            computers.start(setup)
-                            dismiss()
+                            if reading.isEmpty {
+                                computers.start(setup)
+                                dismiss()
+                            } else {
+                                // The sheet closes itself once the task is saved.
+                                let chosen = reading
+                                Task { await computers.start(setup, reading: chosen) }
+                            }
                         }.accessibilityIdentifier("computer-start")
                     }
                 } else {
@@ -404,6 +471,7 @@ struct ComputerSetupSheet: View {
             }
             .navigationTitle("Use a computer")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: computers.connected) { sources = await computers.sources() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }

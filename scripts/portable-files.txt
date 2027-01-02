@@ -1,3 +1,4 @@
+Blot/BackgroundAccess.swift
 Blot/Brief.swift
 Blot/ComposerTarget.swift
 Blot/Computer.swift
