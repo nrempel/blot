@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 final class BlotUITests: XCTestCase {
@@ -421,6 +422,54 @@ final class BlotUITests: XCTestCase {
         snap("largest-actions")
         approve.tap()
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// In dark mode the approve button's label must stand out from its fill.
+    @MainActor func testWriteApprovalInDarkMode() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "--tour", "--write-tour", "--dark-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
+        app.launch()
+        let approve = reachable(app.buttons["write-approve"].firstMatch, in: app)
+        XCTAssertEqual(approve.label, "Open PR")
+        XCTAssertTrue(approve.isHittable)
+        snap("dark-actions")
+        // Only the middle of the pill is read, so its rounded corners don't count as contrast.
+        let spread = luminanceSpread(approve.screenshot().image, inset: 0.3)
+        XCTAssertGreaterThan(spread, 0.5, "The approve label is not readable against its fill")
+        approve.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+    }
+
+    /// Difference between the lightest and darkest pixel in the middle of an image, from 0 to 1.
+    private func luminanceSpread(_ image: UIImage, inset: CGFloat) -> Double {
+        guard let source = image.cgImage else { return 0 }
+        let width = source.width
+        let height = source.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        guard
+            let context = CGContext(
+                data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return 0 }
+        context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var low = 1.0
+        var high = 0.0
+        let columns = Int(CGFloat(width) * inset)..<Int(CGFloat(width) * (1 - inset))
+        let rows = Int(CGFloat(height) * inset)..<Int(CGFloat(height) * (1 - inset))
+        for y in rows {
+            for x in columns {
+                let at = (y * width + x) * 4
+                let light =
+                    (0.2126 * Double(pixels[at]) + 0.7152 * Double(pixels[at + 1])
+                        + 0.0722 * Double(pixels[at + 2])) / 255
+                low = min(low, light)
+                high = max(high, light)
+            }
+        }
+        return max(0, high - low)
     }
 
     /// Without a write connection the decision can be read, edited or declined, and not sent.
