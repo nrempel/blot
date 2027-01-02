@@ -206,6 +206,7 @@ struct Conversation: View {
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject private var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
+    @StateObject private var dictation = Dictation.app()
     @State private var channels = false
     @State private var channelsNeeds = false
     @State private var channelsPresentation = UUID()
@@ -306,6 +307,7 @@ struct Conversation: View {
     private var conversationNavigation: some View {
         NavigationStack(path: $path) {
             timeline
+                .modifier(DocumentRoutine())
                 .navigationDestination(for: WorkerRoute.self) { route in
                     WorkerThread(route: route) {
                         if store.identityMismatch {
@@ -681,6 +683,11 @@ struct Conversation: View {
                 dismissChannelPresentations()
                 channels = false
                 path = []
+                if intents.composing {
+                    intents.composing = false
+                    voiceChannel = nil
+                    focused = true
+                }
             }
             .sheet(
                 isPresented: $details,
@@ -1484,7 +1491,7 @@ struct Conversation: View {
             || weekly != nil || reminder != nil || schedule != nil || proposal != nil || plan != nil
         let enabled =
             answerToStop != nil || stop
-            || (!login.busy && !store.loading && !store.readingFile
+            || (!login.busy && !store.loading && !store.readingFile && !dictation.active
                 && !store.identityMismatch
                 && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         let key: (icon: String, label: String) = {
@@ -1514,7 +1521,7 @@ struct Conversation: View {
             if plan != nil { return ("doc.text.magnifyingglass", "Review draft") }
             return ("arrow.up", channel.composerSendLabel)
         }()
-        return VStack(spacing: 10) {
+        return ComposerStack(dictation: dictation) {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
                     focused = false
@@ -1576,11 +1583,14 @@ struct Conversation: View {
                         }
                     ) { item in
                         LocalBrowserControl(
-                            privateConnection: true, destination: item.id, controls: $browserControls)
+                            privateConnection: true, destination: item.id, controls: $browserControls
+                        )
+                        .containerValue(\.staysWhileDictating, true)
                     }
                 } else if ProcessInfo.processInfo.arguments.contains("--verify-local-browser") {
                     #if targetEnvironment(simulator)
                         LocalBrowserControl(privateConnection: false, controls: $browserControls)
+                            .containerValue(\.staysWhileDictating, true)
                     #endif
                 }
             #endif
@@ -1829,12 +1839,16 @@ struct Conversation: View {
                 )
                 .padding(.leading, store.tour || channel.target != nil ? 14 : 0).accessibilityIdentifier(
                     "draft")
-                if (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic {
+                DictationKey(dictation: dictation) { focused = false }
+                if !dictation.active,
+                    (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic
+                {
                     Button {
                         focused = false
                         voiceChannel = channel.id
                     } label: {
                         Image(systemName: "waveform")
+                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("voice-mode")
@@ -2475,6 +2489,7 @@ struct PlanNotice: View {
     private struct LocalBrowserControl: View {
         @EnvironmentObject private var store: Store
         @Environment(\.scenePhase) private var phase
+        @Environment(\.dictating) private var dictating
         let privateConnection: Bool
         var destination: UUID? = nil
         @Binding var controls: SnapshotJob?
@@ -2521,7 +2536,7 @@ struct PlanNotice: View {
 
         var body: some View {
             VStack(spacing: 0) {
-                if visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
+                if !dictating, visible, privateConnection, !busy, !store.tour, !store.identityMismatch,
                     store.channel.importedPage == nil, store.channel.snapshotProgress?.preview == nil,
                     grant.flatMap(candidate) == nil || disconnected != nil
                         || (grant?.readOnly == true && store.channel.snapshotProgress?.step != .scheduled)
@@ -2552,7 +2567,7 @@ struct PlanNotice: View {
                         pairing = true
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }
-                if visible, let grant, let job = candidate(grant) {
+                if !dictating, visible, let grant, let job = candidate(grant) {
                     Button {
                         failure = nil
                         inspecting = false
@@ -2575,7 +2590,7 @@ struct PlanNotice: View {
                             }
                         }
                     }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
-                } else if !privateConnection, let job = store.channel.snapshotJob,
+                } else if !dictating, !privateConnection, let job = store.channel.snapshotJob,
                     store.channel.snapshotProgress?.preview == nil
                 {
                     Text("Reconnect the browser on your computer · " + job.id.uuidString.lowercased())

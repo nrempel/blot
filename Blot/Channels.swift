@@ -931,6 +931,23 @@ struct Details: View {
         }
     }
 
+    /// Appears only after the first inline request has been answered.
+    @ViewBuilder private var webPages: some View {
+        if store.channel.webPages != nil {
+            Toggle(
+                "Open public web pages",
+                isOn: Binding<Bool>(
+                    get: { store.channel.webPages == true },
+                    set: { store.allowWebPages($0) })
+            )
+            .accessibilityIdentifier("web-pages-toggle")
+            .accessibilityHint("Lets ChatGPT ask Blot to read public pages you mention in this channel.")
+            Text(
+                "Read-only. No cookies, sign-in or forms. Page text goes to ChatGPT as untrusted evidence and each page appears in Review activity."
+            ).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+
     @ViewBuilder private var preferenceSettings: some View {
         let trimmed = preferenceDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let blocked = !trimmed.isEmpty && WritingPreference.action(in: trimmed) != nil
@@ -1022,6 +1039,10 @@ struct Details: View {
                 }
             }
         }
+        if !store.sourceTour {
+            Section { NavigationLink("Routines") { ChannelRoutines() }.accessibilityIdentifier("routines") }
+        }
+        LivingDocumentRows()
         if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
                 if !store.channel.turns.isEmpty {
@@ -1169,11 +1190,11 @@ struct Details: View {
         let name = store.channel.name
         let count = store.channel.runningCount
         return
-            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
+            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, routines, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var clearTitle: String {
-        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
+        "Stop local work and erase this channel’s messages, drafts, saved workers, routines, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var settingsForm: some View {
@@ -1190,6 +1211,7 @@ struct Details: View {
             Section("Channel") {
                 channelSettings
                 notifications
+                webPages
                 preferenceSettings
             }
             if store.channel.archived != true { DeviceDataSettings() }
@@ -1833,6 +1855,7 @@ private struct NewChannel: View {
                     )
                 }
             }
+            ChannelSuggestionSection(draft: $draft)
         }
         .onChange(of: draft.role.isEmpty) { _, empty in
             if empty { draft.useInReplies = false }

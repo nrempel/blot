@@ -11,6 +11,7 @@
         lazy var hub = WorkspaceHub()
         @Published var openNeedsYou = false
         @Published var openedChannel = false
+        @Published var composing = false
         private var pendingRoute: (route: IntentRoute, slot: AccountSlot)?
         private lazy var index = CSSearchableIndex(
             name: SpotlightChannelDonation.domain, protectionClass: .complete)
@@ -56,6 +57,7 @@
             if route == .whatNeedsMe {
                 openNeedsYou = true
             } else {
+                composing = route.startsComposing
                 openedChannel = true
             }
             return .opened
@@ -73,6 +75,8 @@
                         to: hub.current)
                 } else if arguments.contains("--intent-needs-tour") {
                     _ = apply(.whatNeedsMe, to: hub.current)
+                } else if arguments.contains("--intent-task-tour") {
+                    _ = apply(.newTask, to: hub.current)
                 }
             }
         #endif
@@ -222,6 +226,12 @@
                     "Draft in \(\.$channel) with \(.applicationName)",
                 ], shortTitle: "Ask in Channel", systemImageName: "square.and.pencil")
             AppShortcut(
+                intent: NewTaskIntent(),
+                phrases: [
+                    "New task in \(.applicationName)",
+                    "Start a task in \(.applicationName)",
+                ], shortTitle: "New Task", systemImageName: "plus.bubble")
+            AppShortcut(
                 intent: OpenChannelIntent(),
                 phrases: [
                     "Open \(\.$channel) in \(.applicationName)",
@@ -233,6 +243,12 @@
                     "What needs me in \(.applicationName)",
                     "Check what needs me in \(.applicationName)",
                 ], shortTitle: "What Needs Me", systemImageName: "tray")
+            AppShortcut(
+                intent: RunRoutineIntent(),
+                phrases: [
+                    "Run a \(.applicationName) routine",
+                    "Run \(\.$routine) in \(.applicationName)",
+                ], shortTitle: "Run Routine", systemImageName: "bolt")
         }
     }
 #endif

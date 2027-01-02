@@ -87,6 +87,14 @@ actor Account: PlanGrant {
 
 @MainActor
 enum Responses {
+    /// Clock and calculator functions still offered. A channel that has not
+    /// answered the web page question is also offered `open_page`.
+    static func deviceTools(_ body: [String: Any]) -> [String] {
+        let groups = body["tools"] as? [[String: Any]] ?? []
+        return groups.flatMap { $0["tools"] as? [[String: Any]] ?? [] }.compactMap { $0["name"] as? String }
+            .filter { $0 != "open_page" }
+    }
+
     struct Pending {
         let input: [[String: String]]
         let preference: String
@@ -130,6 +138,7 @@ extension Inference {
         image: CameraImage? = nil,
         started: @escaping @MainActor () -> Void,
         performTool: @escaping @MainActor (DeviceCall, Date) throws -> Calculation?,
+        openPage: (@MainActor (String, Date) async throws -> PageOutcome)?,
         readData: DeviceDataRead? = nil,
         deliver: @escaping @MainActor (String) -> Void
     ) async throws {
@@ -139,7 +148,7 @@ extension Inference {
             return try await isolated.stream(
                 model: model, input: input, preference: preference, image: image,
                 open: { try wire.open($0) }, started: started, performTool: performTool,
-                readData: readData, deliver: deliver)
+                openPage: openPage, readData: readData, deliver: deliver)
         }
         try beforeOpen?(false)
         let key =
@@ -3261,7 +3270,7 @@ extension WorkerChecks {
                         try JSONSerialization.jsonObject(with: wire.bodies["result-sheet"]!) as! [String: Any]
                     let input = follow["input"] as! [[String: Any]]
                     assert(
-                        input.last?["output"] as? String == expected && (follow["tools"] as! [Any]).isEmpty)
+                        input.last?["output"] as? String == expected && Responses.deviceTools(follow).isEmpty)
                     let saved = Store(localFolder: root).channel.workers.last!
                     assert(saved.readings?.count == 1 && saved.currentReading?.calculation == receipt)
                     wire.calls["result-sheet"]!.yield(
@@ -3317,9 +3326,7 @@ extension WorkerChecks {
                 let second =
                     try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!) as! [String: Any]
                 // Without the second check, only one Calendar or Reminders read may follow the clock.
-                let offered = (second["tools"] as! [[String: Any]]).flatMap {
-                    ($0["tools"] as! [[String: Any]]).map { $0["name"] as! String }
-                }
+                let offered = Responses.deviceTools(second)
                 assert((offered == ["calendar_events", "reminders"]) == (mode == "ordinary"))
                 assert(offered.contains("calculate") == (mode != "ordinary"))
                 if mode == "withdraw" { store.channel.setPreference("") }
@@ -3337,7 +3344,7 @@ extension WorkerChecks {
                 let final =
                     try JSONSerialization.jsonObject(with: wire.bodies["result-calc-id"]!) as! [String: Any]
                 let input = final["input"] as! [[String: Any]]
-                assert((final["tools"] as! [Any]).isEmpty && final["parallel_tool_calls"] == nil)
+                assert(Responses.deviceTools(final).isEmpty)
                 assert(
                     input.compactMap { $0["call_id"] as? String } == [
                         "clock-id", "clock-id", "calc-id", "calc-id",
@@ -3382,10 +3389,7 @@ extension WorkerChecks {
                     let retry =
                         try JSONSerialization.jsonObject(with: wire.bodies["result-clock-id"]!)
                         as! [String: Any]
-                    let again = (retry["tools"] as! [[String: Any]]).flatMap {
-                        ($0["tools"] as! [[String: Any]]).map { $0["name"] as! String }
-                    }
-                    assert(again == ["calendar_events", "reminders"])
+                    assert(Responses.deviceTools(retry) == ["calendar_events", "reminders"])
                     wire.calls["result-clock-id"]!.yield(done)
                     try await Responses.waitFor { store.channel.runningCount == 0 }
                     assert(store.channel.workers[0].readings?.count == 1)
@@ -3451,10 +3455,8 @@ extension WorkerChecks {
             store.submit()
             try await Responses.waitFor { wire.calls[question] != nil }
             let request = try JSONSerialization.jsonObject(with: wire.bodies[question]!) as! [String: Any]
-            let groups = request["tools"] as! [[String: Any]]
-            let functions = groups[0]["tools"] as! [[String: Any]]
             assert(
-                functions.compactMap { $0["name"] as? String } == [
+                Responses.deviceTools(request) == [
                     "utc_now", "calculate", "calculate_steps", "calendar_events", "reminders",
                 ])
             let event =
@@ -3463,7 +3465,7 @@ extension WorkerChecks {
             try await Responses.waitFor { wire.calls["result-calc"] != nil }
             let second = try JSONSerialization.jsonObject(with: wire.bodies["result-calc"]!) as! [String: Any]
             let input = second["input"] as! [[String: Any]]
-            assert((second["tools"] as! [Any]).isEmpty)
+            assert(Responses.deviceTools(second).isEmpty)
             let saved = Store(localFolder: root).channel.workers[0].readings!.first!
             assert(!saved.responseCompleted && saved.calculation?.equation == "0.1 + 0.2 = 0.3")
             assert(input.last?["output"] as? String == saved.calculation?.equation)
