@@ -201,6 +201,7 @@ struct ProactiveScheduler {
         now: Date,
         inBackground: Bool = false,
         suppressedTurns: Set<UUID> = [],
+        suppressedReminders: Set<UUID> = [],
         existingPendingIdentifiers: Set<String> = []
     ) -> Plan {
         // Any previously scheduled timed notification whose delivery time has passed
@@ -221,7 +222,8 @@ struct ProactiveScheduler {
             // 1. Due reminders and routines (part of "Needs you" items).
             if alerts.alertsForNeedsMe {
                 for item in channel.upcoming {
-                    guard let dueDate = item.due else { continue }
+                    guard let dueDate = item.due, !suppressedReminders.contains(item.reminderID)
+                    else { continue }
                     let key =
                         "due.\(channel.id.uuidString).\(item.reminderID.uuidString).\(Int(dueDate.timeIntervalSince1970))"
                     let deliverAt: Date?

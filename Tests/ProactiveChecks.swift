@@ -174,6 +174,20 @@ enum ProactiveChecks {
         let completed = completeScheduler.evaluate(workspace: workspace, now: now)
         assert(completed.cancel == ["proactive.due.\(followUp.reminderID.uuidString)"])
 
+        // Manual "Alert me when due" suppresses duplicate proactive follow-up alerts
+        workspace.channels[1].savedItems?[0].done = false
+        var manualScheduler = ProactiveScheduler()
+        let suppressedPlan = manualScheduler.evaluate(
+            workspace: workspace, now: now, suppressedReminders: [followUp.reminderID])
+        assert(suppressedPlan.schedule.count == 1)
+        assert(suppressedPlan.schedule[0].itemID == rule.id)
+        // Installing a manual due alert later cancels an already-scheduled proactive alert
+        var laterManualScheduler = ProactiveScheduler()
+        _ = laterManualScheduler.evaluate(workspace: workspace, now: now)
+        let replaced = laterManualScheduler.evaluate(
+            workspace: workspace, now: now, suppressedReminders: [followUp.reminderID])
+        assert(replaced.cancel == ["proactive.due.\(followUp.reminderID.uuidString)"])
+
         // Archiving the channel cancels its pending alerts
         workspace.channels[1].savedItems?[0].done = false
         var archiveScheduler = ProactiveScheduler()

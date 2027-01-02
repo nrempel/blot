@@ -144,6 +144,11 @@ final class ReminderDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
             }
         )
     }
+
+    static func pendingManualReminderIDs() async -> Set<UUID> {
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        return Set(requests.compactMap { UUID(uuidString: $0.identifier) })
+    }
 }
 
 /// Dialogs owned by a row or a pushed screen are invisible to the root

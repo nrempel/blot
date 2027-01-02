@@ -350,6 +350,13 @@ final class Store: ObservableObject {
             []
         #endif
     }
+    var pendingManualReminders: () async -> Set<UUID> = {
+        #if os(iOS)
+            await ReminderDelegate.pendingManualReminderIDs()
+        #else
+            []
+        #endif
+    }
     var proactiveAuthorization: () async -> Bool = {
         #if os(iOS)
             await ReminderDelegate.canPostCheck()
@@ -418,9 +425,11 @@ final class Store: ObservableObject {
         let owner = state.owner
         let channelIDs = Set(state.channels.map(\.id))
         let existingPending = await pendingProactiveIdentifiers(owner, channelIDs)
+        let manualReminders = await pendingManualReminders()
         let plan = proactiveScheduler.evaluate(
             workspace: state, now: proactiveNow(), inBackground: inBackground ?? away,
             suppressedTurns: suppressedTurns,
+            suppressedReminders: manualReminders,
             existingPendingIdentifiers: existingPending)
         if !plan.cancel.isEmpty { cancelProactive(plan.cancel) }
         guard !plan.schedule.isEmpty else { return }
@@ -1315,6 +1324,7 @@ final class Store: ObservableObject {
             clear(item.reminderID)
             throw Problem("The follow-up changed. Check the channel brief.")
         }
+        scheduleProactiveReconcile()
     }
 
     /// Keep dispatch gated until the device has an authorized host. A client
