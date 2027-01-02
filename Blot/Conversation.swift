@@ -1229,15 +1229,7 @@ struct Conversation: View {
 
     private func acknowledgeVisibleUpdates(_ attention: Attention) {
         guard router.path.isEmpty, horizontalSizeClass == .regular || compactColumn == .detail else { return }
-        let visibleAnswers = Set(
-            attention.sinceYouLeft.compactMap { item -> AttentionItem.Target? in
-                if case .active = item.id, visibleCards.contains(item.id.cardID) { return item.id }
-                return nil
-            })
-        guard !visibleAnswers.isEmpty else { return }
-        let displayed = channel.changes.filter {
-            !$0.needsAttention && visibleAnswers.contains(.active($0.route, generation: $0.generation))
-        }
+        let displayed = attention.visibleInlineAnswers(in: channel, turns: visibleCards)
         if !displayed.isEmpty { store.acknowledge(displayed) }
     }
 
