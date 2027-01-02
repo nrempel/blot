@@ -347,6 +347,7 @@ struct Assignment: View {
                     }
                     .accessibilityHint("Review which tasks will stop")
                 }
+                LivingDocumentLinks(turn: turn)
                 if !store.tour {
                     Menu("Keep in brief", systemImage: "bookmark") {
                         Button("Save my request", systemImage: "text.bubble") {
@@ -364,6 +365,10 @@ struct Assignment: View {
                                         ? "Make a follow-up" : "Follow up on " + worker.title,
                                     systemImage: "calendar.badge.plus"
                                 ) { followUp(selection) }
+                                KeepUpdatedButton(
+                                    route: selection.route,
+                                    title: turn.workers.count == 1
+                                        ? "Keep this updated" : "Keep " + worker.title + " updated")
                             }
                         }
                     }

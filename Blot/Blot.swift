@@ -313,6 +313,7 @@ struct Conversation: View {
     private var conversationNavigation: some View {
         NavigationStack(path: $path) {
             timeline
+                .modifier(DocumentRoutine())
                 .navigationDestination(for: WorkerRoute.self) { route in
                     WorkerThread(route: route) {
                         if store.identityMismatch {

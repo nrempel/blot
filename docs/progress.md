@@ -2356,6 +2356,17 @@ Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsi
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
 
+## Living documents (first slice)
+
+A channel can keep a document made from a finished answer ([design](living-documents.md)). New code is in `Blot/LivingDocument.swift` (Foundation only) and `Blot/LivingDocumentView.swift`. Existing files change by one stored property on `Channel`, one request method and one settle call in `Store`, and four lines that place the views. Documents are stored as an optional `Channel.documents` array in the existing JSON archive, so an archive written before this change loads unchanged and needs no version bump. The design's SwiftData model is not used.
+
+An update is one ordinary request in the open channel on the Sign in with ChatGPT route. It is never sent when `canRequest` is false, never uses the optional API key, and is not available in the tour. The on-open routine starts at most one due document, only while Blot is active. The reply is untrusted text: only `http` and `https` links become links, and a reply cannot replace text the person edited or restore a section they removed without their choice.
+
+- Verified with `scripts/test.sh` on Linux (`Tests/LivingDocumentChecks.swift`): splitting an answer into sections and links, rejecting non-web links, append-only dated versions, no-change receipts that keep the version and keep checked time separate from updated time, the Added, Changed and Removed list, the person's edits, additions and removals surviving an update with the differing update held as Needs you, accepting and declining a held update, restore as a new version, failed, partial, stopped and removed requests never becoming Ready, a version or a check, the routine's due rule, Markdown export, loading a pre-document single-file archive, saving and reloading documents through the paged archive and through `Store`, per-channel isolation, and no request while signed out. Strict `swift-format` lint passes.
+- Verified by CI only: the unsigned `xcodebuild build-for-testing` on the pull request. See the pull request for the run.
+- Unverified: every screen in a simulator or on a device (layout, Dynamic Type, dark mode, VoiceOver order), a real update against ChatGPT including how well the model keeps headings and replies `NO CHANGE`, the on-open routine firing on a real foreground, and a refresh that is interrupted by backgrounding. No UI test or screenshot exists yet.
+- Not built: the inline suggestion under an answer, a compact transcript receipt, sidebar Needs you and Since you left entries for documents, deterministic local pre-checks before a model request, per-section "Couldn't check", PDF export, CloudKit, and the Agents API scheduled route. The `agentsAPIScheduled` case is reserved and nothing selects it. Against the current [Sign in with ChatGPT preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), the plan route still has no background mode, so unattended updates stay out of scope for this route.
+
 ## Suggest a channel name on device and start a new task from the Action Button
 
 Added an optional **Suggest a name and shorter role** button to New channel. It uses only Apple's on-device `SystemLanguageModel.default` behind `canImport(FoundationModels)` and an availability check, and is absent otherwise. Output is treated as untrusted: trimmed, length-limited, rejected when it repeats an existing channel name or echoes the role, and applied only on tap. Added a **New Task** App Intent and shortcut that opens the last selected channel with the composer focused, keeps the existing draft and sends nothing; it refuses when that channel is archived or missing. New Task also closes an open voice conversation, which stops the microphone and speech through the sheet's existing teardown; turns already in the channel stay. Other shortcuts still leave voice paused.
@@ -2365,8 +2376,6 @@ The Control Center control is not shipped. A `ControlWidget` needs a WidgetKit e
 Verified on Linux: `scripts/test.sh` and strict `swift format lint` for the changed sources. Portable checks covered no model, model not ready, blank and overlong roles, a thrown error, blank output, cleanup, duplicate and overlong names, echoed summaries, and new-task routing with draft preservation and archived-channel refusal. `Tests/Project.py` checks that Foundation Models is imported in one file with no Private Cloud Compute or networking reference.
 
 Unverified: the Foundation Models code path itself (generation quality, languages, refusals, availability states) on an Apple Intelligence iPhone, the suggestion button's appearance, Dynamic Type, dark mode and VoiceOver, Action Button assignment, the locked-device authentication prompt, composer focus after a cold launch from the intent, and the voice sheet actually closing with audio stopped and the composer focused when New Task runs mid-conversation (only the routing decision and the engine reset are covered by portable checks). The native build and lint are checked by CI on the pull request.
-
-
 
 ## Live Simulator retest of newly merged features (e81c64e)
 
@@ -2400,3 +2409,15 @@ Verified locally on macOS with Swift 6 and Xcode 26.6:
 Not verified: any read or write against a real CloudKit container, two-device sync, schema deployment, iCloud account switching, quota and zone deletion against the real service, encrypted field behavior, and timing with long histories. The fictional sync flow also passed in the simulator at the largest accessibility text size in dark mode, where the turn-off dialog scrolls its message. The sync screens were not checked with VoiceOver. Follow [the device walkthrough](sync.md#verify-on-devices) once a container exists.
 
 Remaining: push-triggered and background sync, a per-channel “keep only on this iPhone” option, attachments, scheduling reminders for follow-ups received from another device, expiry of old deletion markers, and syncing more than one workspace.
+
+## Live Simulator pass on main (ca8fa25)
+
+Tested revision `ca8fa25` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`). These results are Simulator-only; none were verified on a physical device.
+
+- **Signed-in session survival:** **Pass** — rebuild and reinstall into `Blot Sign-In` preserved Keychain sign-in (`session-renewed`, `models-loaded`, no browser prompt).
+- **Public page summary (`open_page`, #45):** **Pass** — initially blocked with `Web pages are off in this channel`. After inline consent (`Let Blot open public web pages in Live Pass?`), Blot fetched `https://example.com` (`Status 200 · 577 bytes`) and returned a one-sentence summary with the clickable citation `Opened pages: example.com`.
+- **Calendar and Reminders (#48):** **Pass** — granted separate per-channel access. For Calendar: **Choose calendars** → iOS Full Access → enable **Calendar** → **Allow**. For Reminders: **Choose lists** → iOS Reminders Access → enable **Reminders** → **Allow**. Both read-only tool calls succeeded and showed **Review activity** receipts.
+- **Auto model (#37):** **Pass** — **Model · Auto** was active by default. The worker receipt showed `Answered with GPT-6.3-Astra · low effort (Auto used the discovered default)`.
+- **Preferences and routines (#2):** **Pass** — subsequent answers followed the channel preference `Answer in one short sentence and end with [pref-ok].` After notification permission, **Remind me to revisit** scheduled a **Daily** reminder. The UI said `Only a reminder... Nothing runs automatically.`
+- **Private GitHub device flow (#3):** **Blocked before the code screen** — **Connect GitHub** showed Account, Read-only access, Sent to OpenAI, Purpose and On this iPhone. **Continue to GitHub** was disabled with `This build has no GitHub registration. Public commits still work.` No GitHub credentials were entered.
+- **iCloud sync (#38):** **Pass for the control and explanation only** — **Your devices → iCloud sync** showed a disabled `Turn on iCloud sync...` control, `This build of Blot isn't set up for iCloud. History stays on this iPhone.`, and separate **What syncs** and **Stays on this iPhone** lists. Sync was not enabled or exercised.
