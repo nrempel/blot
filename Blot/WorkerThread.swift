@@ -379,15 +379,15 @@ struct WorkerThread: View {
                 Button {
                     store.reviewContinuation(worker, at: route)
                 } label: {
-                    Label("Continue from here", systemImage: "arrow.right.circle")
+                    Label("Resume", systemImage: "arrow.right.circle")
                         .foregroundStyle(Color(uiColor: .systemBackground))
                 }
                 .buttonStyle(.borderedProminent).tint(.primary)
                 .accessibilityIdentifier("review-continuation")
                 .accessibilityHint("Review the partial answer before starting a new request.")
                 Menu("Other options", systemImage: "ellipsis.circle") {
-                    Button("Keep partial work") { store.resolve(worker, in: route.turn) }
-                    Button("Review retry", systemImage: "arrow.clockwise") {
+                    Button("Keep partial") { store.resolve(worker, in: route.turn) }
+                    Button("Try again", systemImage: "arrow.clockwise") {
                         store.reviewRetry(worker, in: route.turn)
                     }
                 }.labelStyle(.iconOnly).frame(minWidth: 44, minHeight: 44)
@@ -407,13 +407,25 @@ struct WorkerThread: View {
                 }
             }.padding(.top, 6).padding(.bottom, typeSize.isAccessibilitySize ? 52 : 0)
         } else {
+            if worker.isPlanPaused, !retry, let retryAfter = store.state.planRetryAfter, retryAfter > .now {
+                TimelineView(.explicit([Date.now, retryAfter])) { context in
+                    if context.date < retryAfter {
+                        let time = retryAfter.formatted(
+                            date: Calendar.current.isDateInToday(retryAfter) ? .omitted : .abbreviated,
+                            time: .shortened)
+                        Label("Try again after " + time, systemImage: "clock")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .padding(.top, 4)
+                    }
+                }
+            }
             if worker.phase == .blocked || worker.phase == .paused {
-                Button(worker.answer.isEmpty ? "Close request" : "Keep partial work") {
+                Button(worker.answer.isEmpty ? "Close request" : "Keep partial") {
                     store.resolve(worker, in: route.turn)
                 }.buttonStyle(.bordered).padding(.top, 6)
             }
             if retry {
-                Button("Review retry", systemImage: "arrow.clockwise") {
+                Button("Try again", systemImage: "arrow.clockwise") {
                     store.reviewRetry(worker, in: route.turn)
                 }.buttonStyle(.bordered).padding(.top, 6)
             }

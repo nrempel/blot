@@ -37,7 +37,7 @@ struct WorkStatus: Equatable {
         if stopping {
             visibleFact = "Stopping…"
         } else if onRequest {
-            visibleFact = hasEvidence ? "" : "By you"
+            visibleFact = detail.isEmpty ? "You stopped this" : detail
         } else if word == .stopped && (failed || detail.isEmpty) {
             visibleFact = "Couldn't finish"
         } else {
@@ -86,8 +86,10 @@ struct WorkStatus: Equatable {
                 ? "Partial answer · Check on the original iPhone" : checks.summary
         } else if result && hasContent {
             fact = Self.missingCoverageSummary(for: worker) ?? worker.sourceSummary ?? "Finding available"
-        } else {
+        } else if worker.phase == .running {
             fact = worker.note
+        } else {
+            fact = Self.humanCause(for: worker)
         }
         let hasPendingChoice =
             (worker.phase == .blocked || worker.phase == .paused)
@@ -152,6 +154,118 @@ struct WorkStatus: Equatable {
             return worker.title + ": " + worker.note
         }
         return gaps.isEmpty ? nil : "Couldn't check · " + gaps.joined(separator: "; ")
+    }
+
+    static func humanCause(for worker: Worker) -> String {
+        let note = worker.note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if worker.phase == .stopped {
+            if worker.voiceInterruptedContext == true { return "Stopped by your follow-up" }
+            if worker.handoffTask != nil { return "Handed off to OpenAI" }
+            if note.hasPrefix("Source removed.") { return "Source removed" }
+            if note.hasPrefix("Web pages turned off") { return "Web pages turned off" }
+            if worker.stoppedOnRequest {
+                return worker.requestWithheld == true ? "Stopped before sending" : "You stopped this"
+            }
+            if note.hasPrefix("Replaced by your correction") { return "Stopped by your follow-up" }
+            return shortNote(note, fallback: "Stopped")
+        }
+        if worker.isPlanPaused {
+            if note.hasPrefix("Usage limit reached") { return "Usage limit reached" }
+            if note.hasPrefix("OpenAI is limiting requests") { return "OpenAI is busy" }
+            if note.hasPrefix("Plan availability couldn’t be checked") { return "Plan status unavailable" }
+            return shortNote(note, fallback: "Usage limit reached")
+        }
+        if worker.isNetworkPaused {
+            if let range = note.range(of: " at ") {
+                let prefix = String(note[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !prefix.isEmpty { return prefix }
+            }
+            return shortNote(note, fallback: "Connection lost")
+        }
+        if worker.phase == .paused {
+            if note.hasPrefix("Paused when you signed out") { return "Paused when you signed out" }
+            if note.hasPrefix("Paused when iOS ended background time") {
+                return "Paused when iOS ended background time"
+            }
+            if note.hasPrefix("Paused in background") { return "Paused in background" }
+            if worker.requestWithheld == true || note.hasPrefix("Paused before sending") {
+                return "Paused before sending"
+            }
+            if note.hasPrefix("Interrupted on this iPhone")
+                || note.hasPrefix("OpenAI started responding. No answer was saved")
+                || note == worker.toolInterruption
+            {
+                return "Paused when Blot closed"
+            }
+            return shortNote(note, fallback: "Paused")
+        }
+        if worker.phase == .blocked {
+            if worker.pendingTool != nil || worker.pageRequest != nil {
+                return shortNote(note, fallback: "Needs your choice")
+            }
+            if let source = worker.lostAccess {
+                if source == "ChatGPT" {
+                    if note.contains("Test server access was revoked") {
+                        return "Test server access was revoked"
+                    }
+                    if note.contains("plan usage is off") { return "ChatGPT plan usage is off" }
+                    return "ChatGPT access revoked"
+                }
+                return note.isEmpty ? "Access to " + source + " expired" : shortNote(note, fallback: source)
+            }
+            if note.hasPrefix("Channel context changed") { return "Held for review" }
+            if worker.requestWithheld == true {
+                if note.hasPrefix("Connection interrupted before sending") { return "Offline before sending" }
+                return "Held on this iPhone"
+            }
+            if note.hasPrefix("You’re offline") { return "You’re offline" }
+            if note.hasPrefix("Connection lost")
+                || note.hasPrefix("The stream ended before completion")
+                || note.hasPrefix("Connection interrupted")
+                || note.hasPrefix("OpenAI started responding. The connection ended")
+            {
+                return "Connection lost"
+            }
+            if note.hasPrefix("The request timed out") { return "Request timed out" }
+            if note.hasPrefix("Couldn’t reach OpenAI") { return "Couldn’t reach OpenAI" }
+            if note.hasPrefix("The answer stopped early") { return "Answer stopped early" }
+            if note.hasPrefix("OpenAI encountered a server error") { return "OpenAI server error" }
+            if note.hasPrefix("The answer reached its length limit") { return "Answer reached length limit" }
+            if note.hasPrefix("This response reached its message limit") { return "Message limit reached" }
+            if note.hasPrefix("OpenAI stopped this response because of a content filter") {
+                return "Blocked by content filter"
+            }
+            if note.hasPrefix("The model ran out of time") { return "Model ran out of time" }
+            if note.hasPrefix("OpenAI marked this response incomplete") { return "Response incomplete" }
+            if note.hasPrefix("OpenAI couldn’t finish this request") { return "OpenAI couldn’t finish" }
+            if note.hasPrefix("OpenAI couldn’t accept the request") { return "OpenAI rejected request" }
+            if note.hasPrefix("This request includes an unsupported option") { return "Unsupported option" }
+            if note.hasPrefix("ChatGPT didn’t authorize this operation") { return "Not authorized" }
+            if note.hasPrefix("ChatGPT couldn’t verify access") { return "Couldn’t verify access" }
+            if note.hasPrefix("This ChatGPT account or workspace isn’t eligible") {
+                return "Workspace not eligible"
+            }
+            if note.hasPrefix("This account, workspace or region doesn’t allow") {
+                return "Request not allowed"
+            }
+            if note.hasPrefix("This version of Blot used an unsupported OpenAI route")
+                || note.hasPrefix("OpenAI didn’t accept this app registration")
+            {
+                return "Update Blot to continue"
+            }
+            if note.hasPrefix("OpenAI asked Blot to wait before renewing") {
+                return "Session renewal delayed"
+            }
+            return shortNote(note, fallback: "Couldn't finish")
+        }
+        return shortNote(note, fallback: "Couldn't finish")
+    }
+
+    private static func shortNote(_ note: String, fallback: String) -> String {
+        guard !note.isEmpty else { return fallback }
+        let first = note.split(separator: ".", maxSplits: 1).first.map(String.init) ?? note
+        let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
     }
 }
 
