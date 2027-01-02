@@ -82,9 +82,9 @@ Adapt this text for the **Notes** field. Replace the bracketed parts in App Stor
 >
 > REVIEW ACCOUNT. [Email and password in the sign-in fields. State that the account has an eligible plan and explain any verification step.]
 >
-> WITHOUT AN ACCOUNT. You can write drafts, create channels, edit a channel brief, read public GitHub commits, search OpenAI Docs and import a PDF.
+> WITHOUT AN ACCOUNT. Blot shows only its sign-in screen until the user signs in.
 >
-> SIGN OUT. Open Options, then Channel details, and tap Sign out. Blot removes its access and asks OpenAI to revoke the token. Clear channel, or Delete channel for channels other than General, erases local history.
+> SIGN OUT. Tap the channel title to open the channel page, and tap Sign out. Blot removes its access and asks OpenAI to revoke the token. Clear channel, or Delete channel for channels other than General, erases local history.
 >
 > BACKGROUND. Background refresh is used only for public GitHub checks that the user turns on. No AI request runs in the background.
 >

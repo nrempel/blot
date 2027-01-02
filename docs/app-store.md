@@ -11,7 +11,7 @@ These are open and block App Store review, not internal TestFlight:
 - Sign-in and live answers have not been verified on a physical iPhone. Finish the [sign-in runbook](verify-sign-in.md) first, then reread the description and remove anything that did not work.
 - GitHub Pages is not enabled yet, so the support, marketing and privacy policy URLs below return 404. Enable Pages as described in the [release checklist](release.md#before-app-store-review).
 - The [privacy policy](privacy-policy.md) is still marked as a draft, and the app has no in-app link to it.
-- The optional OpenAI API key (hosted computer, browser and scheduled jobs) is not in the app yet. Leave its paragraphs out until a build ships it.
+- **Use a computer**, the optional OpenAI API key feature, is in the composer menu but has never run a live session against OpenAI. Leave its paragraphs out until it is verified. Scheduled jobs on the key are not in the app.
 
 ## Names and text
 
@@ -48,7 +48,7 @@ HOW IT WORKS
 YOUR ACCOUNT, YOUR PLAN
 Blot is a client for your own ChatGPT account. You sign in on OpenAI's page and explicitly allow Blot to use your eligible ChatGPT plan. Blot never sees your password. Requests count against your plan's limits; when you reach a limit, Blot pauses and keeps your draft. There is no Blot subscription, no in-app purchase and no paid fallback.
 
-You can write drafts, create channels and edit briefs before you sign in. Getting an answer needs a ChatGPT account with an eligible plan.
+Blot opens on a sign-in screen. Using it needs a ChatGPT account with an eligible plan.
 
 YOUR DATA
 • No Blot account and no Blot server. The maintainers receive nothing.
@@ -70,11 +70,11 @@ GOOD TO KNOW
 
 If the build enables publishing to GitHub, replace the last YOUR DATA bullet with: `• Blot asks before anything consequential. Before it publishes to GitHub, you review the exact destination and text and approve it.` If it enables Microsoft 365, add Outlook mail and calendar to the read-only bullet and a review-notes paragraph for the connection.
 
-Add this paragraph under YOUR ACCOUNT, YOUR PLAN only when a build ships the optional API key:
+Add this paragraph under YOUR ACCOUNT, YOUR PLAN only once Use a computer is verified against OpenAI:
 
 ```text
 OPTIONAL: YOUR OWN OPENAI API KEY
-For work that must continue while your iPhone is locked or off, you can add your own OpenAI API key. It unlocks a hosted computer and browser and scheduled jobs, billed by OpenAI to your API account. The key stays in the iPhone Keychain. Ordinary chat never switches to the key on its own.
+For a task that needs a web browser, you can add an API key from your own OpenAI API account. Blot then asks a computer hosted by OpenAI to read websites you allow, billed by OpenAI to your API account. The key stays in the iPhone Keychain. Ordinary chat never uses the key.
 ```
 
 ### Keywords (100)
@@ -140,6 +140,8 @@ Blot itself collects nothing: there is no Blot server, SDK, analytics or crash r
 
 Every destination also sees the iPhone's IP address, as any web request does. Blot does not read or store it.
 
+**Use a computer** is in the default build but off until the person adds their own OpenAI API key. Then the request text, each allow or deny for a website, typed answers and, if the person chooses to sign in to a site, what they type for it go to OpenAI under their API account (`Blot/Computer.swift`). This is content the person enters, so it falls under Other User Content above; Blot keeps no site sign-in details.
+
 Not in the default Release build: private GitHub sign-in and publishing to GitHub (each needs its own GitHub App client ID), Microsoft 365 (needs `BLOT_MS_CLIENT_ID`), cited web search (simulator check only), the private browser experiment (Debug only) and iCloud sync (`BLOT_ICLOUD_SYNC=NO`). Shipping any of them changes these answers. In particular, a build with Microsoft 365 sends mail subjects, previews and message bodies to OpenAI, so it must also declare **User Content → Emails or Text Messages** (linked, App Functionality) here and in `Blot/PrivacyInfo.xcprivacy`.
 
 ### Data types to declare
@@ -193,19 +195,19 @@ SIGN-IN. Blot is a client for the user's own ChatGPT account, using OpenAI's "Si
 
 REVIEW ACCOUNT. Blot cannot create accounts and has no demo mode in Release builds, so reviewing answers needs a ChatGPT account with an eligible plan. [Either: "Use the ChatGPT account in the sign-in fields above; it has an eligible plan and needs no verification code." Or: explain the verification step.] Any ChatGPT account of your own with an eligible plan also works.
 
-WITHOUT AN ACCOUNT. You can write drafts, create channels, edit a channel brief, preview commits from a public GitHub repository, search OpenAI Docs and import pages from a PDF.
+WITHOUT AN ACCOUNT. Blot shows only its sign-in screen until the user signs in.
 
 AI DATA SHARING. Before sign-in, Blot names OpenAI and lists what it receives. Signing in sends no message. Each send goes directly to OpenAI, and Review before sending shows what is included.
 
 PLAN USE. Requests use the ChatGPT plan the user authorizes. Blot sells nothing and links to no purchase. At a usage limit it pauses and keeps the draft.
 
-OPTIONAL API KEY. [Include only if this build ships it.] A user can add their own OpenAI API key for a hosted computer, browser and scheduled jobs. It is optional, billed by OpenAI to the user's API account, stored in the Keychain and never required for chat. Review does not need one. [If you want these features reviewed, say that a key is provided in the notes field and what to tap.]
+OPTIONAL API KEY. The composer menu has Use a computer. It asks for an API key from the user's own OpenAI API account and sends one read-only browser task to a computer hosted by OpenAI. It is optional, billed by OpenAI to the user's API account, stored in the Keychain and never used for chat. Blot sells nothing here. Review does not need a key. [If you want this reviewed, say that a key is provided in the notes field and what to tap.]
 
 PERMISSIONS. Each is requested only when the user starts the feature: Microphone (dictation or voice; recognition is on device and no audio is saved), Camera (attach a photo to a draft), Calendar and Reminders (read-only, after choosing calendars or lists on a card in the channel), Notifications (local reminders). Blot never writes to Calendar or Reminders.
 
 BACKGROUND. Background refresh is used only for public GitHub checks that the user turns on. No AI request runs in the background.
 
-SIGN OUT AND DELETION. Open the menu in a channel, choose Channel details, and tap Sign out. Blot removes its access and asks OpenAI to revoke the token. Clear channel erases local history. Blot creates no account of its own; ChatGPT accounts are managed with OpenAI.
+SIGN OUT AND DELETION. Tap the channel title to open the channel page, and tap Sign out. Blot removes its access and asks OpenAI to revoke the token. Clear channel erases local history. Blot creates no account of its own; ChatGPT accounts are managed with OpenAI.
 
 LOGIN SERVICES (4.8). Blot is a client for a specific third-party service, ChatGPT, and offers no other sign-in.
 ```
@@ -232,7 +234,7 @@ Thanks for testing Blot. You need your own ChatGPT account with an eligible plan
 5. Ask about your week and allow Calendar or Reminders for that channel. Blot should only read.
 6. Tap the microphone beside the draft to dictate, and try a voice conversation.
 7. Force-quit during an answer and reopen. Your draft and history should still be there.
-8. Sign out from Channel details and sign in again.
+8. Tap the channel title, sign out from the channel page and sign in again.
 
 Please report: sign-in failures, lost drafts or history, anything sent that you did not expect, clipped text and VoiceOver problems. Report at https://github.com/nrempel/blot/issues and leave out credentials and private conversations.
 ```
@@ -249,11 +251,11 @@ The UI test tour in [tours](tours.md) already produces these screens with fictio
 | --- | --- | --- | --- | --- |
 | 1 | Give it a task. Keep talking. | None yet; launch with `--tour` | General with work underway | `testScreenshotTour` opens this state but exports no capture of it |
 | 2 | Redirect one piece of work | `02-reply` | A reply typed to one worker's thread, in dark mode | `testScreenshotTour` |
-| 3 | A channel for every job | `13-channels` | The channel switcher | `testDomainBrief` |
+| 3 | A channel for every job | `13-channels` | The sidebar with its channels | `testDomainBrief` |
 | 4 | Tell a channel what to look after | `07-finance` | A Finance brief with a decision that is due | `testDomainBrief` |
-| 5 | Decisions wait for you | `09-attention` | The Needs you filter with a follow-up | `testDomainBrief` |
+| 5 | Decisions wait for you | `09-attention` | The Needs you list in the sidebar with a follow-up | `testDomainBrief` |
 | 6 | You choose what is sent | `06-selection` | Two commits selected from a public repository | `testPublicReviewTour` |
-| 7 | Start before you sign in | `03-general` | General with a composer and the invitation to sign in | `testPublicReviewTour` |
+| 7 | Start with a sentence | `03-general` | General with the composer ready | `testPublicReviewTour` |
 | 8 | Compare two answers | `12-compare` | Two earlier answers selected for comparison | `testCombinedAnswers` |
 
 The first screenshot matters most and has no named capture. Take it by hand with `--tour`, or add a capture to `testScreenshotTour` and to `STEPS` in `scripts/tour.py` in a separate change.
