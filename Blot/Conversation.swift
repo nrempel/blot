@@ -974,6 +974,7 @@ struct Conversation: View {
                     .padding(.horizontal, 18)
                     .frame(minHeight: 44)
                     .inkGlass(in: Capsule())
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("attention-pill")
