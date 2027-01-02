@@ -590,6 +590,12 @@ private func checkScheduleModel() {
         missed.routine(job: job.id)?.id != missed.routine(job: UUID())?.id
             && missed.routine(job: job.id)?.id == missed.routine(job: job.id)?.id,
         "two jobs that missed the same time keep separate receipts")
+    // Tapping the job’s alert opens the channel that holds it.
+    let tap = ReminderTap(identifier: ComputerNotice(task: job.id, state: .ready, job: job.id).identifier)
+    demand(
+        tap?.computerTask == true && store.state.computerDestination(job.id) == home
+            && store.state.reminderDestination(job.id) == .request(channel: home),
+        "a job’s alert opens its channel")
     // Starting the job turned on the channel’s alerts for changes. In Blot only silences them.
     demand(store.channelAlerts(for: home) == .whenSomethingChanges, "alerts follow the channel’s setting")
 
