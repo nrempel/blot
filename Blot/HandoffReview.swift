@@ -4,16 +4,16 @@ import SwiftUI
 /// Absent unless this build holds a write-capable connection, which no released build does.
 struct HandoffEntry: View {
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
+    let done: () -> Void
 
     var body: some View {
         if let identity = store.writes.handoffAccount(for: store.channel), let repo = store.channel.repo,
             !store.channel.turns.isEmpty
         {
             Section {
-                // A further screen inside channel details, not another sheet.
+                // A further screen on the channel page, not another sheet.
                 NavigationLink {
-                    HandoffComposer(channel: store.channel, repo: repo, identity: identity) { dismiss() }
+                    HandoffComposer(channel: store.channel, repo: repo, identity: identity, added: done)
                 } label: {
                     Label("Hand off to coding agent", systemImage: "arrow.up.forward.app")
                 }

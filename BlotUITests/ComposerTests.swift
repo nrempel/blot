@@ -1,7 +1,7 @@
 import XCTest
 
 extension BlotUITests {
-    @MainActor func testDraftSurvivesConsentCancellationAndRelaunch() {
+    @MainActor func testDraftSurvivesChannelSwitchAndRelaunch() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
@@ -67,7 +67,25 @@ extension BlotUITests {
         XCTAssertNotEqual(draft.value as? String, "Review the launch")
     }
 
-    @MainActor func testLocalStopWithoutSignIn() {
+    @MainActor func testSignedOutGateSurvivesConsentCancellationAndRelaunch() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        assertSignedOutGate(app)
+        app.buttons["signin"].tap()
+        let consent = app.alerts["Use your ChatGPT plan?"]
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.buttons["Continue"].exists)
+        consent.buttons["Cancel"].tap()
+        assertSignedOutGate(app)
+        app.terminate()
+        app.launch()
+        assertSignedOutGate(app)
+    }
+
+    @MainActor func testLocalStopWithoutAnActiveTaskPreservesDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
@@ -151,14 +169,17 @@ extension BlotUITests {
             XCTAssertTrue(app.buttons.matching(identifier: "assignment").element(boundBy: 1).isHittable)
 
             app.buttons["details"].tap()
-            let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
-            if !history.waitForExistence(timeout: 4) || !history.isHittable { app.swipeUp() }
+            let history = app.buttons["All results"]
+            for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
             XCTAssertTrue(history.waitForExistence(timeout: 8))
             history.tap()
             let savedAnswer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
             XCTAssertTrue(savedAnswer.waitForExistence(timeout: 8))
             savedAnswer.tap()
-            let show = app.buttons["Show in conversation"]
+            app.buttons["answer-version"].tap()
+            let show = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "Show in conversation")
+            ).firstMatch
             XCTAssertTrue(show.waitForExistence(timeout: 8))
             show.tap()
             XCTAssertTrue(jump.waitForExistence(timeout: 5))
