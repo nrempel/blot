@@ -71,7 +71,8 @@ struct Documentation {
     /// Whether a draft names a page here, so the add sheet can lead with it.
     static func linked(in text: String) -> Bool {
         text.split(whereSeparator: \.isWhitespace).contains {
-            link($0.trimmingCharacters(in: CharacterSet(charactersIn: "().,;<>[]!?"))) != nil
+            let token = $0.trimmingCharacters(in: CharacterSet(charactersIn: "().,;<>[]!?"))
+            return link(String(token.prefix { $0 != "#" && $0 != "?" })) != nil
         }
     }
 

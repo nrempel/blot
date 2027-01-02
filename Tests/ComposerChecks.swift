@@ -36,6 +36,7 @@ import Foundation
         room.pasteLink("https://example.com/a")
         assert(room.draft == "Is this open on Sunday? https://example.com/a ")
         assert(Documentation.linked(in: "See (https://developers.openai.com/api/docs), please"))
+        assert(Documentation.linked(in: "https://platform.openai.com/docs/guides?lang=swift#example"))
         assert(!Documentation.linked(in: "See https://example.com/developers.openai.com and openai docs"))
     }
 

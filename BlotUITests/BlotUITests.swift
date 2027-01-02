@@ -339,6 +339,21 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(change.waitForExistence(timeout: 8))
         app.buttons["device-data-off-calendar"].firstMatch.tap()
         XCTAssertTrue(change.waitForNonExistence(timeout: 8))
+        if extra.isEmpty {
+            for (kind, id) in [("calendar", "field"), ("reminders", "errands")] {
+                let row = app.buttons["connector-" + kind]
+                XCTAssertTrue(row.label.contains("Turn on"))
+                row.tap()
+                let choice = app.switches["device-data-" + id].firstMatch
+                XCTAssertTrue(choice.waitForExistence(timeout: 8))
+                let control = choice.switches.firstMatch
+                if control.exists { control.tap() } else { choice.tap() }
+                allow.tap()
+                XCTAssertTrue(app.buttons["device-data-off-" + kind].waitForExistence(timeout: 8))
+                XCTAssertTrue(row.label.contains("1 chosen"))
+            }
+            keep("Device-rows-on", after: app.buttons["connector-reminders"])
+        }
     }
 
     @MainActor func testDeviceDataConsent() { deviceDataConsent("DeviceData") }
