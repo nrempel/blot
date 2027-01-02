@@ -47,7 +47,7 @@ struct ComputerSetup: Identifiable, Equatable {
         case keepGoingHandoff(turn: UUID, worker: UUID)
     }
     let id = UUID()
-    let prompt: String
+    var prompt: String
     let channel: UUID
     var mode: Mode = .computer
     var transcript: String? = nil
@@ -204,12 +204,8 @@ struct ComputerSetup: Identifiable, Equatable {
 
     /// The composer’s entry. Without a key this only opens the guided setup.
     func request(_ prompt: String, in channel: UUID) {
-        guard let store else { return }
+        guard store != nil else { return }
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else {
-            store.issue = "Write what the computer should look up first."
-            return
-        }
         load()
         setup = ComputerSetup(prompt: text, channel: channel)
     }
@@ -377,7 +373,8 @@ struct ComputerSetup: Identifiable, Equatable {
     ) {
         guard let store else { return }
         // A second tap on the same sheet must not start a second session.
-        guard setup?.id == pending.id else { return }
+        guard setup?.id == pending.id, !pending.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
         let sentTranscript = pending.isKeepGoing && includeTranscript && pending.transcript != nil
         let input =
             sentTranscript ? combinedInput(prompt: pending.prompt, transcript: pending.transcript) : nil
@@ -402,18 +399,18 @@ struct ComputerSetup: Identifiable, Equatable {
         store.state.channels[index].computerTasks = (store.state.channels[index].computerTasks ?? []) + [task]
         let draft = store.state.channels[index].draft
         if pending.mode != .repeatOnce && draft == pending.prompt { store.state.channels[index].draft = "" }
-        setup = nil
-        // A channel that keeps alerts in Blot never asks for permission here.
-        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
-            let permit = services.permit
-            Task { await permit() }
-        }
         guard store.save() else {
             // Without a saved record a relaunch could not find the session again.
             store.state.channels[index].computerTasks?.removeAll { $0.id == task.id }
             store.state.channels[index].draft = draft
             store.issue = "Couldn’t save the task, so nothing was sent to OpenAI."
             return
+        }
+        // Dismiss only after saving: the editor may contain changes not in the composer.
+        setup = nil
+        if store.channelAlerts(for: pending.channel) != .inBlotOnly {
+            let permit = services.permit
+            Task { await permit() }
         }
         let id = task.id
         let create = Task { _ = await runner.create(id, input: input) }

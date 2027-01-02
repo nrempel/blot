@@ -21,23 +21,37 @@ extension BlotUITests {
         }
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
-        draft.typeText("Find the opening hours")
         app.buttons["Connections and context"].tap()
         app.buttons["use-computer"].tap()
+        let prompt = app.descendants(matching: .any).matching(identifier: "computer-prompt").firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "computer-test-server").firstMatch
                 .waitForExistence(timeout: 5))
-        keep("computer-setup")
+        prompt.tap()
+        prompt.typeText("Find the opening hours")
         app.swipeUp()
+        keep("computer-setup")
         let key = app.secureTextFields["computer-key"]
-        if key.waitForExistence(timeout: 3) {
+        if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
+            XCTAssertTrue(app.staticTexts["How it works and what is shared"].exists)
+            let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
+            XCTAssertFalse(permissions.exists)
+            app.buttons["computer-setup"].tap()
+            XCTAssertTrue(permissions.waitForExistence(timeout: 5))
+            XCTAssertEqual(app.buttons["computer-copy-permissions"].label, "Copy the three permissions")
+            keep("computer-permissions")
+            app.buttons["computer-next-limit"].tap()
+            XCTAssertTrue(app.buttons["computer-next-paste"].waitForExistence(timeout: 5))
+            app.buttons["computer-next-paste"].tap()
+            XCTAssertTrue(key.waitForExistence(timeout: 5))
             key.tap()
             key.typeText("sk-test-server-not-a-real-key-0000")
             app.buttons["computer-connect"].tap()
         }
         let start = app.buttons["computer-start"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["computer-account"].exists)
         keep("computer-connected")
         start.tap()
         let source = app.staticTexts["computer-source"]
@@ -50,8 +64,12 @@ extension BlotUITests {
         XCTAssertEqual(origin.label, "https://example.com")
         XCTAssertTrue(app.staticTexts["Needs you"].exists)
         keep("computer-needs-you")
-        app.buttons["computer-allow-once"].tap()
+        XCTAssertEqual(app.buttons["computer-allow-task"].label, "Allow for this task")
+        XCTAssertEqual(app.buttons["computer-deny"].label, "Deny")
+        app.buttons["computer-allow-task"].tap()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["Answer"].exists)
+        XCTAssertFalse(app.staticTexts["Answer · from the web"].exists)
         XCTAssertTrue(
             app.descendants(matching: .any).matching(identifier: "computer-answer").firstMatch.label
                 .hasPrefix("Test server answer."))
@@ -60,6 +78,16 @@ extension BlotUITests {
         app.launch()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 12))
         XCTAssertEqual(app.staticTexts["computer-source"].label, "Test server on this Mac · not OpenAI")
+        app.buttons["computer-stop"].tap()
+        XCTAssertTrue(app.staticTexts["Delete this task from OpenAI?"].waitForExistence(timeout: 5))
+        let confirm = app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != %@", "Delete from OpenAI", "computer-stop")
+        ).firstMatch
+        confirm.tap()
+        XCTAssertTrue(
+            app.staticTexts["Deleted from OpenAI. The answer stays on this iPhone."].waitForExistence(
+                timeout: 15))
+        XCTAssertTrue(app.buttons["Remove card"].exists)
     }
 
     /// Runs only against `scripts/agents-test-server.py`, which is not OpenAI.
@@ -86,9 +114,12 @@ extension BlotUITests {
         draft.typeText("Find the opening hours")
         app.buttons["Connections and context"].tap()
         app.buttons["use-computer"].tap()
-        app.swipeUp()
         let key = app.secureTextFields["computer-key"]
-        if key.waitForExistence(timeout: 3) {
+        if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
+            app.buttons["computer-setup"].tap()
+            app.buttons["computer-next-limit"].tap()
+            app.buttons["computer-next-paste"].tap()
+            XCTAssertTrue(key.waitForExistence(timeout: 5))
             key.tap()
             key.typeText("sk-test-server-not-a-real-key-0000")
             app.buttons["computer-connect"].tap()
@@ -99,19 +130,35 @@ extension BlotUITests {
         let alerts = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow"]
         if alerts.waitForExistence(timeout: 5) { alerts.tap() }
         // No job is offered before the first success.
-        XCTAssertTrue(app.buttons["computer-allow-once"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["computer-allow-task"].waitForExistence(timeout: 15))
         XCTAssertFalse(app.buttons["computer-repeat"].exists)
-        app.buttons["computer-allow-once"].tap()
+        app.buttons["computer-allow-task"].tap()
         let offer = app.buttons["computer-repeat"]
         XCTAssertTrue(offer.waitForExistence(timeout: 40))
+        app.buttons["Connections and context"].tap()
+        app.buttons["repeat-computer"].tap()
+        let prompt = app.descendants(matching: .any).matching(identifier: "schedule-prompt").firstMatch
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        prompt.tap()
+        prompt.typeText(" tomorrow")
+        XCTAssertFalse(app.buttons["schedule-start"].exists)
+        app.buttons["schedule-review"].tap()
+        XCTAssertTrue(app.buttons["computer-start"].waitForExistence(timeout: 8))
+        app.navigationBars.buttons["Not now"].tap()
         offer.tap()
         let start = app.buttons["schedule-start"]
-        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
         keep("schedule-sheet")
         app.swipeUp()
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        let channelAlerts = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR value == %@", "In Blot only", "In Blot only"))
+        XCTAssertTrue(channelAlerts.firstMatch.exists)
+        keep("schedule-alerts")
         start.tap()
         let state = app.staticTexts["job-state"]
         XCTAssertTrue(state.waitForExistence(timeout: 10))
+        XCTAssertFalse(alerts.exists)
         app.swipeUp()
         keep("job-scheduled")
         // The server’s first manual run reports no change: a receipt and no new card.
@@ -124,6 +171,7 @@ extension BlotUITests {
         keep("job-unchanged")
         app.buttons["job-more"].tap()
         app.buttons["Delete job…"].tap()
+        app.swipeUp()
         app.buttons["job-delete"].tap()
         XCTAssertTrue(state.waitForNonExistence(timeout: 10))
     }

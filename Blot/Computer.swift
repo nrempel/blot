@@ -21,9 +21,7 @@ struct ComputerEnvironment: Codable, Equatable, Sendable {
     /// hosted environment only.
     var browses: Bool { isHosted && desktop }
     var publishesArtifacts: Bool { isHosted }
-    var label: String {
-        (isHosted ? "Runs on OpenAI’s computer" : "Runs on your computer") + " · your API account"
-    }
+    var label: String { isHosted ? "OpenAI’s computer" : "Your computer" }
 
     var payload: [String: Any] {
         var body: [String: Any] = [:]
@@ -556,6 +554,44 @@ struct ComputerFile: Codable, Equatable, Identifiable, Sendable {
 }
 
 struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
+    #if canImport(Darwin)
+        static func formattedAnswer(_ text: String) -> AttributedString {
+            // Foundation drops the inner destination of a linked image, or both
+            // destinations if its alt text is empty. Keep those lines lossless.
+            if text.contains("[![") {
+                var answer = AttributedString()
+                for (index, line) in text.components(separatedBy: "\n").enumerated() {
+                    if index > 0 { answer.append(AttributedString("\n")) }
+                    answer.append(line.contains("[![") ? AttributedString(line) : formattedAnswer(line))
+                }
+                return answer
+            }
+            guard
+                let parsed = try? AttributedString(
+                    markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+            else { return AttributedString(text) }
+            // Show destinations without making model-supplied links tappable.
+            var answer = AttributedString()
+            for (link, image, range) in parsed.runs[\.link, \.imageURL] {
+                let label = String(parsed[range].characters)
+                if let image, label == "\u{FFFC}" {
+                    answer.append(AttributedString(image.absoluteString))
+                } else {
+                    answer.append(AttributedString(parsed[range]))
+                    if let image, label != image.absoluteString {
+                        answer.append(AttributedString(" (\(image.absoluteString))"))
+                    }
+                }
+                if let link, link != image, label != link.absoluteString {
+                    answer.append(AttributedString(" (\(link.absoluteString))"))
+                }
+            }
+            answer.link = nil
+            answer.imageURL = nil
+            return answer
+        }
+    #endif
+
     enum Kind: String, Codable, Sendable {
         case computer
         case keepGoing
@@ -587,6 +623,23 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         var title: String
         var status: String?
         var shot: String?
+
+        var summary: String {
+            let outcome =
+                switch status {
+                case "completed": "completed"
+                case "failed": "failed"
+                case "incomplete": "incomplete"
+                case "in_progress": "in progress"
+                default: "outcome unknown"
+                }
+            return (title.isEmpty ? "Browser action" : title) + " · " + outcome
+        }
+
+        func screenshotLabel(at index: Int, count: Int) -> String {
+            let prefix = index < count - 1 ? "Earlier screenshot" : "Screenshot"
+            return "\(prefix) · step \(index + 1) of \(count) saved: \(summary)"
+        }
     }
     struct Decision: Codable, Equatable, Sendable {
         var origin: String
@@ -632,6 +685,22 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var connections: [ComputerConnection]?
 
     var taskKind: Kind { kind ?? .computer }
+
+    var sourceLabel: String {
+        if testServer == true { return "Test server on this Mac · not OpenAI" }
+        let source = taskKind == .keepGoing ? "Keep going" : environment.label
+        if creation == .confirmed { return source + " · billed to your OpenAI account" }
+        return source + " · your OpenAI account"
+    }
+
+    var webResult: Bool {
+        testServer != true && (taskKind == .computer || !steps.isEmpty)
+    }
+
+    var answerLabel: String {
+        let title = state == .ready ? "Answer" : "Partial result"
+        return webResult ? title + " · from the web" : title
+    }
 
     init(
         prompt: String, environment: ComputerEnvironment = .hosted, testServer: Bool = false,
@@ -1225,9 +1294,13 @@ struct ComputerRunner: Sendable {
                 $0.creation = .confirmed
                 $0.remote = .active
                 if $0.stopRequested != true {
-                    $0.note =
-                        $0.taskKind == .keepGoing
-                        ? "Working · on OpenAI · your API key" : "Starting OpenAI’s computer"
+                    if $0.testServer == true {
+                        $0.note = "Working"
+                    } else {
+                        $0.note =
+                            $0.taskKind == .keepGoing
+                            ? "Working · on OpenAI · your API key" : "Starting OpenAI’s computer"
+                    }
                 }
             }
             // Stop arrived while the request was in flight. The session exists and bills until it is cancelled.
@@ -1612,7 +1685,9 @@ struct ComputerRunner: Sendable {
             task.remote = removed ? .deleted : .uncertain
             var note =
                 removed
-                ? "Stopped. OpenAI’s session is deleted. Partial results kept."
+                ? (task.state == .ready
+                    ? "Deleted from OpenAI. The answer stays on this iPhone."
+                    : "Stopped. OpenAI’s session is deleted. Partial results kept.")
                 : !reached
                     ? "Stopped here. OpenAI can’t find this session with this key. It was deleted or belongs to another project, where it may still run and cost money."
                     : confirmed

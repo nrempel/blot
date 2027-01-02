@@ -134,7 +134,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 ### Hosted computer tasks
 
 - Everything a hosted session returns is untrusted: answers, step titles, request reasons, origins and file names. Hidden characters are stripped, lengths are bounded and the card labels it. Addresses in an answer are shown as what the answer cites, not as pages Blot saw.
-- An origin request shows the exact origin. Blot offers **Allow once** only for a plain `http` or `https` origin with no user name, path or query. Anything else can only be denied. The choice covers that one task. Blot saves no allowed origin for later tasks and has no “always allow”, so every task asks again.
+- An origin request shows the exact origin. Blot offers **Allow for this task** only for a plain `http` or `https` origin with no user name, path or query. Anything else can only be denied. Blot saves no allowed origin for later tasks and has no “always allow”, so every task asks again.
 - A sign-in request is offered only for an origin the person already allowed in that task. Typed values go straight into one request and are cleared. They are never saved, logged or sent to a model. The task record cannot hold them.
 - The only function Blot defines is `ask_user`. Any other function call can only be declined. Replies carry the matching `turn_id` and `call_id`.
 - A session is created once. An unknown outcome is looked up by request identifier and never sent again. A reply with an unknown outcome is settled by reading the session.

@@ -5,6 +5,19 @@ import Foundation
 #endif
 
 enum ConsentProposal: Equatable {
+    /// The one sentence for the two accounts. Used word for word wherever both come up.
+    static let twoAccounts =
+        "Chat uses your ChatGPT plan. Browser tasks are extra and are paid through your own OpenAI account."
+
+    /// The full list, for Settings › Privacy. The sign-in sheet says the same in plain words.
+    static func everythingSent(includesWebSearch: Bool) -> String {
+        let chat =
+            "When you send a message: your message, recent channel exchanges, writing preferences, shared brief entries and selected evidence. Signing in doesn’t send your draft."
+        return includesWebSearch
+            ? chat + " If you choose web search, only the search question is sent from your workspace."
+            : chat
+    }
+
     case chatGPTPlan(includesWebSearch: Bool)
     case github(channelName: String?, reconnecting: String?)
     case webSearch(account: String, model: String, query: String)
@@ -21,9 +34,9 @@ enum ConsentProposal: Equatable {
         switch self {
         case .chatGPTPlan(let includesWebSearch):
             let chat =
-                "When you send a message: your message, recent channel exchanges, writing preferences, shared brief entries and selected evidence. Signing in doesn’t send your draft."
+                "What you write, and the parts of earlier conversation Blot needs to answer. Nothing you write is sent until you send a message."
             return includesWebSearch
-                ? chat + " If you choose web search, only the search question is sent from your workspace."
+                ? chat + " If you choose web search, only the search question is sent."
                 : chat
         case .github(let channel, let login):
             let binding =
@@ -54,10 +67,16 @@ enum ConsentProposal: Equatable {
 
     var whoPays: String {
         switch self {
-        case .chatGPTPlan, .webSearch: "Your eligible ChatGPT plan. No separate API charges."
+        case .chatGPTPlan, .webSearch: "Your eligible ChatGPT plan. Nothing extra to pay."
         case .github:
             "Connecting doesn’t use your ChatGPT plan. Sending evidence to OpenAI uses your eligible plan."
         }
+    }
+
+    /// Shown under who pays when signing in, so the second account is never a surprise later.
+    var accounts: String? {
+        if case .chatGPTPlan = self { return Self.twoAccounts }
+        return nil
     }
 
     var primaryAction: String {
