@@ -652,7 +652,7 @@ struct ReplyReviewSheet: View {
                         Label("This task finished while you reviewed", systemImage: "checkmark.circle")
                             .font(.subheadline.weight(.medium))
                         Text("Sending starts a new response. The completed answer stays in the thread.")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundStyle(ReviewDetailStyle())
                     }
                     if changed {
                         Button(
@@ -673,7 +673,9 @@ struct ReplyReviewSheet: View {
                         Text(
                             review.isComparisonReply
                                 ? "More text arrived. After refreshing, choose again whether to include it."
-                                : "More text arrived. It stays out of this reply unless you include it.")
+                                : "More text arrived. It stays out of this reply unless you include it."
+                        )
+                        .foregroundStyle(ReviewDetailStyle())
                     }
                 }
             }
@@ -689,18 +691,20 @@ struct ReplyReviewSheet: View {
                             message["role"] == "assistant"
                                 ? "Blot" : (message["role"] == "developer" ? "Worker instructions" : "You")
                         )
-                        .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        .font(.caption.weight(.medium)).foregroundStyle(ReviewDetailStyle())
                         Text(message["content"] ?? "").textSelection(.enabled)
                     }.padding(.vertical, 4)
                 }
             }
         } header: {
-            Text("Conversation context")
+            Text("Conversation context").foregroundStyle(ReviewDetailStyle())
         } footer: {
             if review.planned.revisions?.last?.reviewedBytes != nil {
                 Text("Text that arrived after your last review stays in the thread, outside this request.")
+                    .foregroundStyle(ReviewDetailStyle())
             } else {
                 Text("This list reflects your choices. New text is never added automatically.")
+                    .foregroundStyle(ReviewDetailStyle())
             }
         }
     }
@@ -712,12 +716,14 @@ struct ReplyReviewSheet: View {
                     Text(verbatim: ending).textSelection(.enabled).padding(.vertical, 4)
                 }
             } header: {
-                Text("Where Blot stopped")
+                Text("Where Blot stopped").foregroundStyle(ReviewDetailStyle())
             } footer: {
                 Text(
                     review.hasLongAnswer
                         ? "Only the ending goes with this request. Everything you received stays in the thread."
-                        : "The partial answer goes with this request and stays in the thread.")
+                        : "The partial answer goes with this request and stays in the thread."
+                )
+                .foregroundStyle(ReviewDetailStyle())
             }
         } else if review.isComparisonReply || review.hasLongAnswer || review.original.webGeneration != nil,
             let answer = review.answerExcerpt(ending: choices.useAnswerEnding)
@@ -746,17 +752,19 @@ struct ReplyReviewSheet: View {
                     Text(verbatim: answer).textSelection(.enabled).padding(.vertical, 4)
                 }
             } header: {
-                Text("Previous response")
+                Text("Previous response").foregroundStyle(ReviewDetailStyle())
             } footer: {
                 if review.isComparisonReply {
                     Text(
                         "The response may quote sources that are no longer shared. Only include it if needed."
                     )
+                    .foregroundStyle(ReviewDetailStyle())
                 }
                 if review.hasLongAnswer {
                     Text(
                         "Up to 6,000 characters for this request. Choose End to continue from the last lines. The full answer stays in this thread."
                     )
+                    .foregroundStyle(ReviewDetailStyle())
                 }
             }
         }
@@ -797,24 +805,27 @@ struct ReplyReviewSheet: View {
                         }.font(.subheadline)
                     }.padding(.vertical, 4)
                 } else {
-                    Text(name + " unavailable").foregroundStyle(.secondary)
+                    Text(name + " unavailable").foregroundStyle(ReviewDetailStyle())
                 }
             }
         } header: {
-            Text("Earlier answers")
+            Text("Earlier answers").foregroundStyle(ReviewDetailStyle())
         } footer: {
             if review.retry && review.isComparisonReply {
                 Text(
                     "Choose any excerpts to send again with your correction. Leave them off to retry without attachments. Earlier messages may still quote them."
                 )
+                .foregroundStyle(ReviewDetailStyle())
             } else if review.retry {
                 Text(
                     "Select each answer to send its numbered text to OpenAI again. Channel names stay here. To change the selection, cancel and choose Edit a copy."
                 )
+                .foregroundStyle(ReviewDetailStyle())
             } else {
                 Text(
                     "Only selected excerpts are attached again. Earlier messages may still quote them. The original answer numbers stay the same."
                 )
+                .foregroundStyle(ReviewDetailStyle())
             }
         }
     }
@@ -822,7 +833,7 @@ struct ReplyReviewSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section((review.retry ? "Retry in " : "Reply in ") + review.channel) {
+                Section {
                     Text(review.original.title).font(.headline)
                     Text(review.message).textSelection(.enabled)
                     if review.original.webGeneration != nil {
@@ -831,15 +842,18 @@ struct ReplyReviewSheet: View {
                         Text(
                             "Only the messages shown below go to ChatGPT. Your channel history, brief and writing preferences stay out."
                         )
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(ReviewDetailStyle())
                     }
                     if review.retry {
                         Text(
                             review.original.deliveryNotice
                                 + " This starts one new attempt for this task. Other tasks and drafts stay unchanged."
                         )
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline).foregroundStyle(ReviewDetailStyle())
                     }
+                } header: {
+                    Text((review.retry ? "Retry in " : "Reply in ") + review.channel).foregroundStyle(
+                        ReviewDetailStyle())
                 }
                 liveAnswer
                 if review.retry && !review.original.answer.isEmpty {
@@ -851,6 +865,7 @@ struct ReplyReviewSheet: View {
                         Text(
                             "This unfinished answer stays on your iPhone. You can cancel and keep it without retrying."
                         )
+                        .foregroundStyle(ReviewDetailStyle())
                     }
                 }
                 ContextChoicesSection(
@@ -860,35 +875,39 @@ struct ReplyReviewSheet: View {
                 contextReview
                 if !review.original.references.isEmpty { answerReview }
                 if let file = review.original.passage {
-                    Section("Saved attachment") {
+                    Section {
                         DisclosureGroup(file.name) { AttachmentContent(file: file) }
+                    } header: {
+                        Text("Saved attachment").foregroundStyle(ReviewDetailStyle())
                     }
                 }
                 if let repo = review.original.repo {
                     Section {
-                        Text(review.original.coverage).font(.subheadline).foregroundStyle(.secondary)
+                        Text(review.original.coverage).font(.subheadline).foregroundStyle(ReviewDetailStyle())
                         ForEach(review.original.evidence) { item in
                             CommitLinks(item: item)
                             if let date = item.committed {
                                 Text(date, format: .dateTime.year().month().day().hour().minute())
-                                    .font(.caption).foregroundStyle(.secondary)
+                                    .font(.caption).foregroundStyle(ReviewDetailStyle())
                             }
                         }
                     } header: {
-                        Text(repo)
+                        Text(repo).foregroundStyle(ReviewDetailStyle())
                     } footer: {
-                        Text("Saved snapshot. Blot won’t contact GitHub again.")
+                        Text("Saved snapshot. Blot won’t contact GitHub again.").foregroundStyle(
+                            ReviewDetailStyle())
                     }
                 }
                 Section {
-                    LabeledContent("ChatGPT", value: review.account)
-                    LabeledContent("Model", value: review.model.label)
+                    LabeledContent("ChatGPT") { Text(review.account).foregroundStyle(ReviewDetailStyle()) }
+                    LabeledContent("Model") { Text(review.model.label).foregroundStyle(ReviewDetailStyle()) }
                 } footer: {
                     Text(
                         review.retry
                             ? "OpenAI receives the reviewed messages, context and selected material. The interrupted output stays on this iPhone."
                             : "OpenAI receives the reviewed messages, context and saved material. This starts a new request on your plan."
                     )
+                    .foregroundStyle(ReviewDetailStyle())
                 }
             }
             .navigationTitle(reviewTitle)
@@ -1052,11 +1071,12 @@ private struct ContextChoicesSection: View {
                     }
                 }
             } header: {
-                Text("Include this time")
+                Text("Include this time").foregroundStyle(ReviewDetailStyle())
             } footer: {
                 Text(
                     "These choices apply to this send only. Channel settings stay the same. Earlier messages can contain copies of brief entries."
                 )
+                .foregroundStyle(ReviewDetailStyle())
             }
         }
     }

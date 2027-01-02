@@ -1,5 +1,18 @@
 import XCTest
 
+extension XCUIApplication {
+    @MainActor func revealInReview(_ element: XCUIElement) {
+        // At the largest text size on SE, a standard swipe can start on the pinned actions.
+        let start = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.52))
+        let end = coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2))
+        for _ in 0..<12 {
+            if element.exists && element.isHittable { return }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        XCTAssertTrue(element.exists && element.isHittable, "Could not reveal \(element)")
+    }
+}
+
 final class AccessibilityTests: XCTestCase {
     private static let auditTypes: XCUIAccessibilityAuditType = [
         .hitRegion, .sufficientElementDescription, .elementDetection, .trait,
@@ -35,6 +48,11 @@ final class AccessibilityTests: XCTestCase {
         signIn.tap()
         let cancel = app.buttons["consent-cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        let capture = XCTAttachment(screenshot: app.screenshot())
+        capture.name = "ChatGPT-consent"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.revealInReview(app.staticTexts["Recipient: OpenAI."])
         try audit(app, screen: "sign-in-consent")
         cancel.tap()
     }
