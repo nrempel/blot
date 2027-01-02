@@ -170,7 +170,7 @@ struct WorkerThread: View {
                             .foregroundStyle(.secondary)
                     }.lineLimit(1).accessibilityElement(children: .combine)
                 }
-                if worker.phase == .running {
+                if worker.canStop {
                     ToolbarItem(placement: .topBarTrailing) {
                         let waitingForStop = stoppingGeneration == worker.generation
                         Button(waitingForStop ? "Stopping…" : "Stop", systemImage: "stop.fill") {
@@ -180,7 +180,8 @@ struct WorkerThread: View {
                         .disabled(waitingForStop)
                         .accessibilityLabel((waitingForStop ? "Stopping " : "Stop ") + worker.title)
                     }
-                } else if !store.tour && !worker.savedAnswers.isEmpty {
+                }
+                if worker.phase != .running && !store.tour && !worker.savedAnswers.isEmpty {
                     if worker.phase == .finished {
                         ToolbarItem(placement: .topBarTrailing) { ReadAnswerButton(route: route) }
                     }
@@ -1186,7 +1187,7 @@ struct RunningTaskPicker: View {
     }
 
     var body: some View {
-        let live = store.channel.runningTasks
+        let live = stopping ? store.channel.stoppableTasks : store.channel.runningTasks
         NavigationStack {
             List {
                 if !stopping {

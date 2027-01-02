@@ -21,7 +21,7 @@
             "Main worker started. ",
             "Original main answer."
           ],
-          "stall_ms": 30000
+          "gate": "finish"
         }
       ]
     },
@@ -34,7 +34,7 @@
             "Review worker started. ",
             "Independent review finished."
           ],
-          "stall_ms": 20000
+          "gate": "finish"
         }
       ]
     }
