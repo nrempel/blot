@@ -60,7 +60,7 @@ struct WorkStatus: Equatable {
         case .blocked: phase = .blocked
         case .paused: phase = .paused
         case .finished: phase = .finished
-        case .partial: phase = .partial
+        case .partial: phase = worker.keptPartial == true ? .stopped : .partial
         case .stopped: phase = .stopped
         case .closed: phase = .closed
         }
@@ -73,7 +73,9 @@ struct WorkStatus: Equatable {
             || !worker.evidence.isEmpty || verifiedEmpty
         let failed = result && !hasContent
         let fact: String
-        if result && hasContent {
+        if worker.phase == .partial && worker.keptPartial == true {
+            fact = "Kept partial work"
+        } else if result && hasContent {
             fact = Self.missingCoverageSummary(for: worker) ?? worker.sourceSummary ?? "Finding available"
         } else {
             fact = worker.note
@@ -83,8 +85,8 @@ struct WorkStatus: Equatable {
             && (worker.pendingTool != nil || worker.pageRequest != nil)
         self = Self.resolve(
             phase: phase, fact: fact, lastConfirmed: worker.updated, now: now, hasEvidence: hasContent,
-            needsChoice: hasPendingChoice
-                || (worker.phase == .paused && canRecover && worker.canRetry)
+            needsChoice: (!worker.isNetworkPaused && !worker.isPlanPaused
+                && (hasPendingChoice || (worker.phase == .paused && canRecover && worker.canRetry)))
                 || (failed && worker.retryable == true),
             failed: failed, isStopping: isStopping)
     }

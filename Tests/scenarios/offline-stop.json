@@ -1,0 +1,32 @@
+{
+  "rules": [
+    {
+      "role_match": "saved ending of an interrupted answer",
+      "match": "Focus on the totals",
+      "steps": [{"disconnect": true}, {"disconnect": true}]
+    },
+    {
+      "match": "Focus on the totals",
+      "steps": [
+        {
+          "chunks": ["Redirected partial finding."],
+          "gate": "disconnect",
+          "disconnect": true
+        }
+      ]
+    },
+    {
+      "match": "Check the report",
+      "steps": [
+        {
+          "chunks": ["Original partial finding. ", "Stale original output."],
+          "gate": "finish"
+        }
+      ]
+    },
+    {
+      "match": "Check connection recovery",
+      "steps": [{"chunks": ["Connection recovered."]}]
+    }
+  ]
+}
