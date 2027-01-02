@@ -940,14 +940,40 @@ final class BlotUITests: XCTestCase {
                 format:
                     "label CONTAINS[c] 'log in' OR label CONTAINS[c] 'sign in' OR label CONTAINS[c] 'email address' OR label CONTAINS[c] 'continue with Google'"
             )
-            func recognizesLogin(_ page: XCUIElement) -> Bool {
-                guard page.exists else { return false }
-                return page.descendants(matching: .any).matching(login).firstMatch.exists
-                    || (page.textFields.firstMatch.exists && page.buttons["Continue"].exists)
+            var observations = Set<String>()
+            let start = Date()
+            func observe(_ tree: StaticString, _ state: StaticString) {
+                let bucket: String
+                switch Date().timeIntervalSince(start) {
+                case ..<15: bucket = "under-15s"
+                case ..<30: bucket = "15-30s"
+                case ..<60: bucket = "30-60s"
+                default: bucket = "60s-plus"
+                }
+                let event = "BlotProbe \(tree) \(state) \(bucket)"
+                if observations.insert(event).inserted { print(event) }
+            }
+            // Observe only the existing short-circuited queries, never page content.
+            func recognizesLogin(_ page: XCUIElement, tree: StaticString) -> Bool {
+                guard page.exists else {
+                    observe(tree, "page-gone")
+                    return false
+                }
+                if page.descendants(matching: .any).matching(login).firstMatch.exists {
+                    observe(tree, "label-match")
+                    return true
+                }
+                guard page.textFields.firstMatch.exists else {
+                    observe(tree, "no-field")
+                    return false
+                }
+                let canContinue = page.buttons["Continue"].exists
+                observe(tree, canContinue ? "field-with-continue" : "field-without-continue")
+                return canContinue
             }
             // Share one wait across presentation, redirects and recognition.
             // A cold Safari service may join the app tree well after launch.
-            let deadline = Date().addingTimeInterval(60)
+            let deadline = start.addingTimeInterval(60)
             var visible = false
             var sawPage = false
             repeat {
@@ -957,7 +983,11 @@ final class BlotUITests: XCTestCase {
                     sawPage = true
                     print("BlotCheck browser-presented")
                 }
-                visible = (inApp && recognizesLogin(first)) || (inSafari && recognizesLogin(remote))
+                if inApp { observe("app", "page") }
+                if inSafari { observe("safari", "page") }
+                visible =
+                    (inApp && recognizesLogin(first, tree: "app"))
+                    || (inSafari && recognizesLogin(remote, tree: "safari"))
                 if visible || app.alerts.firstMatch.exists { break }
                 RunLoop.current.run(until: Date().addingTimeInterval(0.5))
             } while Date() < deadline
