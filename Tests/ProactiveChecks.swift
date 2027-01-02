@@ -448,6 +448,11 @@ enum ProactiveChecks {
         }
         assert(promptCount == 2)
         assert(store.channel.alerts == .whenSomethingChanges)
+        assert(store.assignmentAlerts == .whenSomethingChanges)
+        store.testingDrafts = true
+        assert(store.channelAlerts(for: channelID) == .whenSomethingChanges)
+        assert(store.assignmentAlerts == .inBlotOnly)
+        store.testingDrafts = false
 
         // Settings persist across relaunch
         let full = dir.appending(path: "full")

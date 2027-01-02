@@ -538,9 +538,8 @@ struct ResultAlertButton: View {
     @EnvironmentObject private var store: Store
     let turn: Turn
     @State private var requesting = false
-    @State private var choice = ChannelAlerts.inBlotOnly
-
     var body: some View {
+        let choice = store.assignmentAlerts
         Group {
             if let active = store.resultAlerts[turn.id] {
                 Button("Cancel result alert", systemImage: "bell.slash") {
@@ -564,7 +563,6 @@ struct ResultAlertButton: View {
                 }
             }
         }
-        .onAppear { choice = store.channelAlerts(for: store.channel.id) }
     }
 
     private func request(_ selection: ResultAlert, choice: ChannelAlerts) {
@@ -575,7 +573,7 @@ struct ResultAlertButton: View {
             alert.timing = choice == .whenItNeedsMe ? .needsAttention : .completion
             await store.enableResultAlert(alert) {
                 let allowed = try await ReminderDelegate.requestDueAccess()
-                return allowed && store.channelAlerts(for: alert.channel) == choice
+                return allowed && store.channel.id == alert.channel && store.assignmentAlerts == choice
             }
         }
     }

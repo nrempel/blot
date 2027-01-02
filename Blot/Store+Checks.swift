@@ -1089,6 +1089,10 @@ extension Store {
         return true
     }
 
+    var assignmentAlerts: ChannelAlerts {
+        usesFictionalIntentWorkspace ? .inBlotOnly : channelAlerts(for: channel.id)
+    }
+
     func channelAlerts(for channelID: UUID) -> ChannelAlerts {
         guard !locked, !identityMismatch, let origin = state.channels.first(where: { $0.id == channelID }),
             origin.archived != true
