@@ -12,6 +12,7 @@ struct Conversation: View {
     @State private var columnVisibility = NavigationSplitViewVisibility.detailOnly
     @State private var compactColumn = NavigationSplitViewColumn.detail
     @State private var attentionTarget: AttentionItem.Target?
+    @State private var hasAlternateAccount = false
     @State var timing: CheckTiming?
     @State var checkRefusal: Store.TimingOffer?
     @State var questionReview: PublicQuestion?
@@ -836,6 +837,19 @@ struct Conversation: View {
                 .buttonStyle(InkPrimaryButtonStyle())
                 .disabled(login.busy || store.loading)
                 .accessibilityIdentifier("signin")
+            if hasAlternateAccount, store.canSwitch {
+                Button("Switch account") { router.present(.accounts) }
+                    .font(.inkMeta)
+                    .disabled(login.busy)
+                    .accessibilityIdentifier("switch-account")
+            }
+        }
+        .task(id: store.canSwitch) {
+            hasAlternateAccount = false
+            guard store.canSwitch, let profiles = try? await store.account.profiles(),
+                !Task.isCancelled
+            else { return }
+            hasAlternateAccount = profiles.contains { $0.id != store.account.slot }
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
