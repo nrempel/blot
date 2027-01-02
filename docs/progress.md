@@ -2441,6 +2441,36 @@ Also noted: after a failing UI test, `xcodebuild test-without-building` did not 
 
 Still unverified: live ChatGPT sign-in and real model replies, real microphone and camera, a real Reminders or Calendar read, notification delivery, a registered private GitHub flow, CloudKit sync, VoiceOver, and anything on a physical iPhone.
 
+## Full Simulator end-to-end pass (187ddad)
+
+Retested `main` at `187ddad` on Xcode 26.6 (`17F113`), iPhone 17 Simulator, iOS 27.0, with a signed Simulator Debug build for the manual pass. Every result is **Simulator-only**. No signed-in Simulator and no `BLOT_TEST_OPENAI_API_KEY`, so model replies are **fixture** (fake Responses server or `--tour`) and live OpenAI API checks were skipped. No credentials entered, no app code changed. File and line references are as of `187ddad`.
+
+| Area | Kind | Result |
+|---|---|---|
+| `scripts/e2e.sh` (`FakeResponsesUITests`) | fixture | Pass, 8 of 8 |
+| `BlotUITests/AccessibilityTests` | | Pass, 2 of 2 |
+| `BlotUITests/BlotUITests` | | 29 of 31; `testSwitchUnsentDraftsAfterRelaunch` and `testDraftSurvivesConsentCancellationAndRelaunch` fail (bug 3) |
+| Living documents: Keep this updated, both entry points, Update now | real UI, fixture replies | Pass |
+| Living documents: update choices, edit, add a section, Keep mine and Use Blot’s update | real UI, fixture replies | Pass. Timed updates were not waited for |
+| Living documents: Restore, Share as Markdown, Remove, dark mode at the largest text size | real UI, fixture content | Pass except the stale **What changed** (bug 1) |
+| Run a Blot Routine from the Shortcuts app, sending off | real Shortcuts, signed-out app | Pass: instructions placed unsent, the earlier draft moved to Saved drafts, run listed as `Needs you · Started by Shortcuts` |
+| Run a Blot Routine with **Let Shortcuts send this** | real Shortcuts | Signed out: pass, `Nothing was sent.` Sending from Shortcuts against the fake server is not reachable because test-server workspaces are excluded from intents. **Routines → Run now** completed against the fake server |
+| Dictation: first-use explanation, microphone prompt, denial with Settings link, turn off | real UI | Pass. With permission granted the Simulator reports `Dictation couldn’t start. Your draft is unchanged.` No real speech recognition |
+| Dictation and voice together (`--dictation-tour`, `--dictation-denied`) | fixture | Pass |
+| Microsoft 365 | real UI | Pass for the gates only: `Not configured in this build`, and with `--microsoft-test-server` `Sign in with ChatGPT first`. Consent sheet, provider page and Graph reads not reached |
+| Curated connectors | real UI | Unchanged: OpenAI Docs only |
+| First run, channels, draft to new channel, Stop, Needs you | real UI and fixture | Pass |
+| Write review in dark mode | fixture | Still fails (bug 2) |
+| Scheduled jobs, hosted computer UI, API key entry | | Not on main at `187ddad` |
+
+Bugs:
+
+1. **What changed is stale after restoring a living document.** Keep an answer as a document, update it a few times, then open **Earlier versions**, pick v1 and **Restore**. Back on the still-open document page the history says `Restored by you` and the sections show the restored text, but **What changed** still lists the previous update (`Added: Version 4 shipped.`). Reopening the document from the channel title clears it. Likely `Blot/LivingDocumentView.swift` lines 116 to 163: `changes` is only replaced after an update from Blot, not after a restore or manual edit. Screenshot: `.build/pass2/manual/07-restored-v8-stale-diff.png`.
+2. **The approve button on a write review still has no visible label in dark mode.** Same steps as the `03a9c4e` pass; `Blot/WriteReview.swift` lines 127 to 138. Screenshot: `.build/pass2/manual/19-dark-blank-approvals.png`.
+3. **The Connections and context menu opens scrolled to its lower end, hiding New channel from draft.** Type a draft, relaunch, open **Connections and context**. **Attach from Files** and **Set draft aside** are visible; **New channel from draft** is above the visible part and needs a drag to reach. With the keyboard up it is not in the visible accessibility tree at all. The action itself works. This is the likely cause of the new `testDraftSurvivesConsentCancellationAndRelaunch` failure at `BlotUITests/BlotUITests.swift:153` (it passed at `03a9c4e`). `testSwitchUnsentDraftsAfterRelaunch` still fails at line 209 looking up `set-aside` by identifier although the item is visible and works. Likely `Blot/Blot.swift` near lines 1358 and 1453 (the menu) and the two tests. Screenshot: `.build/pass2/manual/menu-before-after.png`.
+
+Still unverified: everything listed under the `03a9c4e` pass, plus timed living-document updates, a real Shortcuts automation trigger, real dictation, and any Microsoft sign-in or read.
+
 ## Run a saved routine from a Shortcuts automation
 
 Research: [docs/research/event-triggers.md](research/event-triggers.md) compares triggers that work with no Blot server (Shortcuts personal automations, scheduled hosted polling on the Agents API, connector change checks with cursors) and recommends an order. Provider behavior was read in current official documentation on 2027-01-01: Apple App Intents `supportedModes` and `authenticationPolicy`, GitHub conditional requests and `X-Poll-Interval`, Microsoft Graph delta links and `410 Gone`, Google Calendar `syncToken` and `410`, and OpenAI Agents API cron automations.
