@@ -293,7 +293,6 @@ private struct DictationPage: View {
 /// unsupported language leaves the button out.
 @MainActor
 private final class DeviceDictation: DictationService {
-    private struct Unavailable: Error {}
     private var session: UUID?
     private var engine: AVAudioEngine?
     private var analyzer: SpeechAnalyzer?
@@ -312,28 +311,20 @@ private final class DeviceDictation: DictationService {
         return Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
-    var access: DictationAccess {
-        switch AVAudioApplication.shared.recordPermission {
-        case .granted: .granted
-        case .denied: .denied
-        default: .undetermined
-        }
-    }
-
-    func requestAccess() async -> DictationAccess {
-        await AVAudioApplication.requestRecordPermission() ? .granted : .denied
-    }
+    var access: DictationAccess { SpeechInput.access }
+    func requestAccess() async -> DictationAccess { await SpeechInput.requestAccess() }
 
     func start(_ report: @escaping @MainActor (DictationEvent) -> Void) async throws {
         cancel()
         let id = UUID()
         session = id
         do {
-            guard let locale = await Self.locale() else { throw Unavailable() }
+            guard let locale = await Self.locale() else { throw SpeechInput.Unavailable() }
             let transcriber = DictationTranscriber(locale: locale, preset: .progressiveLongDictation)
-            try await install(transcriber, locale: locale, in: id, report: report)
+            try await SpeechInput.install(transcriber, locale: locale) { report(.downloading($0)) }
+            try check(id)
             guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
-            else { throw Unavailable() }
+            else { throw SpeechInput.Unavailable() }
             let analyzer = SpeechAnalyzer(modules: [transcriber])
             try await analyzer.prepareToAnalyze(in: format)
             try check(id)
@@ -357,7 +348,7 @@ private final class DeviceDictation: DictationService {
             try audio.setActive(true)
             let engine = AVAudioEngine()
             self.engine = engine
-            try Self.capture(engine, as: format, into: input)
+            try SpeechInput.tap(engine, as: format, into: input)
             engine.prepare()
             try engine.start()
             observe(engine, report: report)
@@ -370,57 +361,6 @@ private final class DeviceDictation: DictationService {
 
     private func check(_ id: UUID) throws {
         if session != id { throw CancellationError() }
-    }
-
-    private func install(
-        _ transcriber: DictationTranscriber, locale: Locale, in id: UUID,
-        report: @escaping @MainActor (DictationEvent) -> Void
-    ) async throws {
-        guard await AssetInventory.status(forModules: [transcriber]) != .installed else {
-            return try check(id)
-        }
-        // iOS limits how many languages an app may hold. Blot only needs the current one.
-        for other in await AssetInventory.reservedLocales where other.identifier != locale.identifier {
-            await AssetInventory.release(reservedLocale: other)
-        }
-        guard let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber])
-        else { return try check(id) }
-        try check(id)
-        let progress = Task {
-            while !Task.isCancelled {
-                report(.downloading(request.progress.fractionCompleted))
-                try await Task.sleep(for: .milliseconds(250))
-            }
-        }
-        defer { progress.cancel() }
-        try await request.downloadAndInstall()
-        try check(id)
-    }
-
-    // The tap runs on an audio thread and must not inherit the main actor.
-    private nonisolated static func capture(
-        _ engine: AVAudioEngine, as format: AVAudioFormat, into input: AsyncStream<AnalyzerInput>.Continuation
-    ) throws {
-        let source = engine.inputNode.outputFormat(forBus: 0)
-        guard source.sampleRate > 0, source.channelCount > 0,
-            let converter = AVAudioConverter(from: source, to: format)
-        else { throw Unavailable() }
-        converter.primeMethod = .none
-        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: source) { buffer, _ in
-            let capacity = Double(buffer.frameLength) * format.sampleRate / source.sampleRate
-            guard
-                let output = AVAudioPCMBuffer(
-                    pcmFormat: format, frameCapacity: AVAudioFrameCount(capacity.rounded(.up)) + 16)
-            else { return }
-            var supplied = false
-            var problem: NSError?
-            converter.convert(to: output, error: &problem) { _, status in
-                status.pointee = supplied ? .noDataNow : .haveData
-                defer { supplied = true }
-                return supplied ? nil : buffer
-            }
-            if problem == nil, output.frameLength > 0 { input.yield(AnalyzerInput(buffer: output)) }
-        }
     }
 
     private func observe(_ engine: AVAudioEngine, report: @escaping @MainActor (DictationEvent) -> Void) {

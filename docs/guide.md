@@ -145,7 +145,9 @@ Speak, then tap the stop button. Your words follow anything already in the draft
 
 Typing, switching channels or leaving the app also stops dictation. Words already in the draft stay there. To turn dictation off, touch and hold the microphone, then choose **About dictation** and **Turn off dictation**. If you denied the microphone, Blot links to Settings and leaves the draft alone.
 
-Blot uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
+The waveform beside the microphone starts a voice conversation instead, which sends what you say. It’s hidden while you dictate.
+
+Dictation uses the first language in your iPhone’s language list. The microphone doesn’t appear when on-device dictation isn’t available for that language.
 
 ## Listen to an answer
 
@@ -376,6 +378,22 @@ If you wrote a question in the share sheet, it becomes your editable draft. When
 In Safari on a page with one article, Blot may offer **Include article excerpt**. When Safari supplies a highlight, choose **Include selected passage** for just those words. A selection can span up to 16 neighboring paragraphs or section headings in one article, or in the main section of a page without an article. If it crosses a form or hidden section, Blot skips the passage. Check the displayed text and address before saving. The excerpt can omit parts of the page. The address accompanying it omits the query and fragment. In Blot, choose **Review article excerpt** to pick a channel.
 
 **Later** keeps the selection on this iPhone for up to seven days. Review or discard it before saving another selection to this workspace. Switching workspaces hides the selection until you return. Sharing requires the [App Group setup](../README.md#run-locally) on a developer build.
+
+## Review before anything is published
+
+**This is off in every build today.** Blot has no connection that can change anything in another service, so you won’t see this card yet. Investigations only read. Asking Blot to look into something never lets it publish.
+
+When a later build can open a pull request or post a comment on GitHub, the decision appears as a card under the request that asked for it. The card shows the repository and branches or issue number, the account that would act, the exact title and text, and what other people will see. Nothing is sent while the card waits. Leaving it alone keeps the decision open, including after you close Blot.
+
+| Choice | What happens |
+| --- | --- |
+| **Open PR** or **Post comment** | Approves the text on screen once. Blot checks access again, then sends one request. |
+| **Edit** | Changes the title or text. The destination and account are fixed. An edited card needs its own decision. |
+| **Decline** | Closes the decision. Nothing is sent. |
+
+Blot records the result only after GitHub confirms it, and links to the new pull request or comment. If access was removed after you approved, or GitHub refuses, the card says nothing was sent. **Review again** starts a new decision.
+
+If no answer arrives, or Blot closes while a request is in flight, the card says the result is not confirmed. **Check GitHub** only reads. It looks for a matching pull request or comment from your account and links it if found. Blot never sends an unconfirmed request again. Correcting the request behind a card withdraws the card.
 
 ## Review or share a result
 

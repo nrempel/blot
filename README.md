@@ -35,9 +35,10 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 
 ## Keep talking while work is underway
 
+- **Talk with Blot.** Tap the waveform in a channel to start a voice conversation on iOS 26. When on-device speech recognition is available, only text goes to your ChatGPT plan and both turns stay in the channel. Speak to interrupt a reply. Approvals still require an on-screen tap.
 - **Get a second opinion.** Add an independent review to run two requests side by side. The composer shows which worker will get your reply. Clear that target to return to your Blot draft without losing the reply.
 - **[Keep a specialist](docs/guide.md#keep-a-specialist).** When a follow-up gets the approach just right, save the instructions you want to use again. Give the next task a fresh thread.
-- **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
+- **Bring the evidence.** Review public GitHub changes without signing in. Ask for a private alert when a new commit title matches a phrase. Capture a photo with the camera (downscaled with location metadata removed), choose pages from a PDF, attach a text file, or compare selected excerpts from earlier answers. You choose what goes into the next message.
 - **[Speak a draft](docs/guide.md#dictate-a-draft).** Opt into dictation that recognizes your voice on the iPhone. Edit the words before you send them. Blot can also read finished answers aloud.
 - **Pick up loose ends.** Open **Needs you** for decisions and upcoming follow-ups. Turn a passage from a finished answer into a follow-up. For a repeating responsibility, completing it adds the next date. [Set aside a draft](docs/guide.md#keep-several-drafts-in-a-channel) when something else needs attention.
 - **[Jump in from iPhone Search or Shortcuts](docs/guide.md#open-blot-from-shortcuts-or-search).** Open a channel, prepare a draft to review and send yourself, or go straight to **Needs you**.
@@ -76,7 +77,7 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | | How it works |
 | --- | --- |
 | **Your plan** | Sending requires permission to use your eligible ChatGPT plan. Blot pauses at usage limits. There’s no developer API key or paid fallback. |
-| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Dictation is off until you turn it on, and your voice isn’t uploaded. Requests go directly to OpenAI with the context you enable. Sharing across channels is off by default. |
+| **Your data** | History and drafts stay on your iPhone. Credentials live in Keychain. Dictation is off until you turn it on, and your voice isn’t uploaded. Requests go directly to OpenAI with the context you enable. You can [sign in to a remote MCP server](docs/providers.md#remote-mcp-servers-with-sign-in) from the phone. Its tools are read-only and not yet used in conversations. Sharing across channels is off by default. |
 | **Your time** | AI work runs in the foreground. Opt into daily or weekly [public GitHub checks](docs/guide.md#check-for-changes-when-you-return) on return or when iOS allows background refresh. Reminders open a request and wait for you. |
 
 <details>
@@ -85,11 +86,11 @@ Put the responsibility and the decision in the channel brief. Choose which entri
 | Access | What you can try |
 | --- | --- |
 | **No account** | Draft across channels, [reuse a private brief](docs/guide.md#reuse-a-brief), preview public commits and pull requests, watch an OpenAI Docs excerpt for changes when you return, or select pages from a PDF. |
-| **iPhone permissions** | [Dictate into a draft](docs/guide.md#dictate-a-draft) with on-device recognition. Preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
+| **iPhone permissions** | [Dictate into a draft](docs/guide.md#dictate-a-draft) with on-device recognition. Take a camera photo to review and attach to a draft, preview selected Calendar events, review an event in Apple’s editor or set local reminders. The Share extension needs an App Group. |
 | **Eligible ChatGPT plan** | The app implements streaming answers, parallel reviews, steering, source attachments and local calculations. Live authorization and model behavior still need an eligible account walkthrough. |
 | **Developer experiments** | [Review two public pages](Host/README.md#review-two-pages-in-separate-channels) in separate channels, [choose a screen](Host/README.md#choose-a-screen) or [schedule one public read](Host/README.md#schedule-one-public-read) on your computer with a Debug build. [Cited web search](docs/device-checks.md#optional-cited-search-check) is gated to a private simulator check. |
 
-Blot doesn’t provision a hosted computer, run scheduled investigations while closed or control a signed-in browser. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
+Blot doesn’t provision a hosted computer, run scheduled investigations while closed, control a signed-in browser or change anything in a connected service. The [review before publishing](docs/guide.md#review-before-anything-is-published) is built and tested against stubbed responses only. It stays off until a separate write-capable connection exists. See the [product direction](PRODUCT.md) for the longer-term experience and the [delegation decision document](docs/delegation.md) for the options under consideration.
 
 </details>
 
@@ -137,6 +138,6 @@ To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcc
 
 ## Contribute
 
-Read the [contributing guide](CONTRIBUTING.md) for setup, the `--tour` demo, `scripts/test.sh`, swift-format and what a pull request needs. It summarizes the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
+Read the [contributing guide](CONTRIBUTING.md) for setup, the `--tour` demo, `scripts/test.sh`, `scripts/benchmark.sh`, swift-format and what a pull request needs. It summarizes the [contributor instructions](AGENTS.md), [product walkthrough](PRODUCT.md), [architecture](ARCHITECTURE.md) and [design notes](Design/README.md).
 
 Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities privately as described in the [security policy](SECURITY.md). Use the [issue templates](https://github.com/nrempel/blot/issues/new/choose) for bugs and feature ideas. Keep credentials and real conversations out of issues, screenshots and logs.

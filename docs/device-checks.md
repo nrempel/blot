@@ -229,6 +229,7 @@ The simulator checks use fictional words or stop at the permission alert. Test r
 6. Play an answer aloud after dictating. This needs a finished answer, so defer it if you’re signed out. Check its volume and output.
 7. Repeat with VoiceOver, the largest text size, dark mode and Reduce Motion. Confirm VoiceOver speech doesn’t enter the draft.
 8. Try a second supported language, then an unsupported first language. The microphone should be absent for the unsupported one.
+9. Start a voice conversation, close it, then dictate. Repeat in the other order. Confirm each one hears you and iOS asks for the microphone only once.
 
 ### Open a local review from the first conversation
 
