@@ -2574,6 +2574,19 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D4 channel page
+
+- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
+- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
+- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
+
+## January 2, 2027 — D3: one Attention list and the sign-in gate
+
+- On Linux, the targeted portable Attention and intent checks passed, including grouping, ordering, stale notices, mute and archive rules, and keeping decisions pending when updates are read. The actual Debug `--tour --brief-tour` workspace returned one **Needs you** item.
+- `scripts/test.sh` parsed the Swift sources and compiled the portable suite, then stopped at the known Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. The remaining Python checks ran separately.
+- Strict `swift-format` lint on the changed Swift files and `python3 Tests/Project.py` passed. The project budgets now allow 50 alerts and 44 toggles.
+- macOS compilation is pending PR CI, and Simulator UI tests need a separate CI run. The revised UI tests cover the split sidebar, the Attention pill at the largest text size, search, and the non-scrolling sign-in gate through cancellation, refusal, relaunch, and browser handoff. No Simulator or physical-device results are claimed here.
+
 ## 2027-01-02 — D5 evidence cards
 
 - Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.
@@ -2612,7 +2625,7 @@ No regressions were observed in the paths exercised. The URL checks did not exer
 
 ## Reviewed server list in Connections
 
-Added a bundled list of reviewed remote servers (`Blot/Directory.json`: Linear’s read-only address and Sentry) to **Channel details → Connections · Remote servers**. Connect opens the existing consent card and sign-in, asks only for the entry’s read-only scopes, and binds the account to the channel it was started from. Adding a server by address moved behind **Advanced**. The inline Connect row for a draft that names a reviewed server is held back until conversations can read from these servers: the local match (`ServerDirectory.offer`) is tested but nothing shows it. Details are in [docs/providers.md](providers.md#reviewed-server-list).
+Added a bundled list of reviewed remote servers (`Blot/Directory.json`: Linear’s read-only address and Sentry) to the channel page’s **Can use → Remote servers**. Connect opens the existing consent card and sign-in, asks only for the entry’s read-only scopes, and binds the account to the channel it was started from. Adding a server by address moved behind **Advanced**. The inline Connect row for a draft that names a reviewed server is held back until conversations can read from these servers: the local match (`ServerDirectory.offer`) is tested but nothing shows it. Details are in [docs/providers.md](providers.md#reviewed-server-list).
 
 - Verified with `scripts/test.sh` on Linux: the bundled file parses; entries with HTTP, private, local, credentialed, ported or query-carrying endpoints, unknown sign-in types or non-read-only scopes are refused; through the existing planner against the stub authorization server a challenge naming a write scope is narrowed to the read scope, no write acceptance is needed, the authorization request carries only the read scope, a wider token reply is discarded, and a server that stops offering the reviewed scope is refused; channel bindings encode, stay per channel and suppress the held-back draft match.
 - Verified on Linux on 2027-01-01 with `.build/check --live-directory`: unauthenticated discovery for both real servers yields `read` for Linear and `org:read`, `dashboard:read`, `saved_query:read` for Sentry. Endpoints were checked against [Linear’s](https://linear.app/docs/mcp) and [Sentry’s](https://docs.sentry.io/ai/mcp/) documentation the same day.

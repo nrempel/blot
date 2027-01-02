@@ -192,7 +192,7 @@ Unverified: a real sign-in, token exchange, refresh, revocation and tool listing
 
 ## Remote MCP servers with sign-in
 
-**Channel details → Connections · Remote servers** lists signed-in accounts, a short reviewed list with Connect, and **Advanced**, where a person adds a remote MCP server by HTTPS address. Sign-in happens on the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
+The channel page’s **Can use → Remote servers** lists signed-in accounts, a short reviewed list with Connect, and **Advanced**, where a person adds a remote MCP server by HTTPS address. Sign-in happens on the iPhone. There is no Blot server, no client secret and no pasted token. `Blot/ConnectorAuth.swift` holds the portable flow and `Blot/Connections.swift` holds the Keychain store, the system sign-in sheet and the screens. It follows [MCP authorization, revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization), read on 2027-01-01.
 
 | Step | What Blot does |
 | --- | --- |
