@@ -2159,6 +2159,17 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
 - **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
 - **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
 
+## Split the large files and add a router
+
+Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-router-change-nothing-visible). `Blot.swift`, `Channels.swift` and `Store.swift` are divided into the files of the ownership table, attention and check types left `Workspace.swift`, and the follow-up editors left `ChannelBrief.swift`. Apart from access levels, the split commit only moves code. Nothing visible is meant to change.
+
+The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover.
+
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 27 sheets and covers, 49 alerts, 24 confirmation dialogs and 43 toggles.
+
+- Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
+- Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.
+
 ## Exercise inference flows without an account
 
 The [Debug test server](testing.md) drives Blot's usual streaming and recovery paths from local HTTP/SSE fixtures without using a ChatGPT account. The Test server badge distinguishes the conversation and settings from live activity. The hosted workflow runs only on manual dispatch.

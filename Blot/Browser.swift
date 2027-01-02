@@ -62,6 +62,17 @@ struct Browser: UIViewControllerRepresentable, Identifiable {
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }
 
+/// Keeps the page on screen through the closing animation, after the sign-in has let go of it.
+struct SignInSheet: View {
+    @State private var browser: Browser?
+
+    init(browser: Browser?) { _browser = State(initialValue: browser) }
+
+    var body: some View {
+        if let browser { browser.ignoresSafeArea() }
+    }
+}
+
 /// Safari stays over the foreground app while a single loopback listener awaits the redirect.
 @MainActor
 final class Login: ObservableObject {

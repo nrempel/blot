@@ -106,7 +106,7 @@ print("PR macOS build is path-filtered, secretless and unsigned; simulator tours
 
 portable_list = subprocess.check_output(["scripts/portable-files.sh"], text=True).splitlines()
 assert portable_list == sorted(set(portable_list)), "The portable file list must be sorted and unique"
-assert {"Blot/Storage.swift", "Blot/Store.swift", "Blot/Workspace.swift"} <= set(portable_list)
+assert {"Blot/Router.swift", "Blot/Storage.swift", "Blot/Store.swift", "Blot/Workspace.swift"} <= set(portable_list)
 assert not {"Blot/Account.swift", "Blot/Conversation.swift", "Blot/Intents.swift"} & set(portable_list)
 assert "scripts/portable-files.sh" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
@@ -115,6 +115,28 @@ suite_block = Path("Tests/main.swift").read_text().split(
 suite_symbols = [re.sub(r"^(?:try\s+)?(?:await\s+)?", "", line) for line in suite_block]
 assert suite_symbols and suite_symbols == sorted(set(suite_symbols)), "Tests/main.swift suite block must stay sorted"
 print("Portable file list and test suite registration order passed")
+
+# The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
+surface = {
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 27),
+    "alerts": (r"\.alert\(", 49),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 24),
+    "toggles": (r"\bToggle\(", 43),
+}
+app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
+for surface_name, (pattern, budget) in surface.items():
+    found = sum(len(re.findall(pattern, source)) for source in app.values())
+    assert found <= budget, f"{found} {surface_name} exceed the surface budget of {budget}. See docs/design.md."
+    assert found == budget, f"Lower the {surface_name} budget to {found} in Tests/Project.py."
+conversation = "".join(text for source, text in app.items()
+                       if re.search(r"(?:struct|extension) Conversation\b", text))
+assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
+assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+assert len(app[Path("Blot/Blot.swift")].splitlines()) < 200, "Keep Blot.swift to the app and its lifecycle"
+for view in ("Conversation", "Composer", "Sidebar", "ChannelPage", "NewChannel", "FollowUp", "Settings", "Consent",
+             "AccountNotices", "BrowserLab", "Reminders"):
+    assert len(app[Path(f"Blot/{view}.swift")].splitlines()) <= 1300, f"Split Blot/{view}.swift"
+print("Surface budget and file sizes passed")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]

@@ -1513,11 +1513,6 @@ private struct MoveConversation: View {
     }
 }
 
-struct SavedQuestionChoice: Identifiable {
-    let id = UUID()
-    let options: [QuestionAddition]
-}
-
 struct SavedQuestionReview: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss

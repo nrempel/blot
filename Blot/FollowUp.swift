@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension DayPlan.Conflict {
-    fileprivate func title(at now: Date) -> String {
+    func title(at now: Date) -> String {
         if date <= now { return "\(entries.count) items overlap now" }
         return "\(entries.count) items overlap · "
             + date.formatted(.dateTime.weekday().hour().minute().timeZone())

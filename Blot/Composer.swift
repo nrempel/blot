@@ -7,7 +7,7 @@ extension Conversation {
                 if let count = channel.savedDrafts?.count, count > 0 {
                     Button("Saved drafts · " + String(count), systemImage: "doc.on.doc") {
                         focused = false
-                        showingDrafts = true
+                        router.present(.drafts)
                     }.accessibilityIdentifier("saved-drafts")
                 }
                 if let draft = store.draftToSave(in: channel.id) {
@@ -28,7 +28,7 @@ extension Conversation {
                 if let page = store.pageReview {
                     Button("Review saved page", systemImage: "globe") {
                         focused = false
-                        pageReview = page
+                        router.present(.page(page))
                     }
                 }
                 if channel.passage == nil && !store.readingFile {
@@ -41,13 +41,15 @@ extension Conversation {
                                     store.issue = problem
                                 } else if store.channel.id == origin, let id = store.beginFileSelection() {
                                     selectionID = id
-                                    capturingPhoto = true
+                                    router.camera = true
                                 }
                             }
                         }
                         Button("Text from photo", systemImage: "text.viewfinder") {
                             focused = false
-                            photo = PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner)
+                            router.present(
+                                .photo(PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner))
+                            )
                         }
                     }
                     Button("Attach from Files", systemImage: "paperclip") {
@@ -58,19 +60,19 @@ extension Conversation {
                 }
                 Button("Earlier answer", systemImage: "text.quote") {
                     focused = false
-                    choosingResult = true
+                    router.present(.results)
                 }
                 if !store.tour && !store.sourceTour && store.canAttachPage {
                     Button("OpenAI Docs", systemImage: "book") {
                         focused = false
-                        showDocumentation = true
+                        router.present(.documentation)
                     }
                 }
                 if channel.parallelReview != true && !channel.includeSource && channel.repositoryCheck == nil
                 {
                     Button("Public GitHub", systemImage: "point.3.connected.trianglepath.dotted") {
                         focused = false
-                        reviewSource = true
+                        router.present(.source())
                     }
                 }
             }
@@ -97,18 +99,20 @@ extension Conversation {
                     if let followUp = channel.draftFollowUp {
                         Button("Make follow-up", systemImage: "calendar.badge.plus") {
                             focused = false
-                            capture = Capture(channel: channel.id, draft: channel.draft, item: followUp)
+                            router.present(
+                                .briefEntry(.init(channel: channel.id, draft: channel.draft, item: followUp)))
                         }.accessibilityIdentifier("draft-follow-up")
                     }
                     if let role = channel.draftRole {
                         Button("Use draft as channel role", systemImage: "bookmark") {
                             focused = false
-                            capture = Capture(channel: channel.id, draft: channel.draft, item: role)
+                            router.present(
+                                .briefEntry(.init(channel: channel.id, draft: channel.draft, item: role)))
                         }
                     }
                     Button("New channel from draft", systemImage: "square.and.pencil") {
                         focused = false
-                        movingDraft = draft
+                        router.present(.newChannel(draft))
                     }
                 }
             }
@@ -122,7 +126,7 @@ extension Conversation {
         if store.canDirectDraft {
             store.chooseDirection(including: additions)
         } else {
-            addingToCheck = SavedQuestionChoice(options: additions)
+            router.present(.savedQuestion(SavedQuestionChoice(options: additions)))
         }
     }
 
@@ -177,7 +181,7 @@ extension Conversation {
             if let item = store.incoming, !store.identityMismatch {
                 Button {
                     focused = false
-                    reviewingShare = item
+                    router.present(.shared(item))
                 } label: {
                     Label(
                         "Review " + item.title.lowercased(),
@@ -193,7 +197,7 @@ extension Conversation {
                     ProgressView("Connecting…")
                 } else if store.identityMismatch {
                     Button {
-                        accounts = true
+                        router.present(.accounts)
                     } label: {
                         Text("Choose another account").frame(minHeight: 44).contentShape(Rectangle())
                     }
@@ -251,19 +255,19 @@ extension Conversation {
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false
-                    planReview = channel.followUpReview
+                    if let review = channel.followUpReview { router.present(.followUpDraft(review)) }
                 }
                 .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 .accessibilityIdentifier("review-follow-ups")
             } else if let role {
                 Button("Review channel role", systemImage: "pencil") {
                     focused = false
-                    roleReview = role
+                    router.present(.role(role))
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             } else if let weekly {
                 Button("Review weekly check", systemImage: "calendar.badge.clock") {
                     focused = false
-                    weeklyReview = weekly
+                    router.present(.weekly(weekly))
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44)
             } else if reminder == nil, let item = channel.capture {
                 Button(
@@ -271,7 +275,8 @@ extension Conversation {
                     systemImage: item.kind == .commitment ? "calendar.badge.plus" : "bookmark"
                 ) {
                     focused = false
-                    capture = Capture(channel: channel.id, draft: channel.draft, item: item)
+                    router.present(
+                        .briefEntry(.init(channel: channel.id, draft: channel.draft, item: item)))
                 }.font(.subheadline.weight(.medium)).frame(minHeight: 44).accessibilityIdentifier(
                     "keep-draft")
             }
@@ -279,9 +284,7 @@ extension Conversation {
                 let watch = channel.docsWatch, watch.owner == store.state.owner,
                 store.docsChecks[watch.id] == nil, let notice = watch.notice
             {
-                NavigationLink {
-                    DocsWatchDetails(id: watch.id)
-                } label: {
+                NavigationLink(value: Route.docs(watch.id)) {
                     Label(notice, systemImage: "doc.text.magnifyingglass")
                         .font(.subheadline.weight(.medium)).frame(minHeight: 44)
                 }
@@ -291,7 +294,7 @@ extension Conversation {
             {
                 Button {
                     focused = false
-                    pageReview = page
+                    router.present(.page(page))
                 } label: {
                     Label(
                         channel.quietPageMatch ? "Title and text match · " + host : "Review page · " + host,
@@ -315,7 +318,7 @@ extension Conversation {
             if let passage = channel.passage {
                 HStack {
                     Button {
-                        preview = true
+                        router.present(.attachment)
                     } label: {
                         Label(passage.name, systemImage: passage.symbol)
                             .lineLimit(1).frame(minHeight: 44).contentShape(Rectangle())
@@ -332,7 +335,7 @@ extension Conversation {
             if let format {
                 Button {
                     focused = false
-                    formatReview = format
+                    router.present(.format(format))
                 } label: {
                     Label(
                         "Find a format from "
@@ -344,7 +347,7 @@ extension Conversation {
             if !channel.references.isEmpty {
                 Button {
                     focused = false
-                    choosingResult = true
+                    router.present(.results)
                 } label: {
                     HStack {
                         let sources = channel.references.compactMap {
@@ -394,7 +397,7 @@ extension Conversation {
             } else if let snapshot = channel.selection {
                 HStack {
                     Button {
-                        reviewSource = true
+                        router.present(.source())
                     } label: {
                         Label(
                             snapshot.repo + " · " + String(snapshot.items.count) + " commits",
@@ -421,7 +424,7 @@ extension Conversation {
                     } else {
                         Button {
                             focused = false
-                            reviewSource = true
+                            router.present(.source())
                         } label: {
                             Label(check.summary, systemImage: "doc.text.magnifyingglass")
                                 .frame(minHeight: 44).contentShape(Rectangle())
@@ -442,7 +445,7 @@ extension Conversation {
                 HStack {
                     Button {
                         focused = false
-                        reviewSource = true
+                        router.present(.source())
                     } label: {
                         Label(
                             "Choose a public repository",
@@ -460,7 +463,7 @@ extension Conversation {
                 HStack {
                     Button {
                         focused = false
-                        reviewSource = true
+                        router.present(.source())
                     } label: {
                         Label("Review changes in " + repo, systemImage: "doc.text.magnifyingglass")
                             .frame(minHeight: 44).contentShape(Rectangle())
@@ -491,7 +494,7 @@ extension Conversation {
                 if (!store.tour && !store.sourceTour) || VoiceConversationSheet.synthetic {
                     Button {
                         focused = false
-                        voiceChannel = channel.id
+                        router.present(.voice(channel.id))
                     } label: {
                         Image(systemName: "waveform")
                             .frame(width: 44, height: 44).contentShape(Rectangle())
@@ -512,29 +515,32 @@ extension Conversation {
                             || (!options.isEmpty && channel.asksWhichTaskToStop)
                         {
                             focused = false
-                            picker = TaskChoice(
-                                direction: nil, options: options, message: channel.draft, reads: reads)
+                            router.present(
+                                .picker(
+                                    TaskChoice(
+                                        direction: nil, options: options, message: channel.draft,
+                                        reads: reads)))
                         } else {
                             store.submit()
                         }
                     } else if let role {
                         focused = false
-                        roleReview = role
+                        router.present(.role(role))
                     } else if let home {
                         focused = false
-                        homeReview = home
+                        router.present(.home(home))
                     } else if routeCorrection {
                         focused = false
                         reviewCorrection(additions)
                     } else if let format {
                         focused = false
-                        formatReview = format
+                        router.present(.format(format))
                     } else if let weekly {
                         focused = false
-                        weeklyReview = weekly
+                        router.present(.weekly(weekly))
                     } else if let proposal = reminder {
                         focused = false
-                        recurringReview = proposal
+                        router.present(.recurring(proposal))
                     } else if let proposal = schedule {
                         focused = false
                         timing = proposal
@@ -543,7 +549,7 @@ extension Conversation {
                         questionReview = proposal
                     } else if let review = plan {
                         focused = false
-                        planReview = review
+                        router.present(.followUpDraft(review))
                     } else if ready {
                         store.submit(keepingSeparate: additions)
                         declined[channel.id] = nil
@@ -561,8 +567,7 @@ extension Conversation {
                         }
                     }
                     Button("Edit source or dates") {
-                        freshRepo = review.prior == nil ? nil : review.source.repo
-                        reviewSource = true
+                        router.present(.source(continuing: review.prior == nil ? nil : review.source.repo))
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: { review in
@@ -583,9 +588,6 @@ extension Conversation {
                 }
             }
             .padding(5).modifier(WritingSurface())
-            .sheet(item: $addingToCheck) { choice in
-                SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
-            }
             .onChange(of: channel.id) { _, _ in
                 separateQuestions = []
                 skippedHome = nil
