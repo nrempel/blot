@@ -1,5 +1,53 @@
 import Foundation
 
+struct SavedReminder: Codable {
+    let what: String
+    let schedule: ReminderSchedule
+    let version: String?
+    var proposalID: UUID?
+
+    @MainActor static func key(for store: Store) -> String {
+        "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(store.channel.id)"
+    }
+
+    static func load(_ key: String) -> [UUID: Self] {
+        decode(UserDefaults.standard.data(forKey: key))
+    }
+
+    static func decode(_ data: Data?) -> [UUID: Self] {
+        data
+            .flatMap { try? JSONDecoder().decode([UUID: Self].self, from: $0) } ?? [:]
+    }
+
+    static func set(_ value: Self?, id: UUID, key: String) {
+        var reminders = load(key)
+        reminders[id] = value
+        if let data = try? JSONEncoder().encode(reminders) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+}
+
+extension ReminderSchedule {
+    var nextDate: Date {
+        frequency == .once ? date : occurrence(from: .now, direction: .forward) ?? date
+    }
+
+    var summary: String {
+        let style = Date.FormatStyle(timeZone: zone).weekday().month().day().hour().minute()
+        let local = zone == .current ? style : style.timeZone()
+        return nextDate.formatted(local) + " · " + frequency.rawValue
+    }
+
+    var substitutionTitle: String {
+        switch frequency {
+        case .weekly: "Set weekly reminder instead"
+        case .daily: "Set daily reminder instead"
+        case .once: "Set one-time reminder instead"
+        }
+    }
+}
+
 extension ReminderSchedule: Codable, Equatable {
     private enum CodingKeys: String, CodingKey { case date, frequency, zone }
 

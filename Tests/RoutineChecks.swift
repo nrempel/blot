@@ -256,6 +256,7 @@ enum RoutineChecks {
         try reminderRescheduling()
         deferredReminderStaysScheduledOnReturn()
         try await proposalsAndLinks()
+        try reminderSubstitution()
         try await alertPolicyAndRepeatPermission()
         try await receiptSurvivesDenial()
         print(
@@ -528,6 +529,56 @@ enum RoutineChecks {
         store.channel.repo = repo
         store.channel.turns = [turn]
         return turn
+    }
+
+    private static func reminderSubstitution() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = Store(localFolder: root)
+        let worker = Worker(
+            title: "Reminders", instructions: ["What's due today?"], phase: .finished, answer: "Pack hats")
+        let answer = Turn(prompt: "What's due today?", workers: [worker])
+        store.channel.turns = [answer]
+        let key = SavedReminder.key(for: store)
+        defer { UserDefaults.standard.removeObject(forKey: key) }
+        store.draft = "Do this every Friday, only bother me if something changed"
+        store.sendFromComposer()
+        let posted = store.channel.turns.last!
+        guard case .reminder(let fallback) = store.reopenComposerProposal(posted) else {
+            throw Problem("Expected an offer to substitute a reminder")
+        }
+        assert(fallback.requiresSubstitution && fallback.weekday == 6)
+        let now = at(12)
+        let proposal = store.proposal(for: answer.id, now: now, calendar: clock)!
+        do {
+            try store.startProposal(proposal, now: now, calendar: clock)
+            assertionFailure("A change-only request cannot consent to an unconditional reminder")
+        } catch { assert(error is Problem) }
+        store.closeReminderReview(fallback)
+        let cancelled = Store(localFolder: root)
+        assert(cancelled.draft.isEmpty && cancelled.savedReminderTarget(for: posted) == nil)
+        assert(cancelled.routines(in: cancelled.channel.id).isEmpty)
+        guard case .reminder(let accepted) = cancelled.reopenComposerProposal(posted) else {
+            throw Problem("Cancelled proposals must be reviewable")
+        }
+        let schedule = ReminderSchedule(date: at(9, day: 8), frequency: .weekly, zone: clock.timeZone)
+        assert(schedule.substitutionTitle == "Set weekly reminder instead")
+        let saved = SavedReminder(
+            what: "Revisit this answer", schedule: schedule, version: nil,
+            proposalID: cancelled.channel.localProposalDraft?.turn)
+        SavedReminder.set(saved, id: accepted.id, key: key)
+        cancelled.finishRevisitReminder(accepted)
+        let restored = Store(localFolder: root)
+        assert(restored.savedReminderTarget(for: posted)?.id == answer.id)
+        assert(SavedReminder.load(key)[answer.id]?.schedule == schedule)
+        restored.draft = "Remind me to do this every Friday"
+        assert(restored.recurringRevisit?.requiresSubstitution == false)
+        restored.sendFromComposer()
+        assert(restored.savedReminderTarget(for: restored.channel.turns.last!) == nil)
+        assert(restored.savedReminderTarget(for: posted)?.id == answer.id)
+        SavedReminder.set(nil, id: answer.id, key: key)
+        assert(restored.savedReminderTarget(for: posted) == nil)
+        print("Friday fallback requires substitution, survives cancellation and links the saved reminder")
     }
 
     private static func proposalsAndLinks() async throws {
