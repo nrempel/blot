@@ -427,6 +427,14 @@ enum DeviceDataChecks {
         assert(DeviceCoverage(restored)?.requested == [.reminders])
         let checks = DeviceCoverage(restored)!
         let window = Calendar.current.dateInterval(of: .day, for: start)!
+        let concise = "Check my calendar and reminders today. Keep it short."
+        let today = DeviceCoverage(Worker(title: "Both", instructions: [concise]))!
+        let due = try today.scoped(
+            .reminders(list: nil, dueBefore: window.end, includeCompleted: false), now: start)
+        assert(
+            due
+                == .reminders(
+                    list: nil, dueBefore: window.end, includeCompleted: false, dueFrom: window.start))
         let scoped = try checks.scoped(
             .reminders(list: "Errands", dueBefore: nil, includeCompleted: false), now: start + 86400)
         assert(

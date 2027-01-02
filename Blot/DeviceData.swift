@@ -109,7 +109,9 @@ struct DeviceCoverage {
             question[..<day.range.lowerBound].firstMatch(
                 of: #/\b(today|tomorrow|yesterday|overdue|days|weeks?|months?|years?)\b/#) == nil,
             question[day.range.upperBound...].wholeMatch(
-                of: #/(?:[\s.?!,;]|check both|please|briefly|(?:in )?one (?:line|sentence))*/#) != nil
+                of:
+                    #/(?:[\s.?!,;]|check both|please|briefly|(?:in )?one (?:line|sentence)|keep (?:it|this|the answer) (?:short|brief|concise)|ask(?: me)?(?: first)? (?:for|if you need) permission)*/#
+            ) != nil
         {
             dayOffset = day.2 == "today" ? 0 : 1
         } else {
