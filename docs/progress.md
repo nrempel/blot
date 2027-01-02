@@ -2701,6 +2701,10 @@ Verified: `scripts/test.sh` on Linux, including the new `Tests/RoutineTriggerChe
 
 Still unverified: everything on a device or Simulator. That covers the Routines screens (layout, Dynamic Type, dark mode, VoiceOver), the routine picker in Shortcuts, each automation trigger type bringing Blot forward from the lock screen, the line Shortcuts shows for an automation that runs without asking, Siri phrases, and a live signed-in send started by Shortcuts. Hosted polling and connector cursor checks are researched only.
 
+## 2027-01-02 — Keep scheduled tasks separate from alert consent
+
+The scheduling sheet shows the current channel preference. Creating a job no longer changes that preference or requests notification permission. Portable schedule tests passed with scripted responses and the local test server, including uncertain creation, refusal and retry. Simulator recheck: try all three alert choices with OS permission undecided; verify the sheet, no permission prompt and unchanged settings after relaunch. Live delivery remains unverified.
+
 ## 2027-01-02 — D7: Routines, receipts and channel alerts
 
 - Return checks, weekly public GitHub checks, docs checks, and result reminders project into one Routine model. Shortcut and hosted job triggers and runners round-trip through the same model without enabling either capability. Receipts distinguish no change from failure.

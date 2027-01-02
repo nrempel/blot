@@ -329,7 +329,7 @@ struct ScheduleSheet: View {
                             + ", on a best-effort basis, and a job starts at most \(ComputerSchedule.dailyRuns) runs a day. OpenAI may not report what a run cost, so Blot can’t add up a total. Set a spend limit for your project at platform.openai.com."
                     )
                     Text(
-                        "Blot checks when you open it and sometimes in the background, so alerts may be late. You’re alerted only when something changed or a run needs you, following this channel’s alert setting and quiet hours. Starting a job turns on alerts for changes in a channel where you haven’t chosen. Every run leaves a dated receipt here."
+                        "Every run leaves a receipt. Blot checks when you open it and sometimes in the background, so alerts may be late."
                     )
                     Text(
                         "A run that needs a website waits for you to allow that site. Blot asks it only to read."
@@ -337,6 +337,13 @@ struct ScheduleSheet: View {
                 } header: {
                     Text("What happens")
                 }.font(.footnote)
+                if let store = computers.store {
+                    Section {
+                        LabeledContent("Channel alerts", value: store.channelAlerts(for: draft.channel).label)
+                    } footer: {
+                        Text("To change this, open Alerts on the channel page. Quiet hours still apply.")
+                    }
+                }
                 Section {
                     Button(starting ? "Starting…" : "Start") {
                         guard let chosen else { return }
