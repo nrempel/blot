@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// System secondary text can fall below 4.5:1 on both grouped backgrounds and list rows.
+struct ReviewDetailStyle: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        InkColor.primary.opacity(environment.inkContrast == .increased ? 0.9 : 0.7)
+    }
+}
+
 struct ConsentSheet: View {
     let proposal: ConsentProposal
     var canContinue = true
@@ -11,16 +18,27 @@ struct ConsentSheet: View {
 
     var body: some View {
         List {
-            Section("What is sent") { Text(verbatim: proposal.whatIsSent) }
-            Section("To whom") { Text(verbatim: proposal.toWhom) }
-            Section("Who pays") {
+            Section {
+                Text(verbatim: proposal.whatIsSent)
+            } header: {
+                Text("What is sent").foregroundStyle(ReviewDetailStyle())
+            }
+            Section {
+                Text(verbatim: proposal.toWhom)
+                    .accessibilityLabel("Recipient: \(proposal.toWhom)")
+            } header: {
+                Text("To whom").foregroundStyle(ReviewDetailStyle())
+            }
+            Section {
                 Text(verbatim: proposal.whoPays)
                 if let accounts = proposal.accounts {
-                    Text(verbatim: accounts).font(.footnote).foregroundStyle(.secondary)
+                    Text(verbatim: accounts).font(.footnote).foregroundStyle(ReviewDetailStyle())
                 }
+            } header: {
+                Text("Who pays").foregroundStyle(ReviewDetailStyle())
             }
             if let relatedLink { Link(relatedLink.title, destination: relatedLink.destination) }
-            if let extra { Section { Text(extra).foregroundStyle(.secondary) } }
+            if let extra { Section { Text(extra).foregroundStyle(ReviewDetailStyle()) } }
         }
         .navigationTitle(proposal.title)
         .navigationBarTitleDisplayMode(.inline)
