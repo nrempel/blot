@@ -24,9 +24,11 @@
 - **Stay in charge of consequential actions.** Blot brings decisions back to you and asks for approval before acting on your behalf.
 - **Keep your workspace on your iPhone.** History and drafts stay on-device by default. Requests go directly to the providers you use. There’s no Blot server.
 
-## Optional superpowers with your own OpenAI API key
+## Your models and accounts
 
-Give Blot a hosted computer and browser for web errands or [keep a read-only task going after you close the app](docs/guide.md#send-and-steer). Save your key to see handoff and [connector controls](docs/guide.md#let-a-computer-task-read-from-a-connected-server). Approve access separately and choose accounts per task. OpenAI bills your API account. Chat never uses this key.
+Start with **Sign in with ChatGPT** and chat on your eligible plan, no key needed. Today, an optional OpenAI API key gives Blot a hosted computer and browser or lets you [keep read-only work going after you close the app](docs/guide.md#send-and-steer). OpenAI bills your API account; approve hosted access separately.
+
+The [multi-model design](docs/research/multi-model-2027-01-02.md) adds one payer-labelled model picker and **Settings → Accounts**, with optional OpenAI, Claude and Grok keys for chat and supported hosted agents. A key is used for chat only when you pick its model. Every answer and hosted card names the provider and payer, with no silent switch. Keys stay per provider in your iPhone's Keychain, never synced, logged, exported or sent to a model. An opt-in Blot subscription is a [future idea](ROADMAP.md), not part of this rollout.
 
 [Scheduling computer tasks](docs/guide.md#repeat-a-computer-task-on-a-schedule) is unavailable because OpenAI doesn’t support a spending limit for each scheduled run. You can review and run a finished task once more instead.
 

@@ -10,18 +10,20 @@ This is the intended experience. Blot is free and open source first, with self-i
 
 See the [design plan](docs/design.md) for the target interface and the order of work, and the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
 
-## Two accounts, one app
+## One picker, your accounts
 
-Blot uses two separate OpenAI authorizations with no Blot-operated server and no user-owned runner.
+Sign in with ChatGPT is the no-key default. The [multi-model design](docs/research/multi-model-2027-01-02.md) adds user-owned API keys without a Blot server or user-owned runner.
 
 | Authorization | Who pays | What it powers |
 | --- | --- | --- |
 | **Sign in with ChatGPT** (required) | Your eligible ChatGPT plan | Ordinary chat, the on-phone agent loop, workers, steering, local Apple tools, phone-side MCP and GitHub connectors, web search, voice, Siri, widgets and iCloud sync. OpenAI's [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) exclude background mode, hosted MCP, Code Interpreter, computer use and hosted sandboxes. |
-| **OpenAI API key** (optional, in progress) | Your own OpenAI API org | OpenAI Agents API capabilities: [OpenAI-hosted sandbox VM](https://developers.openai.com/api/docs/guides/agents-api/environments/openai-hosted), [browser via `computer_use`](https://developers.openai.com/api/docs/guides/agents-api/tools/computer-use) (per-origin approval, sign-in handed to the user), jobs that continue with the app closed or the phone off, [scheduled automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) and hosted tools. |
+| **OpenAI API key** (optional) | Your OpenAI API organization | Chat (planned), Agents API computer and browser, and background work. New schedules stay blocked pending a per-run spending limit. |
+| **Claude API key** (planned) | Your Claude API organization | Chat and Managed Agents for background research and shell work, not browser clicks. |
+| **Grok API key** (planned) | Your Grok account; chat API billing versus plan allowance is still unverified | Chat and Grok Build Cloud Agents for background work and browser use. |
 
-- Enter the optional API key once; Blot keeps it in device-local Keychain and never syncs, logs, exports or sends it to models.
-- Ordinary chat never silently falls back to the API key.
-- ChatGPT Pro ($100/$200/$500 tiers) and Business include [monthly API credits](https://developers.openai.com/api/docs/guides/chatgpt-api-credits); ChatGPT Plus does not. No OpenAI flow lets an app obtain an API key automatically.
+- Tap the model name to choose from one native menu with a payer line. Connecting a key doesn't select it. Only an explicit model choice uses a key for chat; no silent switch of provider, account or payer. Every answer and hosted card names the provider and who pays.
+- **Settings → Accounts** shows each account with small capability chips. Reuse the rows inline when needed. **Add key** opens one masked field with **Paste**, live validation, one payer line and **Details**. Connected rows show the account and **Remove**.
+- Blot keeps keys per provider and account in device-only Keychain; it never syncs, logs, exports or sends them to models. An opt-in Blot subscription is a [future roadmap item](ROADMAP.md), not part of this rollout.
 
 ## Who am I talking to?
 
@@ -43,7 +45,7 @@ Start with one complete, read-only investigation. A person should be able to ask
 | --- | --- | --- |
 | First open | A non-scrolling sign-in gate with the ink mark, “What’s on your *mind?*”, and **Continue with ChatGPT** | Explain plan usage on the Continue path. No composer, role or responsibilities, sidebar, channel menu or Settings before sign-in. After sign-in, show up to three starters in an empty General. No Blot account, API key, Mac, project setup or connection checklist. |
 | Ask | “What changed in Studio since Friday?” | Use the channel and authorized history to infer the project. Show the date range and timezone used. Ask a short question only if the choice matters. |
-| Connect | “I need read access to Studio’s commits and pull requests.” **Connect GitHub** · **Later** | Say which data will reach OpenAI. Return to the original request after authorization. If declined, offer to work from pasted changes. Never ask for a token. |
+| Connect | “I need read access to Studio’s commits and pull requests.” **Connect GitHub** · **Later** | Say which data will reach the selected model provider. Return to the original request after authorization. If declined, offer to work from pasted changes. Never ask for a connector sign-in token. |
 | Delegate | A compact “Checking Studio” row expands into sources checked, current activity and Stop | Keep typing and switching channels possible. Display actual progress. Avoid invented percentages, continuous log messages and simulated work. |
 | Steer | “Only include checkout changes.” | Apply to the right task. Confirm when the change takes effect. If the worker cannot be redirected, explain what can still be filtered or restarted. |
 | Leave | Switch to Travel, write a draft, then lock the phone | Preserve both conversations, the draft and the pending investigation. Only claim work is continuing when execution is confirmed. |
@@ -151,7 +153,7 @@ List finished results and real changes under **Since you left** in the sidebar, 
 
 ### Give a worker its own computer
 
-Remote delegation is a core product goal (in progress, not yet shipped). When a task needs a computer, give the worker an isolated workspace and browser through the OpenAI Agents API (backed by the user's optional OpenAI API key) so it can keep running after Blot closes or the phone is off. The person delegates from the channel without provisioning a VM, choosing an image, running a local server or pairing a Mac. The experience works from an iPhone alone, with no Blot-operated server.
+Remote delegation is a core product goal. An explicitly approved task can use an isolated workspace on the user's selected hosted provider and keep running after Blot closes or the phone is off. OpenAI Agents API is the existing path; Claude Managed Agents and Grok Build Cloud Agents are planned. If a task needs browser clicks, say plainly that Claude can research the web but can't click in a browser. The person delegates from the channel without provisioning a VM, running a local server or pairing a Mac.
 
 Show where work runs, whose API org pays and what access it needs before starting. Keep files, browser cookies and sessions isolated between jobs by default. Require per-origin approval for browser access and hand sign-in to the user. Switching channels must leave the job running. Reopening the assignment should reconnect to that same job, show its last confirmed step and make returned files, findings and evidence available in the channel. Because Blot runs no server or webhook receiver, it reconciles job state on open, foreground and iOS background refresh, so completion alerts may be late. If the host cannot be reached, show when it last checked in and verify the existing job before starting another.
 
