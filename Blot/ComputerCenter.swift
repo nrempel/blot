@@ -57,7 +57,7 @@ struct ComputerSetup: Identifiable, Equatable {
         self.services = services
     }
 
-    private func load() {
+    func load() {
         guard !loaded else { return }
         // A locked Keychain is not a missing key. Try again next time.
         let found: ComputerCredential?

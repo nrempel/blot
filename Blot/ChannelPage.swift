@@ -24,7 +24,6 @@ struct ChannelPage: View {
         case archive = "Archive channel"
         case clear = "Clear channel"
         case delete = "Delete channel"
-        case signOut = "Sign out"
     }
 
     private enum ReferencePage: Hashable {
@@ -114,7 +113,7 @@ struct ChannelPage: View {
                 || confirmation != nil
         )
         .navigationDestination(isPresented: $connectGitHub) {
-            GitHubConnect(channel: nil, reconnecting: nil)
+            GitHubConnect(channel: nil, reconnecting: nil, embedded: true)
         }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
@@ -334,15 +333,6 @@ struct ChannelPage: View {
         if !store.tour || github.fictional {
             NavigationLink("Connection") { connections }
         }
-        if !store.tour, !store.testServerMode, let identity = store.accountStatus.identity {
-            LabeledContent("ChatGPT", value: identity)
-            if case .planOff = store.accountStatus {
-                Text("Signed in · Plan usage off").foregroundStyle(.secondary)
-            } else {
-                Link("Manage usage", destination: PlanPause.usage)
-            }
-            Button("Sign out", role: .destructive) { confirmation = .signOut }.disabled(store.loading)
-        }
         if !home {
             Button("Rename channel") {
                 newName = channel.name
@@ -395,11 +385,6 @@ struct ChannelPage: View {
 
     private func perform(_ action: ChannelAction) {
         switch action {
-        case .signOut:
-            guard !store.tour, !store.testServerMode, !store.loading, store.accountStatus.identity != nil
-            else { return }
-            store.disconnect()
-            close()
         case .archive:
             if let check = channel.repositoryCheck {
                 if check.active { store.endRepositoryCheck(check.id) }
@@ -425,10 +410,6 @@ struct ChannelPage: View {
     }
 
     private func confirmationMessage(_ action: ChannelAction) -> String {
-        if action == .signOut {
-            return
-                "Stop all local work and sign out? Paused tasks and earlier answers stay on this iPhone. Clear a channel in its settings to remove them. Your OpenAI API key stays on this iPhone. Remove it under Use a computer."
-        }
         if action == .archive {
             return "Return checks and Docs watches turn off. Local work and scheduled reminders continue."
         }
