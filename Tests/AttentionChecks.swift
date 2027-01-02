@@ -265,11 +265,14 @@ private func checkGroupedAttention() throws {
     assert(attention.needsYou.compactMap(\.followUp) == [overdue, dueNow])
     assert(attention.sinceYouLeft.map(\.id.channelID) == [studio.id, repo.id, travel.id, page.id, docs.id])
     assert(attention.inChannel(studio.id).sinceYouLeft.first?.detail == finished.answer)
-    assert(attention.visibleInlineAnswers(in: studio, turns: [turn.id]).isEmpty)
-    var displayingAnswer = studio
-    displayingAnswer.turns[0].workers = [finished, blocked]
-    assert(attention.visibleInlineAnswers(in: displayingAnswer, turns: [turn.id]).map(\.id) == [finished.id])
-    assert(attention.visibleInlineAnswers(in: displayingAnswer, turns: []).isEmpty)
+    let answerRoute = WorkerRoute(channel: studio.id, turn: turn.id, worker: finished.id)
+    let visibleAnswer = AttentionItem.Target.active(answerRoute, generation: finished.generation)
+    assert(attention.visibleInlineAnswers(in: studio, visible: [visibleAnswer]).map(\.id) == [finished.id])
+    assert(attention.visibleInlineAnswers(in: studio, visible: [expectedTask]).isEmpty)
+    assert(
+        attention.visibleInlineAnswers(in: studio, visible: [.active(answerRoute, generation: UUID())])
+            .isEmpty)
+    assert(attention.visibleInlineAnswers(in: studio, visible: []).isEmpty)
     assert(attention.inChannel(travel.id).sinceYouLeft.first?.detail.contains(partial.answer) == true)
     assert(attention.inChannel(UUID()).isEmpty)
     assert(attention.matching(" trial STARTS ").needsYou.map(\.id) == [expectedTask])

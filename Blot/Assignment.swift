@@ -13,6 +13,7 @@ struct Assignment: View {
     let showSource: (ResultLink) -> Void
     let edit: (Worker) -> Void
     @Binding var expanded: Bool
+    let showAnswer: (AttentionItem.Target, Bool) -> Void
     let reply: (Worker) -> Void
     @State private var example = false
     @State private var copying: Worker?
@@ -87,7 +88,7 @@ struct Assignment: View {
                     DisclosureGroup(file.name) { AttachmentContent(file: file) }.font(.subheadline)
                 }
                 if !primary.answer.isEmpty {
-                    answer(primary)
+                    trackedAnswer(primary) { answer(primary) }
                 }
             }
             if let worker = turn.ordinaryAnswer, !expanded {
@@ -198,6 +199,15 @@ struct Assignment: View {
             store.resolve(worker, in: turn.id)
         }
         .accessibilityHint("Resolve " + worker.title + " without sending another request")
+    }
+
+    private func trackedAnswer<Content: View>(_ worker: Worker, content: () -> Content) -> some View {
+        let route = WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+        let target = AttentionItem.Target.active(route, generation: worker.generation)
+        return content()
+            .onScrollVisibilityChange(threshold: 0.01) { showAnswer(target, $0) }
+            .onDisappear { showAnswer(target, false) }
+            .id(target)
     }
 
     private func answer(_ worker: Worker) -> some View {
@@ -311,7 +321,7 @@ struct Assignment: View {
                         }.buttonStyle(.plain).accessibilityHint("Open worker thread")
                             .accessibilityIdentifier("thread-" + worker.title)
                         if worker.id != turn.workers.first?.id && !worker.answer.isEmpty {
-                            ResultText(worker: worker, text: worker.answer)
+                            trackedAnswer(worker) { ResultText(worker: worker, text: worker.answer) }
                         }
                         if worker.instructions.count > 1 {
                             let text = worker.latestCorrection ?? "Continue from here"

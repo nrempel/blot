@@ -41,6 +41,7 @@ struct Conversation: View {
     @State private var followNewTurn: UUID?
     @State private var destination: UUID?
     @State private var visibleCards = Set<UUID>()
+    @State private var visibleAnswers = Set<AttentionItem.Target>()
     @State private var endIsVisible = true
     @State private var scrolling = false
     @State private var dragStart: CGFloat?
@@ -956,6 +957,7 @@ struct Conversation: View {
         let showSource: (ResultLink) -> Void
         let edit: (Worker) -> Void
         let toggleExpanded: (UUID, Bool) -> Void
+        let showAnswer: (AttentionItem.Target, Bool) -> Void
         let reply: (Worker) -> Void
 
         static func == (lhs: Self, rhs: Self) -> Bool {
@@ -997,7 +999,8 @@ struct Conversation: View {
                         edit: edit,
                         expanded: Binding(
                             get: { expanded.contains(turn.id) },
-                            set: { toggleExpanded(turn.id, $0) })
+                            set: { toggleExpanded(turn.id, $0) }),
+                        showAnswer: showAnswer
                     ) { worker in
                         reply(worker)
                     }
@@ -1084,6 +1087,13 @@ struct Conversation: View {
                             if open { expanded.insert(id) } else { expanded.remove(id) }
                         }
                     },
+                    showAnswer: { target, visible in
+                        if visible, store.state.selected == target.channelID {
+                            visibleAnswers.insert(target)
+                        } else {
+                            visibleAnswers.remove(target)
+                        }
+                    },
                     reply: { worker in
                         let current = store.channel
                         guard
@@ -1115,6 +1125,7 @@ struct Conversation: View {
         .onChange(of: channel.id, initial: true) { _, _ in
             focused = false
             visibleCards = []
+            visibleAnswers = visibleAnswers.filter { $0.channelID == channelID }
             endIsVisible = true
             scrolling = false
             dragStart = nil
@@ -1137,7 +1148,12 @@ struct Conversation: View {
         .onScrollTargetVisibilityChange(idType: UUID.self, threshold: 0.01) { ids in
             guard store.state.selected == channelID else { return }
             visibleCards = Set(ids)
+        }
+        .onChange(of: visibleAnswers) { _, _ in
             acknowledgeVisibleUpdates(attention)
+        }
+        .onChange(of: router.path) { _, path in
+            if path.isEmpty { acknowledgeVisibleUpdates(attention) }
         }
         .onChange(of: attention.sinceYouLeft.map(\.id)) { _, _ in
             acknowledgeVisibleUpdates(attention)
@@ -1223,7 +1239,7 @@ struct Conversation: View {
 
     private func acknowledgeVisibleUpdates(_ attention: Attention) {
         guard router.path.isEmpty, horizontalSizeClass == .regular || compactColumn == .detail else { return }
-        let displayed = attention.visibleInlineAnswers(in: channel, turns: visibleCards)
+        let displayed = attention.visibleInlineAnswers(in: channel, visible: visibleAnswers)
         if !displayed.isEmpty { store.acknowledge(displayed) }
     }
 

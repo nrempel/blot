@@ -188,23 +188,12 @@ struct Attention {
             sinceYouLeft: sinceYouLeft.filter { $0.matches(term) })
     }
 
-    func visibleInlineAnswers(in channel: Channel, turns visibleTurns: Set<UUID>) -> [ChannelChange] {
-        let targets = Set(
-            sinceYouLeft.compactMap { item -> AttentionItem.Target? in
-                guard case .active(let route, _) = item.id, route.channel == channel.id,
-                    visibleTurns.contains(route.turn)
-                else { return nil }
-                return item.id
-            })
+    func visibleInlineAnswers(in channel: Channel, visible: Set<AttentionItem.Target>) -> [ChannelChange] {
+        guard !visible.isEmpty else { return [] }
+        let targets = Set(sinceYouLeft.map(\.id)).intersection(visible)
         guard !targets.isEmpty else { return [] }
-        let primaryIDs = Set(
-            channel.turns.lazy.filter { visibleTurns.contains($0.id) }.compactMap { turn in
-                guard let worker = turn.workers.first, !worker.answer.isEmpty else { return nil as UUID? }
-                return worker.id
-            })
         return channel.changes.filter {
-            !$0.needsAttention && primaryIDs.contains($0.route.worker)
-                && targets.contains(.active($0.route, generation: $0.generation))
+            !$0.needsAttention && targets.contains(.active($0.route, generation: $0.generation))
         }
     }
 }
