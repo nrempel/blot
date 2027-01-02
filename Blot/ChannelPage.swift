@@ -10,7 +10,6 @@ struct ChannelPage: View {
     let reuse: (Revisit) -> Void
     let editFollowUp: (BriefItem) -> Void
     let reviewSource: () -> Void
-    @State private var connectGitHub = false
     @State private var newEntry: BriefItem?
     @State private var addingPreference = false
     @State private var reference: ReferencePage?
@@ -113,12 +112,8 @@ struct ChannelPage: View {
             }
         }
         .deferReminderNavigation(
-            while: reference == .reuseBrief || connectGitHub || newEntry != nil || rename
-                || confirmation != nil
+            while: reference == .reuseBrief || newEntry != nil || rename || confirmation != nil
         )
-        .navigationDestination(isPresented: $connectGitHub) {
-            GitHubConnect(channel: nil, reconnecting: nil, embedded: true)
-        }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {
@@ -325,7 +320,8 @@ struct ChannelPage: View {
         )
         .accessibilityHint("Nothing is sent until you select an answer and send a message.")
         if !store.tour || github.fictional {
-            NavigationLink("Connection") { connections }
+            NavigationLink("Connections") { ConnectionDirectory() }
+                .accessibilityIdentifier("channel-connections")
         }
         if !home {
             Button("Rename channel") {
@@ -354,31 +350,6 @@ struct ChannelPage: View {
         }
         Button("Clear channel", role: .destructive) { confirmation = .clear }
         if !home { Button("Delete channel", role: .destructive) { confirmation = .delete } }
-    }
-
-    private var connections: some View {
-        List {
-            if !store.tour {
-                Section("Public GitHub") {
-                    Button(channel.repo ?? "Review public commits", action: reviewSource)
-                        .disabled(channel.target != nil || channel.parallelReview == true)
-                    if channel.repo != nil {
-                        Button("Disconnect GitHub", role: .destructive) { store.detachSource() }
-                    }
-                }
-            }
-            GitHubAccountsSection(connecting: $connectGitHub)
-            GitHubWriteSection()
-            if !store.tour {
-                MicrosoftConnection()
-                GoogleConnection()
-                if store.gmailConfigured { GmailConnection() }
-            }
-            if !store.tour && !store.sourceTour {
-                if channel.archived != true { DeviceDataSettings() }
-            }
-        }
-        .navigationTitle("Connection").navigationBarTitleDisplayMode(.inline)
     }
 
     private func perform(_ action: ChannelAction) {

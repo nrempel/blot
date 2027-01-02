@@ -111,7 +111,7 @@ private func checkCameraImages() throws {
     }
     // Passage integration, optional Vision OCR text, archive round-trip and no auto-send.
     let plain = try Passage(camera: photo)
-    assert(plain.symbol == "camera" && plain.text.isEmpty && !TextComparison.supports(plain))
+    assert(plain.symbol == "photo" && plain.text.isEmpty && !TextComparison.supports(plain))
     assert(plain.modelContent.contains("untrusted evidence"))
     let withOCR = try Passage(camera: photo, recognizedText: "  Receipt total $12.50  ")
     assert(withOCR.text == "Receipt total $12.50" && withOCR.modelContent.contains("Receipt total $12.50"))

@@ -53,22 +53,20 @@ enum GitHubWriteFailure: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .repository: "Use a repository like owner/project."
-        case .deviceFlowOff: "This build’s GitHub App has device flow turned off. Nothing was connected."
-        case .registration:
-            "This build’s GitHub registration can’t be used for publishing. Nothing was connected."
+        case .deviceFlowOff: "GitHub sign-in by code is unavailable. Nothing was connected."
+        case .registration: "GitHub didn’t allow publishing. Nothing was connected."
         case .denied: "GitHub sign-in was cancelled. Nothing was connected."
         case .expired: "The code expired. Start again for a new one."
         case .notInstalled:
-            "This build’s GitHub App isn’t installed on that repository for your account. Install it there,"
+            "Blot’s GitHub App isn’t installed on that repository for your account. Install it there,"
                 + " then connect again."
         case .permissions:
             "The GitHub App needs Issues and Pull requests set to Read and write. Nothing was connected."
         case .excess:
-            "This build’s GitHub App has permissions beyond Issues and Pull requests. Blot only connects an"
+            "The GitHub App has permissions beyond Issues and Pull requests. Blot only connects an"
                 + " app limited to those two. Nothing was connected."
         case .permanent:
-            "This build’s GitHub App issues sign-ins that never expire. Turn on “Expire user authorization"
-                + " tokens” in the app’s settings, then connect again. Nothing was connected."
+            "Blot needs a GitHub sign-in that expires. Nothing was connected."
         case .suspended: "The GitHub App is suspended for that repository’s owner."
         case .tooMany: "Too many repositories to check here. Limit the GitHub App to selected repositories."
         case .storage: "Unlock Keychain and try again."

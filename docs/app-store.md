@@ -129,7 +129,7 @@ Blot itself collects nothing: there is no Blot server, SDK, analytics or crash r
 | Destination | When | What is sent | Source |
 | --- | --- | --- | --- |
 | OpenAI sign-in (`auth.openai.com`) | The person taps Continue with ChatGPT | A random installation ID, the OAuth request and later the tokens OpenAI issued. OpenAI returns the email and account ID; Blot keeps them in Keychain. | `Blot/Protocol.swift`, `Blot/Account.swift` |
-| OpenAI models (`api.openai.com`) | The person sends a message | The message, recent turns in that channel, enabled brief entries, writing preference, selected evidence (document text, commit titles, page excerpts, calendar and reminder details the person allowed), an attached camera photo, and results of on-phone tools such as the clock | `Blot/Inference.swift` |
+| OpenAI models (`api.openai.com`) | The person sends a message | The message, recent turns in that channel, enabled brief entries, writing preference, selected evidence (document text, commit titles, page excerpts, calendar and reminder details the person allowed), an attached photo from Camera or Photo library, and results of on-phone tools such as the clock | `Blot/Inference.swift` |
 | OpenAI Docs (`developers.openai.com/mcp`) | The person searches OpenAI Docs or watches a page | Search terms or a page address. No account, token or installation ID. | `Blot/Documentation.swift` |
 | GitHub (`api.github.com`) | The person checks a public repository, or turned on repeat checks | Repository name, date range and commit IDs. No credentials or identifier. | `Blot/Sources.swift`, `Blot/Workspace.swift` |
 | Public websites | The person allows a channel to read a page they named | An HTTPS request for that page with no cookies or sign-in | `Blot/WebPage.swift` |
@@ -151,7 +151,7 @@ All four use the purpose **App Functionality** and **No** for tracking. They mat
 | Data type | Linked to the user | Justification |
 | --- | --- | --- |
 | User Content → Other User Content | Yes | Messages and the context above go to OpenAI under the signed-in ChatGPT account. |
-| User Content → Photos or Videos | Yes | A photo taken with Camera and attached to a message goes to OpenAI on send, downscaled with its metadata removed. |
+| User Content → Photos or Videos | Yes | A photo taken with Camera or chosen from Photo library and attached to a message goes to OpenAI on send, downscaled with its metadata removed. |
 | Identifiers → Device ID | Yes | Blot generates a random installation ID and sends it to OpenAI at sign-in. It is not the advertising identifier. |
 | Search History | No | OpenAI Docs search terms go to OpenAI's public documentation server with no account or identifier. |
 
@@ -165,7 +165,7 @@ All four use the purpose **App Functionality** and **No** for tracking. They mat
 | Emails or Text Messages, Customer Support | The default build reads no mail and has no support channel in the app. Declare Emails or Text Messages if the build enables Microsoft 365. |
 | Contacts, Location, Health, Fitness, Financial Info, Sensitive Info, Browsing History, Purchases | Blot has no access to them and requests no such permission. A person can type anything into a message; that is Other User Content. The clock tool returns the time zone, not a location. |
 | Usage Data, Diagnostics | None is sent. Crash reports shared with Apple are Apple's collection. |
-| Library photos | Text is recognized on the iPhone from a photo the person picks. The image is not sent. |
+| Text from photo | Text is recognized on the iPhone from a photo the person picks. The image is not sent. |
 | Data sent to GitHub, websites and added MCP servers | These are public reads or services the person chose and signed in to themselves. Blot sends no account or identifier of its own, and they are not Blot's partners. |
 
 Confirm with OpenAI's current terms which retention applies to ChatGPT plan requests before submitting. If Apple's definitions or the build change, update this page, the manifest and the [release checklist](release.md#app-privacy-answers) together.

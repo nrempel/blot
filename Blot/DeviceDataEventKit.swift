@@ -174,22 +174,24 @@ struct DeviceDataChooser: View {
 struct DeviceDataSettings: View {
     @EnvironmentObject private var store: Store
     @State private var choosing: DeviceDataKind?
+    @State private var refused = false
 
     var body: some View {
         Section {
             ForEach(DeviceDataKind.allCases, id: \.self) { kind in
                 let count = store.channel.deviceData?.allowed(kind)?.count
                 VStack(alignment: .leading, spacing: 6) {
-                    LabeledContent(kind.name) {
-                        Text(count.map { "\($0) chosen" } ?? "Off")
-                    }
+                    ConnectorRow(
+                        id: kind.rawValue, name: kind.name, detail: kind.fields,
+                        status: count.map { "\($0) chosen" }, action: "Turn on"
+                    ) { choosing = kind }
+                    .buttonStyle(.borderless)
                     if count != nil {
-                        Text(kind.fields).font(.footnote).foregroundStyle(.secondary)
                         HStack(spacing: 16) {
                             Button("Change") { choosing = kind }
                                 .accessibilityLabel("Change " + kind.name + " access")
                             Button("Turn off", role: .destructive) {
-                                store.setDeviceData(kind, containers: [], owner: store.state.owner)
+                                set(kind, [])
                             }
                             .accessibilityLabel("Turn off " + kind.name)
                             .accessibilityIdentifier("device-data-off-" + kind.rawValue)
@@ -197,19 +199,29 @@ struct DeviceDataSettings: View {
                     }
                 }
             }
+            if refused {
+                Text(
+                    "Couldn’t change this. Finish the review or reply that is open in this channel, then try again."
+                )
+                .font(.footnote).foregroundStyle(.secondary)
+            }
         } header: {
             // One presenter. A sheet on the section would attach to every row.
-            Text("Calendar and Reminders")
+            Text("On this iPhone")
                 .sheet(item: $choosing) { kind in
                     DeviceDataChooser(kind: kind, action: "Save") { chosen in
-                        store.setDeviceData(kind, containers: chosen, owner: store.state.owner)
+                        set(kind, chosen)
                     }
                 }
         } footer: {
             Text(
-                "Read-only and off until you allow it in the conversation. Turning off stops new reads. Anything already sent stays in this channel and with OpenAI."
+                "Read-only and off until you turn it on. What Blot reads goes to OpenAI to answer you. Turning off stops new reads. Anything already sent stays in this channel and with OpenAI."
             )
         }
+    }
+
+    private func set(_ kind: DeviceDataKind, _ containers: [String]) {
+        refused = !store.setDeviceData(kind, containers: containers, owner: store.state.owner)
     }
 }
 

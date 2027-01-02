@@ -105,11 +105,11 @@ struct CameraImage: Codable, Equatable, Sendable {
 
     init(jpeg: Data, width: Int, height: Int) throws {
         guard width > 0, height > 0, width <= Self.maxPixelSize, height <= Self.maxPixelSize else {
-            throw Problem("Couldn’t prepare this photo. Try taking it again.")
+            throw Problem("Couldn’t prepare this photo. Try another photo.")
         }
         let cleaned = try Self.stripMetadata(jpeg)
         guard !cleaned.isEmpty, cleaned.count <= Self.maxBytes else {
-            throw Problem("This photo is too large to attach. Try taking it again.")
+            throw Problem("This photo is too large to attach. Try another photo.")
         }
         self.jpeg = cleaned
         self.width = width
@@ -118,7 +118,7 @@ struct CameraImage: Codable, Equatable, Sendable {
 
     /// Removes APP1..APP15 (EXIF, GPS, XMP, IPTC) and COM metadata segments from a JPEG.
     static func stripMetadata(_ data: Data) throws -> Data {
-        let invalid = Problem("Couldn’t prepare this photo. Try taking it again.")
+        let invalid = Problem("Couldn’t prepare this photo. Try another photo.")
         let bytes = [UInt8](data)
         guard bytes.count >= 4, bytes[0] == 0xFF, bytes[1] == 0xD8 else { throw invalid }
         var output = Data([0xFF, 0xD8])
@@ -191,7 +191,7 @@ struct CameraImage: Codable, Equatable, Sendable {
                 throw Problem("Choose a photo up to 20 MB.")
             }
             guard let source = CGImageSourceCreateWithData(rawBytes as CFData, nil) else {
-                throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                throw Problem("Couldn’t prepare this photo. Try another photo.")
             }
             for maxPixels in [Self.maxPixelSize, 1024] {
                 try Task.checkCancellation()
@@ -202,7 +202,7 @@ struct CameraImage: Codable, Equatable, Sendable {
                 ]
                 guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
                 else {
-                    throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                    throw Problem("Couldn’t prepare this photo. Try another photo.")
                 }
                 for quality in [0.8, 0.65, 0.5, 0.35] {
                     try Task.checkCancellation()
@@ -211,14 +211,14 @@ struct CameraImage: Codable, Equatable, Sendable {
                         let destination = CGImageDestinationCreateWithData(
                             encoded, "public.jpeg" as CFString, 1, nil)
                     else {
-                        throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                        throw Problem("Couldn’t prepare this photo. Try another photo.")
                     }
                     let properties: [CFString: Any] = [
                         kCGImageDestinationLossyCompressionQuality: quality
                     ]
                     CGImageDestinationAddImage(destination, image, properties as CFDictionary)
                     guard CGImageDestinationFinalize(destination) else {
-                        throw Problem("Couldn’t prepare this photo. Try taking it again.")
+                        throw Problem("Couldn’t prepare this photo. Try another photo.")
                     }
                     if let prepared = try? CameraImage(
                         jpeg: encoded as Data, width: image.width, height: image.height)
@@ -227,7 +227,7 @@ struct CameraImage: Codable, Equatable, Sendable {
                     }
                 }
             }
-            throw Problem("This photo is too large to attach. Try taking it again.")
+            throw Problem("This photo is too large to attach. Try another photo.")
         }
     }
 #endif
@@ -483,6 +483,8 @@ struct CameraImage: Codable, Equatable, Sendable {
 
     struct PhotoReview: View {
         let choice: PhotoChoice
+        /// Shows the attached picture once this sheet closes.
+        let attached: () -> Void
         @EnvironmentObject private var store: Store
         @Environment(\.dismiss) private var dismiss
         @State private var photo: PhotosPickerItem?
@@ -504,10 +506,12 @@ struct CameraImage: Codable, Equatable, Sendable {
                             "Channel changed", systemImage: "text.viewfinder",
                             description: Text("Choose the photo again in the original channel."))
                     } else if reading {
-                        ProgressView("Reading text…")
+                        ProgressView(choice.image ? "Preparing photo…" : "Reading text…")
                     } else if let issue {
                         ContentUnavailableView {
-                            Label("Couldn’t read photo", systemImage: "text.viewfinder")
+                            Label(
+                                choice.image ? "Couldn’t attach photo" : "Couldn’t read photo",
+                                systemImage: choice.image ? "photo" : "text.viewfinder")
                         } description: {
                             Text(issue)
                         } actions: {
@@ -516,7 +520,7 @@ struct CameraImage: Codable, Equatable, Sendable {
                                 picking = true
                             }
                         }
-                    } else if photo != nil {
+                    } else if photo != nil, !choice.image {
                         VStack(alignment: .leading, spacing: 12) {
                             Text("Check names and numbers. Delete anything private.")
                                 .font(.subheadline).foregroundStyle(.secondary)
@@ -535,28 +539,31 @@ struct CameraImage: Codable, Equatable, Sendable {
                         Button("Choose a photo") { picking = true }
                     }
                 }
-                .navigationTitle("Text from photo")
+                .navigationTitle(choice.image ? "Photo library" : "Text from photo")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button("Cancel", role: .cancel) { dismiss() }
                     }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Attach") {
-                            guard current, let file = try? PhotoText.attachment(text) else { return }
-                            Task {
-                                guard current else { return }
-                                if let id = store.beginFileSelection(),
-                                    await store.attachFile(id, read: { file })
-                                {
-                                    dismiss()
-                                } else {
-                                    dismiss()
-                                    store.issue = "The draft changed. Choose the photo again."
+                    if !choice.image {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Attach") {
+                                guard current, let file = try? PhotoText.attachment(text) else { return }
+                                Task {
+                                    guard current else { return }
+                                    if let id = store.beginFileSelection(),
+                                        await store.attachFile(id, read: { file })
+                                    {
+                                        dismiss()
+                                    } else {
+                                        dismiss()
+                                        store.issue = "The draft changed. Choose the photo again."
+                                    }
                                 }
-                            }
-                        }.disabled(
-                            !current || reading || issue != nil || (try? PhotoText.attachment(text)) == nil)
+                            }.disabled(
+                                !current || reading || issue != nil
+                                    || (try? PhotoText.attachment(text)) == nil)
+                        }
                     }
                 }
                 .photosPicker(isPresented: $picking, selection: $photo, matching: .images)
@@ -569,6 +576,15 @@ struct CameraImage: Codable, Equatable, Sendable {
                     do {
                         guard let input = try await photo.loadTransferable(type: SelectedPhoto.self)
                         else { throw Problem("Choose a photo up to 20 MB.") }
+                        if choice.image {
+                            let picture = try await CameraImage.passage(from: input.bytes)
+                            try Task.checkCancellation()
+                            guard current, let id = store.beginFileSelection(),
+                                await store.attachFile(id, read: { picture })
+                            else { throw Problem("The draft changed. Choose the photo again.") }
+                            attached()
+                            return dismiss()
+                        }
                         let result = try await PhotoText.recognize(input.bytes)
                         if current && !Task.isCancelled { text = result }
                     } catch {

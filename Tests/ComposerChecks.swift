@@ -3,6 +3,7 @@ import Foundation
 @MainActor enum ComposerChecks {
     static func run() async throws {
         checkPriority()
+        checkLinks()
         try checkDraftContinuity()
         try await checkLocalProposals()
         print("Composer line priority, local proposals without requests, and draft continuity passed")
@@ -18,6 +19,27 @@ import Foundation
                     replyTarget: index <= 0, accountNotice: index <= 1, attachments: index <= 2,
                     suggestion: index <= 3, plan: index <= 4) == expected)
         }
+    }
+
+    private static func checkLinks() {
+        assert(Channel.webLink(" https://example.com/trip?day=2 \n") == "https://example.com/trip?day=2")
+        for copied in [
+            nil, "", "Dinner at 7", "example.com", "https://", "mailto:a@example.com", "https://a.example b",
+            "https://user@example.com",
+        ] {
+            assert(Channel.webLink(copied) == nil)
+        }
+        var room = Channel(name: "Lisbon trip")
+        room.pasteLink("https://example.com/a")
+        assert(room.draft == "https://example.com/a")
+        room.draft = "Is this open on Sunday?"
+        room.pasteLink("https://example.com/a")
+        assert(room.draft == "Is this open on Sunday? https://example.com/a")
+        room.pasteLink("https://example.com/b")
+        assert(room.draft == "Is this open on Sunday? https://example.com/a https://example.com/b")
+        assert(Documentation.linked(in: "See (https://developers.openai.com/api/docs), please"))
+        assert(Documentation.linked(in: "https://platform.openai.com/docs/guides?lang=swift#example"))
+        assert(!Documentation.linked(in: "See https://example.com/developers.openai.com and openai docs"))
     }
 
     private static func checkDraftContinuity() throws {
