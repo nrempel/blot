@@ -485,6 +485,8 @@ After the file split (D1), the setup sheet is the router’s `Sheet.computer`, w
 
 Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
 
+Follow-up to #63 and #113: a computer-task alert keeps #113’s single route (`ReminderTap.computerTask`, then `Workspace.reminderDestination`), which opens the channel that holds the task. What this adds is when the alert is posted. It now uses the shared fixed text ("A channel needs you." or "A result is ready in Blot.") and follows the Alerts choice of the channel that holds the task: In Blot only (the default) posts nothing, When it needs me posts only when the task needs you, and When something changes posts both. It is not posted during quiet hours, a channel on In Blot only does not trigger the notification permission prompt when a task starts, and a task’s earlier alert is cleared when its next one is not posted. An alert tap also waits while a routine editor is open, so unsaved text is kept. Covered by portable tests on the identifier, route, text, the three Alerts choices, quiet hours and the permission request; the tap and the posted alert were not tried on a Simulator or iPhone.
+
 Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
 
 - 1: the task stays one card in the conversation. No Browser tab.
@@ -2753,6 +2755,17 @@ Bugs:
 
 Still unverified: everything listed under the earlier passes, plus a Live Activity driven by real work, a widget showing live signed-in state, and any real GitHub write authorization, publish or check.
 
+## Failure and recovery verification — Simulator-only
+
+Used the iPhone 17 Simulator on iOS 27.0 (E0224A22-F874-4B8C-83FB-EB084492C493), the local fake Responses server, and Debug launch arguments. No real accounts or physical devices were used.
+
+- **Mid-stream disconnect:** The reviewed retry test passed: the assignment showed Paused, offered **Review retry**, and completed only after confirmation. The synthetic network case showed Paused, preserved the partial answer after relaunch, and showed Stopped after **Keep partial work**.
+- **Usage limit:** The fake 429 test passed: the assignment showed Paused, explicit resume did not replay the failed request, and a new send succeeded.
+- **Revocation:** The fake 401 test passed: the assignment showed the revocation reason and offered **Reconnect test server**. Renewal-failure copy is covered by portable mocks, not a real account or token refresh on Simulator.
+- **Relaunch:** Terminating with a fixture worker still Working reconciled it to Paused and preserved the unsent draft. Stop followed by relaunch also preserved an unsent draft. Portable checks cover submitted follow-ups and parked drafts.
+- **Redirect and Stop:** The fake-server disconnect test passed: the redirected worker showed Paused, then Stopped, and stale output did not return after connection recovery. This simulated a dropped stream, not device-wide airplane mode.
+- **Archive write failure:** Portable checks inject write failures on an existing archive and verify that retry persists the latest work and the archive reopens. No disk-full condition was induced on the Simulator.
+
 ## Live Simulator regression pass — redesign batch 1 (261861a)
 
 Tested `261861a` (#63 Use a computer, #92 D2 ink, #94 D5 evidence card, #97 D6 composer, #14 proactive updates, #69 GitHub writes, and #91 web authentication session) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. No result was verified on a physical device.
@@ -2822,3 +2835,7 @@ Launch screenshots bound when a control became visible, not when it became respo
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
+
+## Personal-tour screenshot refresh
+
+**Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.

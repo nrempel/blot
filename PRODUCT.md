@@ -6,7 +6,7 @@ Blot is a free, open-source personal assistant for iPhone. Every channel is a pr
 
 A channel can take on any role the user describes. Its name is for navigation. The user defines what to look after, the decisions to respect, when to take initiative and where to ask first. Carry these responsibilities across tasks without requiring a template or guessing a profession from a name. Proactivity is opt-in after a first win, and the role never grants access to an account or permission to act.
 
-This is the intended experience. Blot is free and open source first, with self-install from GitHub as the primary distribution (an optional App Store build is undecided). The [current build](README.md#development-status) implements part of this experience. See the [roadmap](ROADMAP.md), [verification notes](docs/progress.md) and [architecture](ARCHITECTURE.md) for what still needs to be proven.
+This is the intended experience. Blot is free and open source first, with self-install from GitHub as the primary distribution (an optional App Store build is undecided). The [current build](docs/guide.md#development-status) implements part of this experience. See the [roadmap](ROADMAP.md), [verification notes](docs/progress.md) and [architecture](ARCHITECTURE.md) for what still needs to be proven.
 
 See the [design plan](docs/design.md) for the target interface and the order of work, and the [experience review](docs/experience-review.md) for observed gaps, the next walkthrough and checks for release.
 

@@ -11,6 +11,130 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(found, "Missing expected content in " + name)
     }
 
+    @MainActor func testPersonalTourLight() { personalTour(dark: false) }
+
+    @MainActor func testPersonalTourDark() { personalTour(dark: true) }
+
+    @MainActor func testPersonalTourPublicGitHubIsFictional() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+
+        let add = app.buttons["composer-add"]
+        XCTAssertTrue(add.waitForExistence(timeout: 15))
+        add.tap()
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 10))
+        let github = app.buttons["Public GitHub"].staticTexts["Public GitHub"]
+        XCTAssertTrue(github.waitForExistence(timeout: 10))
+        github.tap()
+        let repo = app.textFields["public-repo"]
+        XCTAssertTrue(repo.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Shows fictional commits. No request goes to GitHub."].exists)
+        let preview = app.buttons["preview-commits"]
+        XCTAssertFalse(preview.isEnabled)
+
+        func focusRepository() {
+            let keyboard = app.keyboards.firstMatch
+            let point = repo.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5))
+            point.tap()
+            if !keyboard.waitForExistence(timeout: 3) {
+                point.tap()
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
+            }
+        }
+
+        focusRepository()
+        repo.typeText("sample")
+        preview.staticTexts.firstMatch.tap()
+        XCTAssertTrue(
+            app.staticTexts["Use a public GitHub address like owner/project."].waitForExistence(timeout: 8))
+        focusRepository()
+        repo.typeText("/demo")
+        preview.staticTexts.firstMatch.tap()
+        XCTAssertTrue(app.buttons["include-b735aac0"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Fictional tour"].exists)
+        XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
+    }
+
+    @MainActor private func personalTour(dark: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if dark { app.launchArguments.append("--dark-tour") }
+        let prefix = dark ? "personal-dark-" : "personal-light-"
+        func screenshot(_ name: String) {
+            let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            image.name = "BlotTour-" + prefix + name
+            image.lifetime = .keepAlways
+            add(image)
+        }
+        app.launch()
+
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        XCTAssertTrue(details.label.contains("Lisbon trip · Tour"))
+        let replying = app.buttons["Latest reply to Lisbon route. Keep the walking under 20 minutes."]
+        let working = app.buttons.matching(identifier: "assignment").matching(
+            NSPredicate(format: "label CONTAINS 'Working' AND label CONTAINS 'Checking the tram route'")
+        ).firstMatch
+        XCTAssertTrue(working.exists)
+        XCTAssertTrue(replying.exists)
+        screenshot("conversation")
+
+        let ready = app.buttons.matching(identifier: "assignment").matching(
+            NSPredicate(format: "label CONTAINS 'Ready' AND label CONTAINS 'Which museum opens early'")
+        ).firstMatch
+        XCTAssertTrue(ready.exists)
+        XCTAssertFalse(app.buttons["Tile Museum · opening hours"].exists)
+        ready.tap()
+        XCTAssertEqual(ready.value as? String, "Expanded")
+        XCTAssertTrue(app.buttons["Lisbon transit · museum stop"].exists)
+        XCTAssertTrue(app.buttons["Tile Museum · opening hours"].exists)
+        screenshot("evidence")
+        ready.tap()
+
+        app.buttons["composer-add"].tap()
+        let addSheet = app.navigationBars["Add"]
+        XCTAssertTrue(addSheet.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Attach from Files"].exists)
+        screenshot("add")
+        addSheet.buttons["Done"].tap()
+
+        app.buttons["channels"].tap()
+        let attention = app.buttons.matching(identifier: "attention-item")
+        let decision = attention.firstMatch
+        XCTAssertTrue(decision.waitForExistence(timeout: 8))
+        XCTAssertEqual(attention.count, 1)
+        XCTAssertTrue(app.staticTexts["Needs you"].exists)
+        XCTAssertTrue(decision.label.contains("Renew the bike-share pass, or switch to pay-as-you-go?"))
+        for name in ["Home", "Lisbon trip", "Family calendar", "Health"] {
+            XCTAssertTrue(app.buttons["channel-" + name].exists)
+        }
+        screenshot("needs-you")
+
+        app.buttons["settings"].tap()
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Signed out"].exists)
+        XCTAssertTrue(app.staticTexts["Connections"].exists)
+        XCTAssertTrue(app.staticTexts["Privacy"].exists)
+        screenshot("settings")
+        app.navigationBars.firstMatch.buttons.firstMatch.tap()
+
+        app.buttons["channel-Home"].tap()
+        XCTAssertTrue(details.waitForExistence(timeout: 8))
+        XCTAssertTrue(details.label.contains("Home · Tour"))
+        details.tap()
+        XCTAssertTrue(app.navigationBars["Home"].exists)
+        XCTAssertTrue(app.buttons["Keep me ahead of renewals and flag avoidable costs."].exists)
+        XCTAssertTrue(app.staticTexts["Looking after"].exists)
+        let receipt = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS 'Checked' AND label CONTAINS 'No changes.'")
+        ).firstMatch
+        XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+        screenshot("channel")
+    }
+
     @MainActor func assertSignedOutGate(_ app: XCUIApplication) {
         let signIn = app.buttons["signin"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 20))
@@ -118,18 +242,40 @@ final class BlotUITests: XCTestCase {
                     XCUIDevice.shared.press(.home)
                     app.activate()
                 }
-                XCTAssertTrue(app.buttons["Keep partial work"].waitForExistence(timeout: 12))
+                let assignment = app.buttons["assignment"].firstMatch
+                let status = app.staticTexts.matching(
+                    NSPredicate(format: "label CONTAINS %@", " · " + reason)
+                ).firstMatch
+                XCTAssertTrue(status.waitForExistence(timeout: 90), "Missing assignment status: " + reason)
+                if prompt == "Test network recovery" {
+                    XCTAssertTrue(status.label.hasPrefix("Paused · "))
+                }
                 app.terminate()
                 app.launch()
                 XCTAssertTrue(partial.waitForExistence(timeout: 8))
-                let assignment = app.buttons["assignment"].firstMatch
+                if prompt == "Test network recovery" {
+                    let menu = app.buttons["assignment-menu"]
+                    XCTAssertTrue(menu.waitForExistence(timeout: 12))
+                    menu.tap()
+                    let keep = app.buttons["Keep partial work"]
+                    XCTAssertTrue(keep.waitForExistence(timeout: 12))
+                    keep.tap()
+                    let stopped = app.staticTexts.matching(
+                        NSPredicate(format: "label BEGINSWITH %@", "Stopped · Kept partial work")
+                    ).firstMatch
+                    XCTAssertTrue(stopped.waitForExistence(timeout: 60))
+                    capture(prompt, after: stopped)
+                    XCTAssertTrue(partial.exists)
+                    app.terminate()
+                    continue
+                }
                 XCTAssertTrue(assignment.exists)
                 if assignment.value as? String != "Expanded" { assignment.tap() }
                 let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "thread-"))
                     .firstMatch
                 XCTAssertTrue(row.waitForExistence(timeout: 5))
                 row.tap()
-                let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", reason))
+                let note = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", reason))
                     .firstMatch
                 capture(prompt, after: note)
                 let continuation = app.buttons["review-continuation"]
