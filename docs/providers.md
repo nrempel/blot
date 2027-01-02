@@ -218,6 +218,30 @@ Each read fetches at most two pages of 25 and reports **partial** when more rema
 
 Unverified: a real Google Cloud client, Google’s sign-in sheet and the custom-scheme redirect, that Google issues a token for `/mcp/v1self` to this client type with `calendar.readonly` alone, the exact shape of live tool results, whether Google asks for approval on these reads, revocation, Keychain storage and any live read on an iPhone.
 
+## Gmail
+
+`Blot/Gmail.swift` reads Gmail through Google’s [Gmail MCP server](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server) at `https://gmailmcp.googleapis.com/mcp/v1self`, reusing the Google sign-in, Keychain storage and revocation above. Phase 3 of the [connector plan](connectors-plan.md), for self-builders only. It is in progress and not in the curated directory because no sign-in or live read on a physical iPhone has been recorded. Setup is in [Gmail for self-builders](gmail.md).
+
+**Gate.** `gmail.readonly` is a [restricted scope](https://developers.google.com/workspace/gmail/api/auth/scopes): a public app needs restricted-scope verification and a yearly CASA assessment. Gmail is therefore compiled in but absent unless the build sets both a valid `BLOT_GOOGLE_CLIENT_ID` and `BLOT_GOOGLE_GMAIL_ENABLED = YES` (`Info.plist` key `BlotGoogleGmailEnabled`). Both are empty in `Config/Base.xcconfig`. Any other value shows no Gmail section, offer, consent or tool, never requests the scope and leaves Calendar unchanged.
+
+**Google project.** [Personal mode](https://support.google.com/cloud/answer/15549945) limits sign-in to the account that created the project and has no user cap, 7-day expiry or unverified-app screen. An External project in **Testing** allows up to 100 listed test users over the project’s lifetime, shows the notice and [expires each authorization after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration), after which the account shows **Reconnect**. Checked 2027-01-01.
+
+**Sign-in.** The same PKCE flow and client. A sign-in asks for exactly what its consent screen named: `openid email` plus `gmail.readonly` from the Gmail screen or `calendar.readonly` from the Calendar screen. Adding the other read to a connected account signs in again for both, so the one saved sign-in never loses a read. A narrower sign-in that lands on a connected account is refused and changes nothing. A permission left unticked on Google’s page connects nothing and the partial grant is revoked. The granted read scopes are saved with the account; a sign-in saved before Gmail existed reads Calendar only.
+
+**Binding.** A channel’s Gmail account (`Channel.gmail`) is chosen apart from its Calendar account. One Google sign-in serves both, so **Disconnect** erases it, unbinds both in every channel and revokes the grant at Google.
+
+**Reads.** Google’s server also lists tools that send, draft, label and delete. Blot never forwards Google’s tool list, descriptions or schemas to the model. It offers three definitions of its own and calls `search_threads` or `get_message` only while Google lists that tool exactly once and not as writing:
+
+| Tool | Google MCP tool | Fields kept |
+| --- | --- | --- |
+| `gmail__search_messages` | `search_threads`, Gmail search syntax, at most 500 bytes, `THREAD_VIEW_MINIMAL` | message id, subject, sender, date, snippet, link |
+| `gmail__list_threads` | `search_threads` with `label:"<name>"`, `THREAD_VIEW_SUMMARY` | the same for each thread’s latest message, and the thread’s message count |
+| `gmail__read_message` | `get_message` with `PLAIN_TEXT` | subject, sender, up to five recipients, date, attachment count, body |
+
+Searches and listings fetch at most two pages of 10 and 20 rows, and report **partial** when more remained, Google withheld threads, a row was malformed or a later page failed, distinct from **empty**. A page token that repeats or is not text fails the read. A body is the plain text Google returns; when only HTML arrives, or the plain part is an HTML document, `MailText.plain` keeps visible text and drops markup, comments, scripts, styles, embedded objects and every attribute including link and image addresses. Bodies are cut at 12,000 bytes and marked partial. Attachments are counted, never named or fetched. Labels, display names, Cc and Bcc are dropped. Links are kept only on `mail.google.com` and only without a fragment. Everything then passes through `ConnectorEvidence`.
+
+Unverified: everything under Google Calendar above, plus Personal mode onboarding for an iOS client, that Google issues a token for the Gmail MCP server to this client with `gmail.readonly` alone, the live shape of `search_threads` and `get_message` results and of `viewUrl`, and any live Gmail read on an iPhone.
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.

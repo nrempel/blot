@@ -1575,6 +1575,7 @@ struct Conversation: View {
             }
             if let purpose = store.microsoftOffer { MicrosoftOfferBar(purpose: purpose) }
             if store.googleOffer { GoogleOfferBar() }
+            if store.gmailOffer { GmailOfferBar() }
             if channel.needsFollowUpReview && !channel.requestsStop {
                 Button("Follow-ups changed · Review draft", systemImage: "calendar.badge.exclamationmark") {
                     focused = false

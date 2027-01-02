@@ -15,6 +15,9 @@ BLOT_BUNDLE_ID = com.example.blot
 // Optional. Google Calendar read-only connector. Paste the client ID of your own
 // Google OAuth client of type iOS (see README). Not a secret.
 // BLOT_GOOGLE_CLIENT_ID = 000000000000-example.apps.googleusercontent.com
+// Optional. Read-only Gmail for your own build, through the Google client ID
+// above. Follow docs/gmail.md first: the client must allow gmail.readonly.
+// BLOT_GOOGLE_GMAIL_ENABLED = YES
 
 // Uncomment to build optional iCloud sync. It needs a paid team and an iCloud
 // container for this bundle ID. See docs/sync.md.

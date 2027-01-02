@@ -5,6 +5,7 @@ Blot/ConnectorAuth.swift
 Blot/DeviceData.swift
 Blot/DocumentImport.swift
 Blot/Documentation.swift
+Blot/Gmail.swift
 Blot/Google.swift
 Blot/Identity.swift
 Blot/Inference.swift

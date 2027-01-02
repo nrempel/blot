@@ -1195,6 +1195,7 @@ struct Details: View {
             if !store.tour {
                 MicrosoftConnection()
                 GoogleConnection()
+                if store.gmailConfigured { GmailConnection() }
             }
             SyncSettingsRow()
             localStorage
