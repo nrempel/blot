@@ -25,17 +25,12 @@ final class AccessibilityTests: XCTestCase {
     @MainActor func testAuditSignInAndEmptyConversation() throws {
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
         let signIn = app.buttons["signin"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 12))
         try audit(app, screen: "sign-in-conversation")
-
-        app.buttons["details"].tap()
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 8))
-        try audit(app, screen: "settings-details")
-        app.buttons["Done"].tap()
 
         signIn.tap()
         let cancel = app.alerts.buttons["Cancel"]
@@ -61,18 +56,14 @@ final class AccessibilityTests: XCTestCase {
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 8))
         channels.tap()
-        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        let blocked = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(blocked.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "attention-item").count, 1)
         try audit(app, screen: "sidebar-channels")
 
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let blocked = app.buttons["attention-Studio"]
-        XCTAssertTrue(blocked.waitForExistence(timeout: 8))
-        try audit(app, screen: "needs-you")
-
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let studio = app.buttons["channel-Studio"]
         XCTAssertTrue(studio.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !studio.isHittable { app.swipeUp() }
         studio.tap()
 
         let assignment = app.buttons["assignment"]

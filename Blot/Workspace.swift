@@ -191,6 +191,7 @@ struct Channel: Codable, Identifiable {
     var unread = false
     // Only references. Titles, answers and decision state come from the current turn.
     var updates: [UUID]?
+    var seenAttentionNotices: Set<AttentionNoticeReceipt>?
     var muteResults: Bool?
     var alerts: ChannelAlerts?
     /// Nil until the person answers the first request to open a web page.
