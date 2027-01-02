@@ -49,14 +49,15 @@
 
         /// Right after launch Blot may still be loading the account and its models. Give a routine
         /// that is allowed to send a short moment before it falls back to a draft.
-        func waitUntilReady(toSend routine: UUID, in channelID: UUID) async {
+        /// A cancelled intent throws here, before anything is drafted or sent.
+        func waitUntilReady(toSend routine: UUID, in channelID: UUID) async throws {
             let store = hub.current
             guard UIApplication.shared.isProtectedDataAvailable, store.historyAvailable,
                 store.state.channels.first(where: { $0.id == channelID })?.routines?
                     .first(where: { $0.id == routine })?.shortcutsMaySend == true
             else { return }
             for _ in 0..<16 where !store.canRequest {
-                try? await Task.sleep(for: .milliseconds(250))
+                try await Task.sleep(for: .milliseconds(250))
             }
         }
 
@@ -83,7 +84,8 @@
 
         @MainActor func perform() async throws -> some IntentResult & ProvidesDialog {
             let coordinator = IntentCoordinator.shared
-            await coordinator.waitUntilReady(toSend: routine.id, in: routine.channelID)
+            try await coordinator.waitUntilReady(toSend: routine.id, in: routine.channelID)
+            try Task.checkCancellation()
             let before = coordinator.lastRun(of: routine.id, in: routine.channelID)?.0.id
             switch coordinator.perform(.runRoutine(channelID: routine.channelID, routineID: routine.id)) {
             case .opened:
