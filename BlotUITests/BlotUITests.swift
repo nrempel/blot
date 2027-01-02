@@ -643,12 +643,12 @@ final class BlotUITests: XCTestCase {
                 .waitForExistence(timeout: 5))
         XCTAssertTrue(status.label.contains("Nothing has been sent"))
 
-        // Two quick taps produce one confirmed result. The demo offers no link because nothing exists.
-        approve.tap()
-        if approve.exists && approve.isHittable { approve.tap() }
+        // Resolve the button once. A second firstMatch query can approve the separate comment.
+        approve.doubleTap()
         XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "write-receipt").count, 1)
         XCTAssertTrue(status.label.contains("Pull request opened"))
+        XCTAssertEqual(app.buttons["write-approve"].label, "Post comment")
         snap("receipt")
 
         // Declining the second decision closes it.
@@ -674,7 +674,12 @@ final class BlotUITests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "write-approve").count, 1)
         snap("unconfirmed")
         check.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["write-receipt"].waitForExistence(timeout: 8))
+        let receipt = app.staticTexts["write-receipt"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+        XCTAssertEqual(receipt.label, "Demo only. Nothing was created on GitHub.")
+        XCTAssertFalse(check.exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "write-approve").count, 1)
+        snap("checked")
     }
 
     /// The decision stays reachable and readable at the largest text size.
