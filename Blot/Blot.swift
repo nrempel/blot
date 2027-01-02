@@ -29,6 +29,8 @@ struct BlotApp: App {
                         .task(id: presented ? store.account.slot : nil) {
                             // A cold system wake must never start a ChatGPT catalog request.
                             guard presented else { return }
+                            // Ask GitHub again to revoke sign-ins it did not confirm revoking.
+                            if !store.tour { Task { await GitHubWriteAccess.device?.settle() } }
                             if phase == .active { store.refreshShare() }
                             await store.loadAccount()
                             #if DEBUG || targetEnvironment(simulator)

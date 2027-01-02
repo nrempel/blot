@@ -52,8 +52,13 @@ struct GitHubWriteSettings: View {
                 Section {
                     LabeledContent("Repository", value: binding.repo)
                     LabeledContent("Account", value: binding.login)
-                    Text(status?.summary ?? "Checking GitHub").foregroundStyle(.secondary)
-                        .accessibilityIdentifier("github-write-status")
+                    Text(
+                        store.publisher == nil
+                            ? "Sign in with ChatGPT to publish from this channel."
+                            : status?.summary ?? "Checking GitHub"
+                    )
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("github-write-status")
                 } footer: {
                     Text(
                         "Only this channel uses this choice. Blot checks the account and repository with GitHub again each time you approve."
@@ -79,7 +84,7 @@ struct GitHubWriteSettings: View {
                         "Stopping withdraws this channel’s undecided reviews and keeps the sign-in. Disconnect deletes the sign-in from this iPhone’s Keychain, asks GitHub to revoke it and withdraws reviews that could still be sent in every channel. Finished reviews stay in the conversation. To remove the GitHub App itself, use GitHub’s Applications settings."
                     )
                 }
-            } else if store.state.owner == nil {
+            } else if store.publisher == nil {
                 Section {
                     Text(
                         "Sign in with ChatGPT first. A GitHub sign-in for publishing belongs to one workspace."
@@ -120,13 +125,13 @@ struct GitHubWriteSettings: View {
             }
         }
         .navigationTitle("Publish to GitHub").navigationBarTitleDisplayMode(.inline)
-        .task(id: [binding?.account, store.state.owner]) { await reload() }
+        .task(id: [binding?.account, store.publisher]) { await reload() }
         .sheet(isPresented: $connecting) {
-            if let owner = store.state.owner {
+            if let owner = store.publisher {
                 GitHubWriteConnect(access: access, owner: owner, suggested: store.channel.repo ?? "") {
                     account in
                     // The workspace changed while GitHub was asked: this sign-in is not chosen here.
-                    guard store.state.owner == owner else { return }
+                    guard store.publisher == owner else { return }
                     choose(account)
                 }
             }
@@ -140,7 +145,7 @@ struct GitHubWriteSettings: View {
 
     private func reload() async {
         status = nil
-        guard let owner = store.state.owner else {
+        guard let owner = store.publisher else {
             accounts = []
             return
         }
@@ -156,11 +161,11 @@ struct GitHubWriteSettings: View {
     }
 
     private func disconnect(_ id: UUID) {
-        guard let owner = store.state.owner else { return }
+        guard let owner = store.publisher else { return }
         Task {
             do {
                 let accepted = try await access.disconnect(id, owner: owner)
-                guard store.state.owner == owner else { return }
+                guard store.publisher == owner else { return }
                 store.state.removeWriteAccess(id)
                 store.save()
                 notice =

@@ -62,6 +62,8 @@ struct WriteProposal: Codable, Identifiable, Equatable {
     var phase = Phase.pending
     var sealed: Sealed?
     var dispatched: Date?
+    /// The service's own clock, read while access was checked just before sending.
+    var placed: Date?
     var receipt: Receipt?
     var note: String?
     /// Where a person can look when Blot cannot tell whether a request landed. Never a receipt.
@@ -164,6 +166,7 @@ struct WriteProposal: Codable, Identifiable, Equatable {
         phase = .pending
         sealed = nil
         dispatched = nil
+        placed = nil
         revision = UUID()
         note = nil
         updated = now
@@ -212,6 +215,8 @@ struct WriteLease {
     /// Destinations this grant may change, in the adapter's own terms.
     let destinations: Set<String>
     let secret: WriteSecret
+    /// The service's clock when this lease was checked, when the authorizer saw it.
+    var clock: Date?
 
     func covers(_ identity: WriteProposal.Identity, destination: String) -> Bool {
         self.identity.account == identity.account && self.identity.provider == identity.provider
@@ -264,11 +269,19 @@ protocol WriteAdapter {
     func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest
     func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome
     /// Look for the result of an earlier request using reads only.
-    /// `since` and `now` are this phone's clock at the attempt and at the check. Only their
-    /// difference is trusted. The service's own clock places the attempt.
     func find(
-        _ sealed: WriteProposal.Sealed, since: Date, now: Date, lease: WriteLease, transport: WriteTransport
+        _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease, transport: WriteTransport
     ) async throws -> WriteSearch
+}
+
+/// When an unconfirmed request was sent. The phone's clock is never compared with the service's.
+struct WriteAttempt {
+    /// The service's clock just before sending. Preferred: no phone clock is involved.
+    let placed: Date?
+    /// The phone's clock at sending and at the check. Only used without `placed`, and only as a
+    /// stopwatch that can shorten the search, never lengthen it past the moment of sending.
+    let sent: Date
+    let now: Date
 }
 
 struct WriteProblem: LocalizedError, Equatable {
@@ -400,7 +413,10 @@ struct WriteProblem: LocalizedError, Equatable {
         }
         // The decision may have been withdrawn while access was checked.
         var handed: WriteProposal.Sealed?
-        change(id) { handed = $0.beginSending(operation, now: self.now()) }
+        change(id) {
+            handed = $0.beginSending(operation, now: self.now())
+            if handed != nil { $0.placed = lease.clock }
+        }
         guard handed == seal else { return }
         guard persist() else {
             change(id) {
@@ -453,7 +469,8 @@ struct WriteProblem: LocalizedError, Equatable {
         var lookup: URL?
         do {
             let search = try await adapter.find(
-                seal, since: sent, now: now(), lease: lease, transport: capability.transport)
+                seal, attempt: WriteAttempt(placed: current.placed, sent: sent, now: now()), lease: lease,
+                transport: capability.transport)
             switch search {
             case .found(let url): outcome = .confirmed(url)
             case .absent:
@@ -527,6 +544,8 @@ enum GitHubWrite {
     /// Allow for a difference between the phone's clock and GitHub's.
     /// GitHub's clock and the phone's stopwatch may disagree by a few seconds.
     private static let skew: TimeInterval = 10
+    /// Without GitHub's time of sending, a phone stopwatch is believed for this long only.
+    private static let stopwatch: TimeInterval = 900
     private static let maxPages = 5
 
     private static func clean(_ value: String?) -> String {
@@ -634,7 +653,7 @@ enum GitHubWrite {
         return (list, clock)
     }
 
-    private static func httpDate(_ text: String) -> Date? {
+    static func httpDate(_ text: String) -> Date? {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
         format.timeZone = TimeZone(identifier: "GMT")
@@ -642,17 +661,25 @@ enum GitHubWrite {
         return format.date(from: text)
     }
 
-    /// When the attempt began on GitHub's clock. The phone only measures how long ago that was,
-    /// so a phone set to the wrong time cannot hide a result or admit an older one.
-    private static func attempted(clock: Date, since: Date, now: Date) -> Date {
-        clock.addingTimeInterval(-max(0, now.timeIntervalSince(since)) - skew)
+    /// The earliest moment on GitHub's clock at which the result can have been created.
+    /// With GitHub's time from just before sending, that is the answer. Without it, the phone says
+    /// how long ago it sent and GitHub's clock at the check does the rest. A phone whose clock
+    /// jumped in between is not trusted: the result stays unknown.
+    private static func attempted(_ attempt: WriteAttempt, clock: Date) throws -> Date {
+        if let placed = attempt.placed { return placed.addingTimeInterval(-skew) }
+        let elapsed = attempt.now.timeIntervalSince(attempt.sent)
+        guard elapsed >= 0, elapsed <= stopwatch else {
+            throw WriteProblem("Blot can’t tell when this was sent. Check GitHub before trying again.")
+        }
+        return clock.addingTimeInterval(-elapsed - skew)
     }
 
     /// Characters a review card cannot show: bidirectional controls, zero-width and tag characters,
     /// and other controls. An emoji may keep its joiner and variation selector.
     private static func hidden(_ text: String) -> Bool {
         var last: Unicode.Scalar?
-        for scalar in text.unicodeScalars {
+        let scalars = Array(text.unicodeScalars)
+        for (index, scalar) in scalars.enumerated() {
             defer { last = scalar }
             if scalar == "\n" || scalar == "\r" || scalar == "\t" { continue }
             let kind = scalar.properties.generalCategory
@@ -663,6 +690,12 @@ enum GitHubWrite {
             guard unseen else { continue }
             if scalar.value == 0xFE0F || scalar.value == 0x200D,
                 let last, last.properties.isEmoji || last.value == 0xFE0F, last.value > 0x7F
+            {
+                continue
+            }
+            // A keycap such as 1️⃣ is a digit, the selector and the enclosing key.
+            if scalar.value == 0xFE0F, let last, last.isASCII, last.properties.isEmoji,
+                index + 1 < scalars.count, scalars[index + 1].value == 0x20E3
             {
                 continue
             }
@@ -748,7 +781,7 @@ enum GitHubWrite {
         }
 
         func find(
-            _ sealed: WriteProposal.Sealed, since: Date, now: Date, lease: WriteLease,
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
             transport: WriteTransport
         ) async throws -> WriteSearch {
             let repo = try repository(sealed.target)
@@ -761,7 +794,7 @@ enum GitHubWrite {
                 URLQueryItem(name: "per_page", value: "100"),
             ]
             let (list, clock) = try await rows(parts.url!, lease: lease, transport: transport)
-            let earliest = attempted(clock: clock, since: since, now: now)
+            let earliest = try attempted(attempt, clock: clock)
             guard list.count < 100 else {
                 throw WriteProblem("Too many pull requests to check here. Open GitHub to confirm.")
             }
@@ -838,18 +871,24 @@ enum GitHubWrite {
         }
 
         func find(
-            _ sealed: WriteProposal.Sealed, since: Date, now: Date, lease: WriteLease,
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
             transport: WriteTransport
         ) async throws -> WriteSearch {
             let repo = try repository(sealed.target)
             let issue = try number(sealed.target)
             let wanted = normalized(sealed.content["body"] ?? "")
             let comments = "\(api)/repos/\(repo)/issues/\(issue)/comments"
-            // One small read first, only for GitHub's clock. The phone's clock never filters results.
-            var first = URLComponents(string: comments)!
-            first.queryItems = [URLQueryItem(name: "per_page", value: "1")]
-            let clock = try await rows(first.url!, lease: lease, transport: transport).clock
-            let earliest = attempted(clock: clock, since: since, now: now)
+            // The phone's clock never filters results. Without GitHub's time of sending, one small
+            // read first asks GitHub what time it is.
+            let earliest: Date
+            if attempt.placed != nil {
+                earliest = try attempted(attempt, clock: attempt.now)
+            } else {
+                var first = URLComponents(string: comments)!
+                first.queryItems = [URLQueryItem(name: "per_page", value: "1")]
+                let clock = try await rows(first.url!, lease: lease, transport: transport).clock
+                earliest = try attempted(attempt, clock: clock)
+            }
             var matches = [URL]()
             pages: do {
                 for page in 1...maxPages {

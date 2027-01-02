@@ -206,11 +206,19 @@ actor GitHubWriteAccess {
     // MARK: Requests
 
     private func send(_ request: URLRequest) async -> (Int, [String: Any])? {
+        await dated(request).map { ($0.0, $0.1) }
+    }
+
+    /// The answer with GitHub's own clock from its Date header, when it sent one.
+    private func dated(_ request: URLRequest) async -> (Int, [String: Any], Date?)? {
         guard let (data, response) = try? await transport.send(request), response.url == request.url,
             data.count <= 8_388_608
         else { return nil }
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return (response.statusCode, object ?? [:])
+        return (
+            response.statusCode, object ?? [:],
+            response.value(forHTTPHeaderField: "Date").flatMap(GitHubWrite.httpDate)
+        )
     }
 
     private func form(_ path: String, _ fields: [(String, String)]) -> URLRequest {
@@ -564,20 +572,20 @@ actor GitHubWriteAccess {
 
     /// Check the stored grant against GitHub now: same person, same repository, still installed
     /// with both write permissions. Returns the credential only when every check passes.
-    private func verified(_ id: UUID) async -> (GitHubWriteStatus, GitHubWriteGrant?) {
-        guard var grant = grant(id) else { return (.reconnect, nil) }
-        guard grant.clientID == config.clientID else { return (.reconnect, nil) }
+    private func verified(_ id: UUID) async -> (GitHubWriteStatus, GitHubWriteGrant?, clock: Date?) {
+        guard var grant = grant(id) else { return (.reconnect, nil, nil) }
+        guard grant.clientID == config.clientID else { return (.reconnect, nil, nil) }
         var renewed = false
         if let expires = grant.expires, expires.timeIntervalSince(now()) < 300 {
             guard let fresh = await refresh(id) else {
-                return (self.grant(id) == nil || grant.refresh == nil ? .reconnect : .unavailable, nil)
+                return (self.grant(id) == nil || grant.refresh == nil ? .reconnect : .unavailable, nil, nil)
             }
             grant = fresh
             renewed = true
         }
         while true {
-            guard let (status, me) = await send(read("/user", token: grant.access)) else {
-                return (.unavailable, nil)
+            guard let (status, me, clock) = await dated(read("/user", token: grant.access)) else {
+                return (.unavailable, nil, nil)
             }
             var refused = status == 401
             var result = Coverage.unauthorized
@@ -588,12 +596,12 @@ actor GitHubWriteAccess {
                 else {
                     try? vault.remove(key(id))
                     await revoke([grant.access, grant.refresh])
-                    return (.reconnect, nil)
+                    return (.reconnect, nil, nil)
                 }
                 result = await coverage(grant.repo, token: grant.access)
                 refused = result == .unauthorized
             } else if !refused {
-                return (.unavailable, nil)
+                return (.unavailable, nil, nil)
             }
             if refused {
                 // One refresh, in case the token alone ended early. Otherwise the sign-in is over.
@@ -603,17 +611,17 @@ actor GitHubWriteAccess {
                     continue
                 }
                 if self.grant(id) != nil, renewed || grant.refresh == nil { try? vault.remove(key(id)) }
-                return (self.grant(id) == nil ? .reconnect : .unavailable, nil)
+                return (self.grant(id) == nil ? .reconnect : .unavailable, nil, nil)
             }
             switch result {
             case .covered(_, let repoID):
                 // A repository deleted and recreated under the same name is a different place.
-                guard repoID == grant.repoID else { return (.notInstalled, nil) }
+                guard repoID == grant.repoID else { return (.notInstalled, nil, nil) }
                 // Disconnected while checking.
-                guard self.grant(id) != nil else { return (.reconnect, nil) }
-                return (.ready, grant)
-            case .status(let status): return (status, nil)
-            case .unauthorized: return (.unavailable, nil)
+                guard self.grant(id) != nil else { return (.reconnect, nil, nil) }
+                return (.ready, grant, clock)
+            case .status(let status): return (status, nil, nil)
+            case .unauthorized: return (.unavailable, nil, nil)
             }
         }
     }
@@ -628,12 +636,12 @@ actor GitHubWriteAccess {
         guard identity.provider == GitHubWrite.provider, let stored = grant(identity.account),
             stored.owner == owner,
             Self.same(stored.login, identity.login), Self.same(stored.repo, destination),
-            case (.ready, let grant?) = await verified(identity.account), grant.owner == owner
+            case (.ready, let grant?, let clock) = await verified(identity.account), grant.owner == owner
         else { return nil }
         return WriteLease(
             identity: WriteProposal.Identity(
                 account: grant.id, provider: GitHubWrite.provider, login: grant.login),
-            destinations: [grant.repo], secret: WriteSecret(grant.access))
+            destinations: [grant.repo], secret: WriteSecret(grant.access), clock: clock)
     }
 
     // MARK: Disconnect
@@ -900,6 +908,12 @@ extension GitHubWriteAccess {
     }()
 }
 
+extension Store {
+    /// The workspace GitHub publishing acts for: the signed-in ChatGPT workspace, and none once
+    /// signed out, even though the saved workspace keeps its owner.
+    var publisher: UUID? { accountStatus == .signedOut ? nil : state.owner }
+}
+
 extension WriteCapability {
     /// Real publishing exists only in a build with its own registration, and never in the demo.
     @MainActor static func github(
@@ -907,8 +921,6 @@ extension WriteCapability {
         owner: @escaping () -> UUID?
     ) -> WriteCapability? {
         guard !demo, let access else { return nil }
-        // Sign-ins GitHub did not confirm revoking are tried again at launch.
-        Task { await access.settle() }
         let capability = WriteCapability(
             authorizer: GitHubWriteAuthorizer(access, owner: owner), transport: transport)
         capability.permits = { $0.publishes($1) }

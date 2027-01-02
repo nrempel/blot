@@ -107,7 +107,8 @@ import Foundation
 
     static func granted() -> Gate {
         let gate = Gate()
-        gate.lease = WriteLease(identity: me, destinations: [repo], secret: WriteSecret(secret))
+        // The authorizer saw GitHub's clock while checking access, just before sending.
+        gate.lease = WriteLease(identity: me, destinations: [repo], secret: WriteSecret(secret), clock: start)
         return gate
     }
 
@@ -369,47 +370,86 @@ import Foundation
         let mine =
             #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-8","created_at":""#
             + created + #"","user":{"login":"finn-example"},"body":"Confirmed on iOS.\r\nThanks.\n"}"#
-        // The first read only asks GitHub what time it is.
         wire.replies = [
-            .status(200, "[]"),
             .status(200, "[" + Array(repeating: other, count: 100).joined(separator: ",") + "]"),
             .status(200, "[" + mine + "]"),
         ]
         let before = wire.requests.count
         await desk.reconcile(note)
-        assert(desk.proposal(note)!.phase == .completed && wire.requests.count == before + 3)
-        assert(wire.requests[before].url!.query == "per_page=1")
+        assert(desk.proposal(note)!.phase == .completed && wire.requests.count == before + 2)
         assert(desk.proposal(note)!.receipt?.url.fragment == "issuecomment-8")
         assert(wire.requests.last!.url!.query!.contains("page=2"))
     }
 
-    /// A phone set ten minutes fast, or slow, neither hides a delivered comment nor allows a second one.
+    /// The phone's clock is never compared with GitHub's. Set fast, slow, or moved after sending,
+    /// it neither hides a delivered comment nor turns an older one into the result.
     static func fastClock() async {
         let row = { (id: Int, date: String, body: String) in
             #"{"html_url":"https://github.com/example-studio/checkout/issues/12#issuecomment-"#
                 + String(id) + #"","created_at":""# + date
                 + #"","user":{"login":"finn-example"},"body":""# + body + #""}"#
         }
-        for wrong in [600.0, -600.0, 86_400.0] {
+        let same = "Confirmed on iOS.\\nThanks."
+        // An identical comment from eleven seconds before the attempt, and the one GitHub created.
+        let older = row(3, "2029-12-31T23:59:49Z", same)
+        let delivered = row(8, "2030-01-01T00:00:01Z", same)
+        // (phone's error when sending, how far the phone's clock moves before the check)
+        for (wrong, moved) in [
+            (600.0, 3600.0), (-600.0, 3600.0), (86_400.0, 60.0), (0.0, 30 * 86_400.0), (0.0, -7200.0),
+        ] {
             let box = Box()
             let wire = Wire()
             let desk = desk(box, wire, granted())
-            // GitHub's clock reads `start` when the phone's reads `start + wrong`.
             desk.now = { start.addingTimeInterval(wrong) }
-            wire.clock = { [weak desk] in (desk?.now() ?? start).addingTimeInterval(-wrong) }
+            wire.clock = { start }
             let id = comment(in: box)
             wire.replies = [.fail(.timedOut)]
             await desk.approve(id, revision: desk.proposal(id)!.revision)
-            assert(desk.proposal(id)!.phase == .unconfirmed && wire.posts.count == 1)
-            // Long after the attempt, GitHub lists the comment it created one second in.
-            desk.now = { start.addingTimeInterval(wrong + 3600) }
-            let delivered = row(8, "2030-01-01T00:00:01Z", "Confirmed on iOS.\\nThanks.")
-            wire.replies = [.status(200, "[]"), .status(200, "[" + delivered + "]")]
+            var item = desk.proposal(id)!
+            // GitHub's time from the access check is kept with the attempt.
+            assert(item.phase == .unconfirmed && item.placed == start && wire.posts.count == 1)
+            desk.now = { start.addingTimeInterval(wrong + moved) }
+            wire.clock = { start.addingTimeInterval(3600) }
+            // Only the older look-alike exists: not the result, and never “not sent”.
+            wire.replies = [.status(200, "[" + older + "]")]
             await desk.reconcile(id)
-            let item = desk.proposal(id)!
+            item = desk.proposal(id)!
+            assert(item.phase == .unconfirmed && item.receipt == nil)
+            wire.replies = [.status(200, "[" + older + "," + delivered + "]")]
+            await desk.reconcile(id)
+            item = desk.proposal(id)!
             assert(item.phase == .completed && item.receipt?.url.fragment == "issuecomment-8")
             // The query's lower bound is GitHub's time of the attempt, not the phone's.
             assert(wire.requests.last!.url!.query!.contains("since=2029-12-31T23:59:50Z"))
+            assert(wire.posts.count == 1)
+        }
+
+        // A lease without GitHub's time falls back to the phone as a stopwatch against GitHub's
+        // clock at the check, and only for a short while and only forwards.
+        for (waited, settles) in [(60.0, true), (3600.0, false), (-60.0, false)] {
+            let box = Box()
+            let wire = Wire()
+            let gate = Gate()
+            gate.lease = WriteLease(identity: me, destinations: [repo], secret: WriteSecret(secret))
+            let desk = desk(box, wire, gate)
+            desk.now = { start.addingTimeInterval(600) }
+            let id = comment(in: box)
+            wire.replies = [.fail(.timedOut)]
+            await desk.approve(id, revision: desk.proposal(id)!.revision)
+            assert(desk.proposal(id)!.placed == nil)
+            desk.now = { start.addingTimeInterval(600 + waited) }
+            wire.clock = { start.addingTimeInterval(waited) }
+            // The first read only asks GitHub what time it is.
+            wire.replies = [.status(200, "[]"), .status(200, "[" + older + "," + delivered + "]")]
+            let before = wire.requests.count
+            await desk.reconcile(id)
+            let item = desk.proposal(id)!
+            if settles {
+                assert(item.phase == .completed && item.receipt?.url.fragment == "issuecomment-8")
+                assert(wire.requests[before].url!.query == "per_page=1")
+            } else {
+                assert(item.phase == .unconfirmed && item.note?.contains("can’t tell when") == true)
+            }
             assert(wire.posts.count == 1)
         }
 
@@ -422,18 +462,13 @@ import Foundation
         wire.replies = [.fail(.timedOut)]
         await desk.approve(id, revision: desk.proposal(id)!.revision)
         desk.now = { start.addingTimeInterval(7 * 86_400) }
-        let same = "Confirmed on iOS.\\nThanks."
         for (body, words) in [
             ("", "no matching comment"),
-            // The same text from before the attempt is an older comment.
-            (row(3, "2029-12-31T23:59:49Z", same), "no matching comment"),
+            (older, "no matching comment"),
             (row(3, "2030-01-01T00:00:01Z", "Different"), "no matching comment"),
-            (
-                row(8, "2030-01-01T00:00:01Z", same) + "," + row(9, "2030-01-01T00:00:02Z", same),
-                "More than one"
-            ),
+            (delivered + "," + row(9, "2030-01-01T00:00:02Z", same), "More than one"),
         ] {
-            wire.replies = [.status(200, "[]"), .status(200, "[" + body + "]")]
+            wire.replies = [.status(200, "[" + body + "]")]
             await desk.reconcile(id)
             let item = desk.proposal(id)!
             assert(item.phase == .unconfirmed && item.receipt == nil && item.note?.contains(words) == true)
@@ -445,7 +480,7 @@ import Foundation
         }
         // An answer without GitHub's clock cannot place the attempt. It settles nothing.
         wire.dated = false
-        wire.replies = [.status(200, "[]"), .status(200, "[" + row(8, "2030-01-01T00:00:01Z", same) + "]")]
+        wire.replies = [.status(200, "[" + delivered + "]")]
         await desk.reconcile(id)
         assert(desk.proposal(id)!.phase == .unconfirmed && wire.posts.count == 1)
         // A generic adapter that reports nothing found is treated the same way.
@@ -467,7 +502,7 @@ import Foundation
                 inner.outcome(sealed, status: status, body: body)
             }
             func find(
-                _ sealed: WriteProposal.Sealed, since: Date, now: Date, lease: WriteLease,
+                _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
                 transport: WriteTransport
             ) async throws -> WriteSearch { .absent }
         }
@@ -692,7 +727,11 @@ import Foundation
                 } catch { fatalError() }
             }
         }
-        for text in ["Thanks 👩‍💻 ❤️ 🇨🇦", "Línea\n\tcódigo — “ok”", "日本語のコメント"] {
+        do {
+            try note.validate(target: place, content: ["body": "1\u{FE0F}x"])
+            fatalError("Expected rejection")
+        } catch {}
+        for text in ["Thanks 👩‍💻 ❤️ 🇨🇦", "Step 1️⃣ then #️⃣ and *️⃣", "Línea\n\tcódigo — “ok”", "日本語のコメント"] {
             try! note.validate(target: place, content: ["body": text])
             try! pull.validate(target: branches, content: ["title": "Fine", "body": text])
         }
