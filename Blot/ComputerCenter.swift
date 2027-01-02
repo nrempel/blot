@@ -188,6 +188,12 @@ struct ComputerSetup: Identifiable, Equatable {
         loaded = true
         for task in openTasks {
             _ = update(task.id) {
+                // Finished work keeps its final status and evidence. Only its owed deletion is named.
+                if $0.settled {
+                    $0.note =
+                        "Stopped. OpenAI’s session isn’t deleted yet, and the API key was deleted from this iPhone. Connect the key again to delete it, or check your API account."
+                    return
+                }
                 $0.state = .paused
                 $0.actions = []
                 $0.note =
