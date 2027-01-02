@@ -195,7 +195,7 @@ What the documentation means for the design:
 
 - **Each run is a new session.** An existing session would keep history, but OpenAI deletes a hosted sandbox after an hour without activity and does not document what a later turn gets. A new session per run is the documented path for a hosted environment.
 - **Delivered is not done.** An invocation with status `completed` only means the session accepted its input. Blot judges the run from the session’s newest root turn and its final answer, exactly as for a single task. `queued`, `failed`, `skipped` and any status Blot does not know never read as no change.
-- **No dollar total per job.** The live session reported `consumed: null`, so Blot cannot add up what a job has cost and does not claim to limit it. Instead, each run’s session is given its own spend limit (about $5), which OpenAI applies on a best-effort basis, and a job starts at most three runs a day in its time zone. **Run now** first reads OpenAI’s log, counts toward the three, and always leaves one place for that day’s scheduled run, seen or not. Blot cannot stop OpenAI’s clock from starting a run, and it schedules at most one a day. The sheet tells the person to set a spend limit for the project at platform.openai.com, which is the hard ceiling.
+- **No dollar total per job.** The live session reported `consumed: null`, so Blot cannot add up what a job has cost. Existing jobs have no guaranteed per-run spending limit. **Run now** first reads OpenAI’s log, counts toward three runs a day in the job’s time zone, and always leaves one place for that day’s scheduled run, seen or not. Blot cannot stop OpenAI’s clock from starting a run.
 - **Change detection is the agent’s claim.** The request carries the last result Blot showed, labelled as data. The agent is asked to end with `Changed: yes` or `Changed: no`. Only an explicit no from a completed run with nothing under “Couldn’t check” is logged quietly, as “No changes reported”. A missing or unclear line, a new gap, a failure or a missing run is never logged as no change. A wrong “no” from the model would still hide a change.
 - **Every site still needs approval.** OpenAI asks before each new origin in each session, and automatic review does not remove that. A scheduled run that opens the browser waits as **Needs you** until the person allows the site. To let a run finish unattended, scheduled runs also get the `web_search` tool and are told to prefer it. This is a change from a single task, which has the browser only.
 - **No idempotent create is documented.** The job is saved as sent before the request leaves. After a lost response Blot lists automations and adopts exactly one whose `metadata.request_id` matches. The list documents no metadata filter, so the match is made on the phone.
@@ -206,7 +206,7 @@ What the documentation means for the design:
 
 When iCloud sync removes a channel that another device deleted, a job this iPhone holds there moves to the first remaining channel as Needs you. Blot then sends `DELETE /v1/agents/automations/{id}`, or `POST …/pause` if that fails, and the job says which happened until it is deleted.
 
-Not built: changing the time of a saved job (delete and create again), one-time jobs, schedules created by the agent with the `automations` tool, a job that continues one session, and a per-channel choice of which alerts to receive.
+Not built: changing the time of a saved job, one-time jobs, schedules created by the agent with the `automations` tool, and a job that continues one session.
 
 ## Public GitHub history
 

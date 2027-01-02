@@ -406,10 +406,19 @@ private func checkScheduleModel() {
     result.testServer = nil
     store.state.channels[0].computerTasks = [result]
     let channel = store.state.channels[0].id
-    live.offer(result.id)
+    store.state.channels[0].draft = "Unrelated draft"
+    live.offer(result.id, draft: store.state.channels[0].draft)
+    demand(
+        live.setup?.mode == .repeatOnce && store.state.channels[0].draft == "Unrelated draft",
+        "composer repeat leaves an unrelated draft alone")
     demand(
         live.scheduling == nil && live.setup?.prompt == result.prompt && live.setup?.channel == channel,
         "live repeat opens one-time consent in the original channel")
+    live.setup = nil
+    live.offer(result.id)
+    demand(
+        live.setup?.mode == .repeatOnce && live.setup?.prompt == result.prompt,
+        "card repeat asks for confirmation of the original task")
     let stale = ScheduleDraft(task: result.id, channel: channel, prompt: result.prompt)
     let daily = ScheduleTime(hour: 9, minute: 0, weekdays: [], timezone: "UTC")!
     demand(

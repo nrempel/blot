@@ -6,7 +6,7 @@
 
 | | What Blot does |
 | --- | --- |
-| **Your plan** | Sending requires explicit authorization to use an eligible ChatGPT plan. [Auto](#send-and-steer) picks a model and effort for each request, or you can choose a model per channel. Blot pauses at usage limits. Chat never falls back to an API key. |
+| **Your plan** | Sending requires explicit authorization to use an eligible ChatGPT plan. The sign-in sheet summarizes what is sent; **Settings → Privacy** lists the details. [Auto](#send-and-steer) picks a model and effort for each request, or you can choose a model per channel. Blot pauses at usage limits. Chat never falls back to an API key. |
 | **Your data** | History and drafts stay on your iPhone by default, and credentials stay in Keychain. Requests go directly to the providers you use, with the context and evidence you enable. Sharing across channels is off by default. Optional [iCloud sync](sync.md) excludes sign-in. |
 | **Your time** | Choose per-channel alerts and set quiet hours. [Checks on return](#check-for-changes-when-you-return) distinguish “no changes” from “couldn’t check.” Reminders bring you back to a request; they don’t act for you. An eligible foreground-started response can ask iOS for continued processing, but iOS can refuse or stop it. |
 | **Your documents** | Choose **Keep this updated** to [keep a document in a channel](#keep-a-document-updated). Updates happen while Blot is open. Each dated version links to its sources, and Blot doesn’t overwrite text you edited without asking. |
@@ -18,7 +18,7 @@
 | **No account** | Draft across channels, [reuse a private brief](#reuse-a-brief), or try the [fictional personal tour](install.md#run-locally). In **Needs you**, review a boiler service appointment without changing your calendar. In your own workspace, preview public commits and pull requests, watch an OpenAI Docs excerpt for changes on return, or select PDF pages. |
 | **iPhone permissions** | [Dictate a draft](#dictate-a-draft) using on-device recognition, attach a photo after reviewing it, preview Calendar events, or set local reminders. Photo attachments are downscaled with location metadata removed. The Share extension requires an [App Group](install.md#install-it-yourself). |
 | **Eligible ChatGPT plan** | Stream replies, run independent reviews, steer individual workers, read [public web pages](#read-a-public-web-page) with per-channel permission, or include [Calendar and Reminders](#bring-context) with explicit access. Replies can include source links and distinguish partial coverage from missing results. |
-| **Your own OpenAI API key** | Send a read-only web task to an [OpenAI-hosted computer and browser](providers.md#use-a-computer-through-the-agents-api). OpenAI bills your API account, not your ChatGPT plan. Site approval is for one task; Blot can’t inspect or block every click after you allow a site. Read-only [background connectors](providers.md#connected-servers-in-hosted-jobs) require separate opt-in and sign-in, and a job uses them only when you choose them for that task. New [computer schedules](#repeat-a-computer-task-on-a-schedule) are unavailable. |
+| **Your own OpenAI API key** | Send a read-only web task to an [OpenAI-hosted computer and browser](providers.md#use-a-computer-through-the-agents-api). Chat uses your ChatGPT plan. Browser tasks are extra and are paid through your own OpenAI account. Site approval is for one task; Blot can’t inspect or block every click after you allow a site. Read-only [background connectors](providers.md#connected-servers-in-hosted-jobs) require separate opt-in and sign-in, and a job uses them only when you choose them for that task. New [computer schedules](#repeat-a-computer-task-on-a-schedule) are unavailable. |
 | **Developer experiments** | With a Debug build and your own paired computer, [review two public pages](../Host/README.md#review-two-pages-in-separate-channels), [choose a screen](../Host/README.md#choose-a-screen), or [schedule one public read](../Host/README.md#schedule-one-public-read). This is distinct from hosted scheduled jobs. [Cited web search](device-checks.md#optional-cited-search-check) has a private Simulator check. |
 
 ## Development status
@@ -133,7 +133,15 @@ OpenAI’s ChatGPT-plan catalog does not document reasoning support per model. I
 
 **Stop without sending.** Tap **Stop** on the **Working** row to keep both the partial answer and your unsent draft. Expand **Stopped → How this was made** for the usage note. Scroll up to read without following new text, then tap **Jump to latest** to follow again.
 
-**Keep going when I close Blot (optional API key).** When you have saved your own OpenAI API key for hosted computer work, **+ → More → Keep going when I close Blot** (once you’ve written a task) and the expanded action on a running task card let you hand a read-only task to OpenAI’s Agents API while Blot is closed. Nothing about this appears without a saved key. Each handoff shows a consent sheet stating what is sent (task text only by default, with an opt-in choice to include the transcript so far), who receives it (OpenAI and your API project), who pays (your API key, billed per use), and the per-run spend cap. Canceling keeps your draft. While the task runs on OpenAI, the card reads **Working · on OpenAI · your API key**; any write or consequential action returns as **Needs you** for inline review. In **Settings → Connections → Advanced → OpenAI API key**, an off-by-default **Always keep going** switch lets iOS hand unfinished backgrounded tasks to OpenAI when iOS is about to stop them; it never triggers on ChatGPT plan limits or pauses, and ordinary chat stays on Sign in with ChatGPT.
+**Use a computer.** Choose **+ → Use a computer…** and type or edit the request. You can start with an empty composer. Tap **How it works and what is shared** to see what goes to OpenAI, who pays, the limits of read-only browsing and the best-effort cost limit before you decide.
+
+**Set up (3 steps)** or **Settings → Connections → Advanced → Add API key** walks you through creating a restricted key at OpenAI, setting a monthly spending limit and pasting the key. Step 1 lists the three permissions to choose. Copying them is optional. Blot stores the key only in this iPhone’s Keychain. With the key saved, review your request and billing, then choose **Start on OpenAI’s computer**. **Key and account** shows the organization, project and option to delete the key.
+
+**Review the site.** Check the address before choosing **Allow for this task** or **Deny**. Access covers the whole task. Blot asks the browser only to read but can’t block each click on an allowed site. **Allow once** for a connected server still covers just one read.
+
+**Check the answer.** Computer and Keep going cards show who pays even when paused or finished. The cost appears when OpenAI reports it. Open **How this was made** for the last 12 saved browser steps and sources. A screenshot shows the step named in its caption, not necessarily the final result. Check web content before acting. **Delete from OpenAI** asks for confirmation and keeps the answer and any files Blot can save here. **Remove card** removes the local card and its saved files, not the session on OpenAI.
+
+**Keep going when I close Blot (optional API key).** With a key saved, write a task and choose **+ → More → Keep going when I close Blot**, or use the expanded action on a running task. Review the task text, optional transcript, recipient, billing and per-run limit before continuing. Canceling keeps your draft. Any write or consequential action returns as **Needs you** for inline review. **Settings → Connections → Advanced → Always keep going** lets OpenAI finish long tasks when you leave Blot. It’s off by default and never triggers on ChatGPT plan limits or pauses.
 
 **Weigh both answers.** After the main answer and independent review finish, tap **Weigh both answers** under the request. Read both excerpts, then edit the question to say what matters most to you. **Prepare draft** attaches the two answers in order. **Save draft and prepare** sets aside your current plain draft first. Review and send when ready. This starts a new request on your plan.
 
@@ -414,7 +422,7 @@ A new sign-in is used by no channel. Open the account and tap each channel that 
 
 This needs two optional things first: an OpenAI API key added from **Use a computer…**, and a server signed in under **Settings → Connections**. It has not been checked against OpenAI’s live service.
 
-Open the account under **Settings → Connections** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in your own OpenAI API project. The one on your iPhone stays there.
+Open the account under **Settings → Connections** and turn on **Use in background jobs**. Blot shows where the sign-in will be stored, who keeps it fresh and the exact read-only tools a job may call. Choose **Continue in browser** and sign in to the same account again. That second sign-in goes to a vault in the project tied to your key in your OpenAI account. The one on your iPhone stays there.
 
 Nothing uses it yet. When you start a task from **Use a computer…**, choose the server under **Let this task read from**. The card then says which server the task can read from.
 
@@ -424,7 +432,7 @@ Tap **Turn off…** to delete the sign-in from OpenAI’s vault and ask the serv
 
 **New schedules are unavailable.** OpenAI doesn’t support the [per-run spending limit](providers.md#scheduled-jobs-through-agents-api-automations) Blot requires. This doesn’t affect reminders.
 
-To repeat a finished request, choose **Run once…** on its card or **+ → Run last computer task once…**. Review the request, cost and permissions in **Use a computer**. Nothing runs unless you choose **Start on OpenAI’s computer**. This uses your own API key, not your ChatGPT plan. It doesn’t create a schedule.
+To repeat a finished request, choose **Run once…** on its card or **+ → Run last computer task once…**. In **Use a computer**, edit the original request if needed and review the cost and permissions. Your draft in the conversation stays untouched. Nothing runs unless you choose **Start on OpenAI’s computer**. This uses your own API key, not your ChatGPT plan. It doesn’t create a schedule.
 
 ### If you already have a job
 

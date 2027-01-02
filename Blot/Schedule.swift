@@ -739,6 +739,7 @@ struct ScheduleDraft: Identifiable, Equatable {
     let task: UUID
     let channel: UUID
     let prompt: String
+    var initialText: String? = nil
 }
 
 extension Channel {
@@ -799,11 +800,14 @@ extension ComputerCenter {
             && (!testServer || !jobs.contains { $0.prompt == task.prompt })
     }
 
-    func offer(_ id: UUID) {
+    func offer(_ id: UUID, draft: String? = nil) {
         guard let place = locate(id), let task = task(id), canRepeat(task), let store else { return }
         let channel = store.state.channels[place.channel].id
         if testServer {
-            scheduling = ScheduleDraft(task: id, channel: channel, prompt: task.prompt)
+            let text = draft?.trimmingCharacters(in: .whitespacesAndNewlines)
+            scheduling = ScheduleDraft(
+                task: id, channel: channel, prompt: task.prompt,
+                initialText: text?.isEmpty == false ? text : nil)
         } else {
             load()
             setup = ComputerSetup(prompt: task.prompt, channel: channel, mode: .repeatOnce)

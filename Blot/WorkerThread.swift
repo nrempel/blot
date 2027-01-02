@@ -595,20 +595,22 @@ struct WorkProvenance: View {
 }
 
 struct ResultText: View {
-    let worker: Worker
+    var worker: Worker? = nil
     let text: String
     var reviewed: [Evidence]? = nil
 
     var body: some View {
         Group {
-            if let web = worker.webAnswer, text == web.plain {
+            if let web = worker?.webAnswer, text == web.plain {
                 Text(web.cited).tint(.blue)
-            } else if worker.phase == .running || worker.repo == nil {
-                Text(text)
-            } else {
+            } else if let worker, worker.phase != .running, worker.repo != nil {
                 let review = worker.citations(in: text, reviewing: reviewed)
                 Text(review.text)
                 CitationWarning(review: review)
+            } else if worker == nil {
+                Text(ComputerTask.formattedAnswer(text))
+            } else {
+                Text(text)
             }
         }.lineSpacing(3).textSelection(.enabled)
     }

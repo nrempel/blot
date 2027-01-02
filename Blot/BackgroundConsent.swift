@@ -116,11 +116,11 @@ struct BackgroundSection: View {
         if link != nil { return "" }
         if !keyed {
             return
-                "Off. Hosted jobs run on your own OpenAI API account, so this needs your API key first. Add it from Use a computer…"
+                "Off. Background jobs are paid through your own OpenAI account, so this needs your OpenAI key first. Add it from Use a computer…"
         }
         if tools.isEmpty { return "Off. This server has no read-only tools to offer a job." }
         return
-            "Off. Turning this on signs in a second time and stores that sign-in in the vault of your own OpenAI API project, where OpenAI keeps it fresh. You review the details first."
+            "Off. Turning this on signs in a second time and stores that sign-in in the vault of your own OpenAI account, where OpenAI keeps it fresh. You review the details first."
     }
 
     private func remove() {
@@ -160,7 +160,7 @@ struct BackgroundLeftoverRows: View {
     var body: some View {
         Text(
             link.phase == .on
-                ? "Made with a different OpenAI API key or project, so jobs with this key can’t use it."
+                ? "Made with a different OpenAI key or account, so jobs with this key can’t use it."
                 : link.phase == .starting
                     ? "Turning this on didn’t finish. OpenAI may hold part of it."
                     : "Off, but OpenAI didn’t confirm the vault is gone."
@@ -180,7 +180,7 @@ struct BackgroundLeftoverRows: View {
         }
         .disabled(busy || access == nil)
         Text(
-            "Forgetting only clears this iPhone. Delete the vault yourself under Vaults in your OpenAI API account."
+            "Forgetting only clears this iPhone. Delete the vault yourself under Vaults in your OpenAI account."
         ).font(.footnote).foregroundStyle(.secondary)
         if let notice { Text(notice).foregroundStyle(.secondary) }
     }
@@ -220,7 +220,7 @@ struct BackgroundConsent: View {
         Form {
             Section {
                 Text(
-                    "Blot signs in to \(host) a second time, in the browser. That second sign-in goes straight to the credential vault of your own OpenAI API project and nowhere else. The sign-in on this iPhone stays here."
+                    "Blot signs in to \(host) a second time, in the browser. That second sign-in goes straight to the credential vault of your own OpenAI account and nowhere else. The sign-in on this iPhone stays here."
                 )
                 Text(
                     "OpenAI stores it, refreshes it when it expires, and connects to \(host) itself when a hosted task you choose runs, including while Blot is closed."
@@ -235,7 +235,7 @@ struct BackgroundConsent: View {
                 LabeledContent(
                     "Stored in",
                     value: "OpenAI vault"
-                        + (access.organization.map { " · " + $0 } ?? " · your API project"))
+                        + (access.organization.map { " · " + $0 } ?? " · your OpenAI account"))
                 LabeledContent("Kept fresh by", value: "OpenAI")
             }
             Section {

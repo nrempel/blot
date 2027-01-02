@@ -149,15 +149,12 @@ struct Assignment: View {
                     + " Sending again uses your plan. Instructions and any attached text will be copied. Choose earlier answers and GitHub changes again if needed."
             )
         }
-        .confirmationDialog("Delete this request?", isPresented: $deleting, titleVisibility: .visible) {
-            Button("Delete request", role: .destructive) {
-                _ = store.erase(.request(turn.id), in: store.channel.id)
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(
+        .confirmDeletion(
+            "Delete this request?", isPresented: $deleting, action: "Delete request",
+            message:
                 "This stops its tasks and linked requests, and removes its answers, evidence, reply drafts and reminder from this iPhone. Other messages, saved brief entries, preferences and data already sent to services remain."
-            )
+        ) {
+            _ = store.erase(.request(turn.id), in: store.channel.id)
         }
         .alert("Fictional evidence", isPresented: $example) {
             Button("Done") {}

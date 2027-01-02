@@ -6,7 +6,12 @@ enum SettingsChecks {
         let plan = ConsentProposal.chatGPTPlan(includesWebSearch: false)
         let searchPlan = ConsentProposal.chatGPTPlan(includesWebSearch: true)
         assert(plan.title == "Use your ChatGPT plan?" && plan.primaryAction == "Continue with ChatGPT")
-        assert(plan.whatIsSent.contains("doesn’t send your draft") && !plan.whatIsSent.contains("web search"))
+        let sent = plan.whatIsSent
+        assert(sent.contains("until you send a message") && !sent.contains("web search"))
+        assert(!sent.contains("brief") && !sent.contains("evidence"))
+        assert(ConsentProposal.everythingSent(includesWebSearch: false).contains("shared brief entries"))
+        assert(plan.whoPays.hasSuffix("Nothing extra to pay."))
+        assert(plan.accounts == ConsentProposal.twoAccounts && searchPlan.accounts == plan.accounts)
         assert(plan.toWhom == "OpenAI." && plan.whoPays.contains("eligible ChatGPT plan"))
         assert(
             searchPlan.whatIsSent.contains("search question")
