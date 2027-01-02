@@ -29,7 +29,7 @@ struct Conversation: View {
     @State var importing = false
     @State var selectionID: UUID?
     @State var searchConsent: SearchConsent?
-    @State var afterAdd: (() -> Void)?
+    @State var draftSelection: TextSelection?
     @State private var selectedBrowser: ReadStops?
     @State var browserControls: SnapshotJob?
     @State private var selectedDirection: (UUID, TaskChoice.Action)?
@@ -318,7 +318,6 @@ struct Conversation: View {
                 freshRepo = nil
                 router.present(.source(continuing: repo))
             }
-        case .shared(nil): finishAdd()
         default: break
         }
         router.advance()
@@ -336,12 +335,12 @@ struct Conversation: View {
         case .computer(let setup):
             if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
         case .computerSchedule(let draft): ScheduleSheetHost(draft: draft)
+        case .composerActions(let group): composerActions(group)
         case .channels, .returnReview: EmptyView()
         case .consent(let search):
             consentContent(search)
         case .docsWatch(let watch): docsWatch(watch)
         case .document(let choice): DocumentImport(choice: choice)
-        case .documentation: DocumentationPicker(channel: channel.id, owner: store.state.owner)
         case .draftReview(let review): DraftReviewSheet(review: store.draftReview ?? review)
         case .followUpDraft(let review): FollowUpDraftSheet(review: review)
         case .format(let request): FormatReviewSheet(request: request) { skippedFormat = request }
@@ -368,7 +367,7 @@ struct Conversation: View {
         case .role(let change): RoleChangeSheet(change: change) { skippedRole = change }
         case .savedQuestion(let choice):
             SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
-        case .shared(let item): ShareReview(item: item) { addActions }
+        case .shared(let item): ShareReview(item: item)
         case .source(let repo, let alert): sourceReview(continuing: repo, alert: alert)
         case .camera, .voice: EmptyView()
         case .weekly(let proposal): WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
@@ -585,7 +584,7 @@ struct Conversation: View {
 
     private func dismissChannelPresentations() {
         focused = false
-        afterAdd = nil
+        draftSelection = nil
         attentionTarget = nil
         freshRepo = nil
         selectionID = nil
@@ -900,6 +899,7 @@ struct Conversation: View {
     private func start(_ draft: String) {
         guard channel.emptyComposer else { return }
         store.draft = draft
+        draftSelection = TextSelection(insertionPoint: draft.endIndex)
         focused = true
     }
 

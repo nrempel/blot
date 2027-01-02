@@ -107,7 +107,7 @@ final class Dictation: ObservableObject {
     }
 
     enum Page: Equatable, Identifiable {
-        case introduction, blocked
+        case introduction
         var id: Self { self }
     }
 
@@ -121,6 +121,9 @@ final class Dictation: ObservableObject {
     @Published private(set) var enabled: Bool
     @Published var page: Page?
     @Published var issue: String?
+    @Published private(set) var microphoneBlocked = false
+    @Published private(set) var emptyStops = 0
+    @Published private(set) var completedStops = 0
     var active: Bool { phase != .idle }
 
     private let service: any DictationService
@@ -148,6 +151,7 @@ final class Dictation: ObservableObject {
     /// The microphone button. The first tap only explains dictation.
     func toggle(_ composer: Composer) {
         issue = nil
+        microphoneBlocked = false
         switch phase {
         case .idle:
             self.composer = composer
@@ -199,7 +203,8 @@ final class Dictation: ObservableObject {
             guard run == id else { return }
             guard access == .granted else {
                 end()
-                page = .blocked
+                microphoneBlocked = true
+                issue = "Microphone is off for Blot. You can keep typing."
                 return
             }
             guard composer.read().sameDestination(as: spot) else { return cancel() }
@@ -240,15 +245,20 @@ final class Dictation: ObservableObject {
         let patience = patience
         Task {
             try? await Task.sleep(for: patience)
-            if run == id { cancel() }
+            completeStop(in: id, timedOut: true)
         }
         Task {
             await service.finish()
-            guard run == id else { return }
-            let heard = !transcript.text.isEmpty
-            end()
-            if !heard { issue = "No words were recognized. Your draft is unchanged." }
+            completeStop(in: id, timedOut: false)
         }
+    }
+
+    private func completeStop(in id: UUID, timedOut: Bool) {
+        guard run == id else { return }
+        let heard = !transcript.text.isEmpty
+        if timedOut { service.cancel() }
+        end()
+        if heard { completedStops += 1 } else { emptyStops += 1 }
     }
 
     /// Check after every composer change, including Send and a channel switch.

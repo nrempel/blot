@@ -92,9 +92,11 @@ final class FakeResponsesUITests: XCTestCase {
 
     @MainActor private func startPair(_ app: XCUIApplication) {
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let independent = app.buttons["Add independent review"]
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 8))
-        tap(independent, in: app)
+        XCTAssertTrue(independent.waitForExistence(timeout: 8))
+        independent.tap()
         XCTAssertTrue(app.buttons["Answer + independent review · 2 requests"].waitForExistence(timeout: 8))
         send("Compare the launch plan", in: app)
     }
@@ -432,8 +434,13 @@ final class FakeResponsesUITests: XCTestCase {
         revealStarter(sort, in: app)
         capture("general-starters" + suffix, in: app)
         sort.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draft(app).value as? String, "Help me sort out this week. ")
         XCTAssertFalse(app.buttons["Plan a trip"].exists)
+        XCTAssertFalse(status(", Working,", in: app).exists)
+        draft(app).typeText("Start with Monday")
+        XCTAssertEqual(draft(app).value as? String, "Help me sort out this week. Start with Monday")
+        capture("general-starter-draft" + suffix, in: app)
         app.buttons["channels"].tap()
         app.buttons["New channel"].tap()
         let role = app.descendants(matching: .any).matching(identifier: "new-channel-role").firstMatch
@@ -452,8 +459,13 @@ final class FakeResponsesUITests: XCTestCase {
         revealStarter(reminder, in: app)
         capture("channel-starters" + suffix, in: app)
         reminder.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draft(app).value as? String, "Remind me about ")
         XCTAssertFalse(app.buttons["Help me plan…"].exists)
+        XCTAssertFalse(status(", Working,", in: app).exists)
+        draft(app).typeText("the boiler")
+        XCTAssertEqual(draft(app).value as? String, "Remind me about the boiler")
+        capture("channel-starter-draft" + suffix, in: app)
     }
 
     @MainActor private func revealStarter(_ starter: XCUIElement, in app: XCUIApplication) {

@@ -183,11 +183,11 @@ extension BlotUITests {
         composer.tap()
         composer.typeText("First thought")
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR identifier == %@", "Set draft aside", "set-aside")
         ).firstMatch
-        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 8))
-        if !save.exists || !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.waitForExistence(timeout: 8))
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))

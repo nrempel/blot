@@ -246,18 +246,20 @@ extension BlotUITests {
         let add = app.buttons["composer-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         add.tap()
-        reveal(app.buttons["Public GitHub"])
+        let useComputer = app.buttons["use-computer"]
+        keep("Add-connected-empty", after: useComputer)
+        app.buttons["More"].tap()
         let background = app.buttons["keep-going-composer"]
-        keep("Add-connected-empty", after: app.buttons["Public GitHub"])
         XCTAssertFalse(background.exists)
-        app.buttons["Done"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         draft.tap()
         draft.typeText("Check opening hours")
         add.tap()
-        reveal(background)
+        XCTAssertTrue(useComputer.waitForExistence(timeout: 5))
+        app.buttons["More"].tap()
         keep("Add-connected-draft", after: background)
-        app.buttons["Done"].tap()
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
         openAdvanced()
         let remove = app.buttons["Remove key"]
         reveal(remove)
@@ -275,6 +277,10 @@ extension BlotUITests {
         app.terminate()
         app.launch()
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
+        add.tap()
+        XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        XCTAssertFalse(useComputer.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
         openAdvanced()
         reveal(addKey)
         XCTAssertFalse(saved.exists)

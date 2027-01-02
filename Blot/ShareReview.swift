@@ -1,8 +1,7 @@
 import SwiftUI
 
-struct ShareReview<Add: View>: View {
-    let item: SharedItem?
-    @ViewBuilder let add: () -> Add
+struct ShareReview: View {
+    let item: SharedItem
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State private var destination: Channel?
@@ -10,27 +9,17 @@ struct ShareReview<Add: View>: View {
     @State private var problem: String?
 
     private var saving: DraftToSave? {
-        guard let destination, let question = item?.question, destination.draft != question else {
+        guard let destination, let question = item.question, destination.draft != question else {
             return nil
         }
         return destination.draftToSave(owner: store.state.owner)
     }
 
     var body: some View {
-        NavigationStack {
-            if let item {
-                sharedItem(item)
-            } else {
-                Form { add() }
-                    .navigationTitle("Add").navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                    }
-            }
-        }
+        NavigationStack { sharedItem }
     }
 
-    private func sharedItem(_ item: SharedItem) -> some View {
+    private var sharedItem: some View {
         Form {
             if let question = item.question {
                 Section("Your question") {
@@ -103,7 +92,6 @@ struct ShareReview<Add: View>: View {
     }
 
     private func finish(_ channel: Channel?) {
-        guard let item else { return }
         do {
             try store.reviewShare(item, destination: channel, saving: channel == nil ? nil : saving)
             dismiss()
