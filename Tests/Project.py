@@ -307,3 +307,17 @@ with tempfile.TemporaryDirectory() as directory:
             assert launcher["verify_session"](["simctl"], udid, bundle, connection_only=True) == fresh
         assert not list((root / "tmp").iterdir())
 print("Custom simulator product identifiers, private milestone filtering and cleanup passed")
+
+conversation_src = Path("Blot/Conversation.swift").read_text()
+sheet_modifiers = len(re.findall(r"\.(?:sheet|fullScreenCover|fileImporter)\(", conversation_src))
+assert sheet_modifiers <= 8, (
+    f"Conversation.swift has {sheet_modifiers} sheet/cover/importer modifiers; "
+    "keep presentations consolidated via Router or erase deep modifier chains with AnyView "
+    "to avoid SwiftUI type-metadata stack overflows on iOS launch"
+)
+root_modifiers = len(re.findall(r"\.(?:sheet|fullScreenCover|fileImporter|alert|onChange)\(", conversation_src))
+assert root_modifiers <= 28, (
+    f"Conversation.swift has {root_modifiers} stacked presentation/onChange modifiers; "
+    "split views or erase deep modifier chains with AnyView to avoid SwiftUI type-metadata stack overflows on iOS launch"
+)
+print("Conversation modifier-chain depth guard passed")
