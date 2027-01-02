@@ -10,10 +10,16 @@ struct ComputerKeychain: ComputerKeys {
     var testServer = false
 
     private var query: [String: Any] {
-        [
+        var account = slot.key
+        #if DEBUG
+            if testServer, let id = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init) {
+                account += "." + id.uuidString
+            }
+        #endif
+        return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: "com.nrempel.blot.agents-api" + (testServer ? ".test-server" : ""),
-            kSecAttrAccount as String: slot.key,
+            kSecAttrAccount as String: account,
             kSecAttrSynchronizable as String: false,
         ]
     }
