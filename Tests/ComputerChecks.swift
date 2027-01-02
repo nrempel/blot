@@ -922,6 +922,40 @@ private func checkComputerLiveFindings() async {
     holder.computerTasks = [unconfirmed.current]
     demand(holder.openComputerTasks.count == 1, "and still counts as open")
     demand(settledOwing?.note.contains("isn’t deleted yet") == true, "the card says the session remains")
+    // On a stream that stays open and silent, the follower still gets to the deletion.
+    let hushed = ScriptedAgents()
+    hushed.silence(true)
+    var wiped = false
+    // The work is still running on the first reads, so it ends while the stream is open.
+    var looks = 0
+    hushed.answer { sent in
+        switch (sent.method, sent.path) {
+        case ("POST", "/v1/agents/sessions/asess_1/events"): return AgentsResponse(status: 202)
+        case ("GET", "/v1/agents/sessions/asess_1/turns"):
+            return json(["data": [["id": "turn_1", "status": looks < 3 ? "in_progress" : "cancelled"]]])
+        case ("GET", "/v1/agents/sessions/asess_1"):
+            looks += 1
+            if wiped { return json(["error": ["code": "not_found_error"]], status: 404) }
+            return json(live(looks < 3 ? "in_progress" : "idle"))
+        case ("DELETE", "/v1/agents/sessions/asess_1"):
+            wiped = true
+            return json(["id": "asess_1", "object": "agent.session.deleted", "deleted": true])
+        default: return json(none)
+        }
+    }
+    var pending = seed()
+    pending.state = .paused
+    pending.stopUnconfirmed = true
+    let quietOwing = TaskBox(pending)
+    let lateRunner = ComputerRunner(
+        api: AgentsAPI(key: testKey, transport: hushed), files: MemoryFiles(),
+        update: { _, change in quietOwing.update(change) },
+        pause: { _ in try? await Task.sleep(for: .milliseconds(1)) })
+    let quietFollow = Task { await lateRunner.follow(quietOwing.current.id) }
+    for _ in 0..<3000 where !wiped { try? await Task.sleep(for: .milliseconds(2)) }
+    demand(wiped, "a silent open stream does not hold up an owed deletion")
+    await quietFollow.value
+    demand(quietOwing.current.remote == .deleted, "and the follower ends once it is deleted")
     // A single read, as a background refresh makes, is enough. No follower is needed.
     await runner(late, unconfirmed).reconcile(unconfirmed.current.id)
     demand(erased, "a stop that lands late still deletes the session")
