@@ -151,7 +151,7 @@ The probe used `curl` on Linux with the request bodies Blot builds, at revision 
 - The run’s session reported `spend_control: {limit: null, consumed: null}` and token usage only (about 21,000 tokens). There was no dollar figure.
 - The run’s answer ended with `Changed: no` and Blot’s rule read it as unchanged.
 
-The probe ran before the limit per run was added to the target, so that field has not been sent to OpenAI. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
+The probe ran before the limit per run was added to the target, so that field was not in the probe. A later Simulator run at `171d29a` reported that OpenAI refused this field on the target. While OpenAI refuses it, Blot creates no scheduled job. Still unverified: runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
 
 A job reuses the key, client and environment of [Use a computer](#use-a-computer-through-the-agents-api). It is offered only on a finished result with an answer, so the first success always comes before the schedule.
 
@@ -163,7 +163,7 @@ A job reuses the key, client and environment of [Use a computer](#use-a-computer
 | Pause and resume | `POST …/pause` and `POST …/resume`. | Change or stop a schedule |
 | Delete | `DELETE /v1/agents/automations/{id}`. | Change or stop a schedule |
 | Carry the last result forward | `POST /v1/agents/automations/{id}` with the whole `target`, after a run reports a change. | Change or stop a schedule |
-| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target and it has not been sent to OpenAI. Blot never sends a schedule without it: after a `400` no job is created, the sheet says why and stays open to change and send again. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
+| Limit one run | `target.spend_control.limit` in US cents (500 by default, the same as a single task) when the schedule is created or its target is updated. The documentation lists no such field on a target, and a Simulator run at `171d29a` reported that OpenAI refused it. Blot never sends a schedule without it: after a `400` no job is created, the sheet says why and stays open to change and send again. For a run still in progress when Blot sees it, also `POST /v1/agents/sessions/{id}` with `spend_control.limit`. | Set a session budget (the target field is undocumented) |
 
 What the documentation means for the design:
 

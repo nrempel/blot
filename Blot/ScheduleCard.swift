@@ -98,6 +98,26 @@ private struct JobCard: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
                 }.font(.subheadline).accessibilityIdentifier("job-log")
             }
+            if confirmingDelete {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(
+                        unreachable
+                            ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your API account."
+                            : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
+                    ).font(.footnote)
+                    Button("Delete the schedule on OpenAI", role: .destructive) {
+                        confirmingDelete = false
+                        run { await computers.deleteJob(job.id) }
+                    }.accessibilityIdentifier("job-delete")
+                    if unreachable {
+                        Button("Remove from this iPhone only", role: .destructive) {
+                            confirmingDelete = false
+                            run { await computers.deleteJob(job.id, force: true) }
+                        }
+                    }
+                    Button("Cancel") { confirmingDelete = false }
+                }.font(.subheadline).buttonStyle(.borderless).disabled(busy)
+            }
             HStack(spacing: 16) {
                 if !unreachable {
                     Button("Run now") { run { await computers.runNow(job.id) } }
@@ -131,22 +151,6 @@ private struct JobCard: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 14))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("job-card")
-        .confirmationDialog("Delete this job?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete the schedule on OpenAI", role: .destructive) {
-                run { await computers.deleteJob(job.id) }
-            }.accessibilityIdentifier("job-delete")
-            if unreachable {
-                Button("Remove from this iPhone only", role: .destructive) {
-                    run { await computers.deleteJob(job.id, force: true) }
-                }
-            }
-        } message: {
-            Text(
-                unreachable
-                    ? "Blot can’t reach this schedule now. If you remove it from this iPhone only, it may keep running on OpenAI and costing money until you delete it in your API account."
-                    : "No more runs will start. A run already in progress keeps its own card and Stop. Results already shown stay."
-            )
-        }
     }
 }
 

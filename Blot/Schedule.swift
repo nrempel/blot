@@ -358,7 +358,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
     mutating func merge(_ list: [AutomationInvocation], complete: Bool, paused: Bool, now: Date = .now)
         -> ScheduleAlert?
     {
-        var alert: ScheduleAlert?
+        var notice: ScheduleAlert?
         for entry in list.sorted(by: { $0.created < $1.created }) {
             let known = receipts.first { $0.id == entry.id }
             if known == nil, let horizon, entry.created <= horizon { continue }
@@ -389,7 +389,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
                 receipt.note = reason.note
                 if reason.paused, cause != "delivery:" + (entry.code ?? "") {
                     cause = "delivery:" + (entry.code ?? "")
-                    alert = .needsYou
+                    notice = .needsYou
                 }
             default:
                 // A status added later is never read as no change.
@@ -434,7 +434,7 @@ struct ComputerSchedule: Codable, Equatable, Identifiable, Sendable {
             if !dropped.id.hasPrefix("missed-") { horizon = max(horizon ?? dropped.started, dropped.started) }
         }
         checked = now
-        return alert
+        return notice
     }
 }
 
@@ -745,13 +745,13 @@ extension ComputerCenter {
     /// Called whenever a scheduled run’s task changes. No request is made here.
     func absorbRun(_ task: ComputerTask) {
         guard let id = task.schedule else { return }
-        var alert: ScheduleAlert?
+        var notice: ScheduleAlert?
         var settled = false
         updateJob(id) { job in
-            alert = job.absorb(task)
+            notice = job.absorb(task)
             settled = job.receipts.first { $0.task == task.id }?.settled == true
         }
-        if let alert { self.alert(alert, job: id) }
+        if let notice { alert(notice, job: id) }
         if settled { Task { await self.tidy(id) } }
     }
 
@@ -1059,13 +1059,13 @@ extension ComputerCenter {
             let remote = try await runner.api.schedule(automation)
             let page = try await runner.api.invocations(automation)
             active = remote.status == "active"
-            var alert: ScheduleAlert?
+            var notice: ScheduleAlert?
             updateJob(id) { job in
                 job.stale = nil
                 job.hold = active ? nil : remote.reason != nil ? .openai : .user
-                alert = job.merge(page.list, complete: page.complete, paused: !active)
+                notice = job.merge(page.list, complete: page.complete, paused: !active)
             }
-            if let alert { self.alert(alert, job: id) }
+            if let notice { alert(notice, job: id) }
             adopt(id)
         } catch let failure as ComputerFailure {
             updateJob(id) { job in

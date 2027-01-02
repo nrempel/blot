@@ -534,7 +534,7 @@ Live probe (2027-01-01, by the maintainer’s session, not this one): `curl` on 
 Unverified:
 
 - Runs started by the clock and daylight saving time, failed and skipped runs, the target update after a changed result, vaults, the Simulator interface and notifications.
-- `spend_control` inside a target. It is not in the documentation and was added after the probe. If OpenAI answers `400`, no job can be created until that is resolved, because Blot never schedules runs without the limit.
+- `spend_control` inside a target. It is not in the documentation and was added after the probe. A later Simulator run at `171d29a` reported that OpenAI refused this field on the target. Blot never schedules runs without the limit, so while OpenAI refuses it no job can be created against OpenAI: the sheet says why and stays open.
 - Token usage on receipts. The probe saw it, but this session did not see where OpenAI reports it, so Blot does not read it.
 - Whether a restricted key with the three listed permissions may create automations. The probe’s run used Blot’s body with `web_search` beside `computer_use` and completed.
 - Whether the agent reliably writes the `Changed:` line, and how often its “no” is wrong.
