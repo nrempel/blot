@@ -3,6 +3,8 @@
 *Status: **research & decision document (docs-only; nothing here is implemented or enabled).***  
 *Checked date: **2027-01-01** · Sources: official provider documentation (OpenAI, Apple, Microsoft, Google, GitHub, Anthropic, SpaceXSI/xAI, Agent Skills specification) and existing Blot architecture docs ([ARCHITECTURE.md](../../ARCHITECTURE.md), [docs/connectors-plan.md](../connectors-plan.md), [docs/research/grok.md](grok.md), [docs/research/duet.md](duet.md), [docs/research/platform-2027.md](platform-2027.md)).*
 
+*Follow-up: [event-triggers.md](event-triggers.md) narrows section 1 to a recommended first set and records the one implemented piece, the Run a Blot Routine App Intent.*
+
 ## Evidence Labels Used in This Document
 
 - **Verified:** Directly observed in official primary-source documentation checked on **2027-01-01** (linked inline).
