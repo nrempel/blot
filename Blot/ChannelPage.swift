@@ -6,8 +6,10 @@ struct Details: View {
     @Binding var historyRequest: Revisit?
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var github: GitHubConnections
     @Environment(\.dismiss) private var dismiss
     @State private var source = false
+    @State private var connectGitHub = false
     @State private var signOut = false
     @State private var erasureChannel: UUID?
     @State private var clear = false
@@ -207,7 +209,9 @@ struct Details: View {
                     source = true
                 }.disabled(store.channel.target != nil || store.channel.parallelReview == true)
                 if let repo = store.channel.repo,
-                    store.channel.onReturn != nil || store.channel.nextReview(for: repo, now: .now) != nil
+                    store.channel.onReturn != nil
+                        || (github.account(for: store.channel.id) == nil
+                            && store.channel.nextReview(for: repo, now: .now) != nil)
                 {
                     NavigationLink {
                         ReturnCheckSettings(channel: store.channel.id, repo: repo)
@@ -322,6 +326,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            GitHubAccountsSection(connecting: $connectGitHub)
             SyncSettingsRow()
             localStorage
         }
@@ -333,6 +338,7 @@ struct Details: View {
         }
         .toolbar { Button("Done") { dismiss() } }
         .sheet(isPresented: $source) { SourceReview(channel: store.channel, owner: store.state.owner) }
+        .sheet(isPresented: $connectGitHub) { GitHubConnect(channel: nil, reconnecting: nil) }
         .alert("Rename channel", isPresented: $rename) {
             TextField("Name", text: $newName)
             Button("Save") {

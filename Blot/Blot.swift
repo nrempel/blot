@@ -6,20 +6,21 @@ import SwiftUI
 struct BlotApp: App {
     @UIApplicationDelegateAdaptor(ReminderDelegate.self) private var reminders
     @StateObject private var hub = IntentCoordinator.shared.hub
+    @StateObject private var github = GitHubConnections.app()
     @StateObject private var sync = SyncController()
     @Environment(\.scenePhase) private var phase
     @State private var presented = false
 
     var body: some Scene {
         let workspace = hub
+        let connections = github
         return WindowGroup {
             let store = hub.current
             Group {
                 if store.historyAvailable {
                     Conversation().id(store.account.slot)
-                        .environmentObject(hub).environmentObject(store).environmentObject(reminders).tint(
-                            .primary
-                        )
+                        .environmentObject(hub).environmentObject(store).environmentObject(reminders)
+                        .environmentObject(github).tint(.primary)
                         .preferredColorScheme(
                             store.tour && ProcessInfo.processInfo.arguments.contains("--dark-tour")
                                 ? .dark : nil
@@ -43,6 +44,9 @@ struct BlotApp: App {
                         .onChange(of: store.state.selected) { _, _ in
                             if phase == .active { store.checkOnReturn() }
                         }
+                        .onChange(of: GitHubConnections.scope(store), initial: true) { _, _ in
+                            github.follow(store)
+                        }
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
@@ -52,6 +56,10 @@ struct BlotApp: App {
                         }
                         .onChange(of: phase, initial: true) { _, value in
                             if value == .active {
+                                // Retry an unreadable list or an unfinished disconnect after unlock.
+                                github.reload()
+                                github.tidy()
+                                github.follow(store)
                                 let returning = store.wasInBackground
                                 store.enterForeground()
                                 if returning { store.checkOnReturn(includingOtherChannels: true) }
@@ -74,7 +82,7 @@ struct BlotApp: App {
             .environmentObject(sync).task(id: store.account.slot) { sync.attach(store) }
         }
         .backgroundTask(.appRefresh(PublicRefresh.identifier)) {
-            await PublicRefresh.run(workspace)
+            await PublicRefresh.run(workspace, github: connections)
         }
     }
 }
@@ -154,37 +162,16 @@ private struct IntentScene: ViewModifier {
         } catch { store.issue = error.localizedDescription }
     }
 
-    static func run(_ workspace: WorkspaceHub) async {
+    static func run(_ workspace: WorkspaceHub, github: GitHubConnections) async {
         let store = workspace.current
         guard store.historyAvailable else { return }
+        // A cold background wake has no view yet. Bound channels must still be skipped.
+        github.follow(store)
         defer { if workspace.current === store { schedule(store) } }
         await store.refreshPublicHistory(available: {
             workspace.current === store && UIApplication.shared.isProtectedDataAvailable
                 && UIApplication.shared.backgroundRefreshStatus == .available
                 && UIApplication.shared.applicationState == .background
         })
-    }
-}
-
-private struct HistoryRecovery: View {
-    let hub: WorkspaceHub
-    @State private var failed = false
-
-    var body: some View {
-        ContentUnavailableView {
-            Label("History unavailable", systemImage: "lock.doc")
-        } description: {
-            Text(
-                "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced."
-            )
-        } actions: {
-            Button("Try again") { failed = !hub.reopenHistory() }
-                .buttonStyle(.bordered).tint(.primary)
-        }
-        .alert("Still unable to open history", isPresented: $failed) {
-            Button("OK") {}
-        } message: {
-            Text("Keep Blot installed to preserve the files. Restart your iPhone and try again.")
-        }
     }
 }

@@ -131,7 +131,8 @@ extension Conversation {
     }
 
     var composer: some View {
-        let proposal = declined[channel.id] == nil ? store.publicQuestion : nil
+        let proposal =
+            declined[channel.id] == nil && github.account(for: channel.id) == nil ? store.publicQuestion : nil
         let request = store.formatRequest()
         let format = request == skippedFormat ? nil : request
         let additions = store.questionAdditions
@@ -140,7 +141,7 @@ extension Conversation {
         let role: RoleChange? = store.roleChange.flatMap { $0 == skippedRole ? nil : $0 }
         let weekly = store.weeklyStart().flatMap { $0 == skippedWeekly ? nil : $0 }
         let reminder = store.recurringRevisit ?? store.tourRoutine
-        let schedule = channel.timingProposal()
+        let schedule = store.timingOffer(channel.timingProposal())
         let answerToStop = channel.composerStopAnswer
         let stop = channel.requestsStop
         let plan = channel.followUpReview
@@ -168,7 +169,10 @@ extension Conversation {
                 )
             }
             if let schedule {
-                if case .once = schedule.action {
+                if case .unavailable = schedule {
+                    return ("calendar.badge.exclamationmark", "See why this check can’t run here")
+                }
+                if case .once = schedule.proposal.action {
                     return ("calendar.badge.clock", "Review one-time public check")
                 }
                 return ("calendar.badge.clock", "Review automatic checks")
@@ -541,9 +545,13 @@ extension Conversation {
                     } else if let proposal = reminder {
                         focused = false
                         router.present(.recurring(proposal))
-                    } else if let proposal = schedule {
+                    } else if let offer = schedule {
                         focused = false
-                        timing = proposal
+                        switch offer {
+                        case .review(let proposal): timing = proposal
+                        // Explain it here. The draft is never sent to ChatGPT as a question.
+                        case .unavailable: checkRefusal = offer
+                        }
                     } else if let proposal {
                         focused = false
                         questionReview = proposal
@@ -572,6 +580,22 @@ extension Conversation {
                     Button("Cancel", role: .cancel) {}
                 } message: { review in
                     Text(verbatim: review.explanation)
+                }
+                .alert(
+                    "This check can’t run here",
+                    isPresented: Binding(
+                        get: { checkRefusal != nil }, set: { if !$0 { checkRefusal = nil } }
+                    ), presenting: checkRefusal
+                ) { offer in
+                    Button("Change source or dates") {
+                        // Keep the unchecked dates of the refused check, however old.
+                        router.present(.source(continuing: offer.continuing))
+                    }
+                    Button("Dismiss check", role: .cancel) {}
+                } message: { offer in
+                    if case .unavailable(_, let reason) = offer {
+                        Text(reason + " Nothing was sent to GitHub or ChatGPT. Your draft is unchanged.")
+                    }
                 }
                 .alert(
                     timing?.prompt ?? "Automatic checks",

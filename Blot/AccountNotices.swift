@@ -164,3 +164,26 @@ struct PlanNotice: View {
         }
     }
 }
+
+struct HistoryRecovery: View {
+    let hub: WorkspaceHub
+    @State private var failed = false
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("History unavailable", systemImage: "lock.doc")
+        } description: {
+            Text(
+                "Blot couldn’t read your conversations. Unlock this iPhone and try again. Your saved files won’t be replaced."
+            )
+        } actions: {
+            Button("Try again") { failed = !hub.reopenHistory() }
+                .buttonStyle(.bordered).tint(.primary)
+        }
+        .alert("Still unable to open history", isPresented: $failed) {
+            Button("OK") {}
+        } message: {
+            Text("Keep Blot installed to preserve the files. Restart your iPhone and try again.")
+        }
+    }
+}

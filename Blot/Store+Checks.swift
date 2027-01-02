@@ -363,7 +363,9 @@ extension Store {
             guard let permission = origin.onReturn, permission.background == true,
                 permission.onAppReturn == true, permission.owner == state.owner,
                 permission.repo == origin.repo, origin.archived != true, origin.repositoryCheck == nil,
-                origin.target == nil, !origin.includeSource, origin.parallelReview != true
+                origin.target == nil, !origin.includeSource, origin.parallelReview != true,
+                // A bound channel is never read anonymously. Skip it so the others keep their turn.
+                !usesPrivateGitHub(origin.id)
             else { return false }
             return origin.nextReview(for: permission.repo, now: now) != nil
         }.min { ($0.onReturn?.next ?? .distantPast) < ($1.onReturn?.next ?? .distantPast) }
@@ -731,6 +733,8 @@ extension Store {
         read: @escaping PublicHistory.Read
     ) throws {
         let background = automatic?.background == true
+        // These reads are anonymous. A channel bound to a GitHub account never falls back to them.
+        if let refusal = anonymousCheckRefusal(in: destination) { throw Problem(refusal) }
         guard !locked, !tour, !testingDrafts, !identityMismatch, !away || background,
             !background || automatic?.permission.background == true,
             let index = state.channels.firstIndex(where: { $0.id == destination }),

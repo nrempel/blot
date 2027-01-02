@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct Conversation: View {
     @EnvironmentObject var store: Store
+    @EnvironmentObject var github: GitHubConnections
     @EnvironmentObject private var reminders: ReminderDelegate
     @StateObject var login = Login()
     @ObservedObject private var intents = IntentCoordinator.shared
@@ -12,6 +13,7 @@ struct Conversation: View {
     @State private var returnChoice: (ReturnReview, ReturnReview.Selection)?
     @State private var attentionTarget: AttentionItem.Target?
     @State var timing: CheckTiming?
+    @State var checkRefusal: Store.TimingOffer?
     @State var questionReview: PublicQuestion?
     @State var separateQuestions = [QuestionAddition]()
     @State var skippedWeekly: WeeklyStart?
@@ -555,7 +557,8 @@ struct Conversation: View {
     // sign-in or dismiss an approval. Keep the ID until navigation is free.
     private var readyReminder: ReminderTap? {
         guard let id = reminders.navigation.ready, !store.tour, !store.sourceTour, !router.busy,
-            timing == nil, questionReview == nil, searchConsent == nil, !importing, !store.readingFile,
+            timing == nil, checkRefusal == nil, questionReview == nil, searchConsent == nil, !importing,
+            !store.readingFile,
             !login.busy, !consent, !welcomingPlan, !resume,
             store.direction == nil, store.pendingReview == nil, store.draftReview == nil, store.issue == nil
         else { return nil }
