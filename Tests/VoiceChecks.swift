@@ -27,11 +27,14 @@ import Foundation
 
     let turn = UUID()
     engine.commitUserUtterance(" \n", turnID: turn)
-    assert(engine.turnID == nil)
+    assert(engine.turnID == nil && engine.latestUtterance.isEmpty)
     engine.receivePartialTranscript("Tell me")
     assert(engine.partialTranscript == "Tell me")
+    engine.discardPartialTranscript()
+    assert(engine.partialTranscript.isEmpty && engine.state == .listening)
     engine.commitUserUtterance("Tell me a joke.", turnID: turn)
     assert(engine.state == .thinking && engine.partialTranscript.isEmpty)
+    assert(engine.latestUtterance == "Tell me a joke.")
     assert(engine.receiveAssistantDelta("First.", turnID: turn).isEmpty)
     assert(engine.receiveAssistantDelta(" And more", turnID: turn) == ["First."])
     assert(engine.state == .speaking && engine.latestReply == "First. And more")
@@ -70,6 +73,7 @@ import Foundation
     assert(engine.state == .paused(.permissionDenied(canOpenSettings: true)))
     engine.end()
     assert(engine.state == .idle && engine.partialTranscript.isEmpty && engine.latestReply.isEmpty)
+    assert(engine.latestUtterance.isEmpty)
 
     var channel = Channel(name: "Voice")
     channel.draft = "Keep this typed draft."
@@ -99,9 +103,36 @@ import Foundation
     assert(restored.turns[0].prompt == prompt && restored.turns[0].ordinaryAnswer?.answer == reply)
     assert(route.resolve(in: restored)?.instructions == [prompt])
     assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: restored))
+    checkVoiceChannelApprovals()
     try await checkVoiceCorrection()
     checkArchivedVoice()
     print("Voice conversation checks passed.")
+}
+
+private func checkVoiceChannelApprovals() {
+    var channel = Channel(name: "Voice approvals")
+    var publication = WriteProposal(
+        channel: channel.id, adapter: "github.issue-comment",
+        identity: .init(account: UUID(), provider: "GitHub", login: "example"),
+        target: ["repo": "example/studio", "number": "1"], content: ["body": "Draft"])
+    channel.writes = [publication]
+    assert(VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    publication.phase = .unconfirmed
+    channel.writes = [publication]
+    assert(VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    publication.phase = .completed
+    channel.writes = [publication]
+    assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+
+    var task = ComputerTask(prompt: "Read a page")
+    channel.computerTasks = [task]
+    assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    task.apply(.requiresAction([ComputerAction(id: "site", kind: .origin, origin: "https://example.org")]))
+    channel.computerTasks = [task]
+    assert(channel.turns.isEmpty && VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
+    task.apply(.turnCancelled("turn"))
+    channel.computerTasks = [task]
+    assert(!VoiceSafetyPolicy.requiresOnScreenReview(in: channel))
 }
 
 @MainActor private func checkArchivedVoice() {

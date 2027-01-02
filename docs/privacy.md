@@ -2,7 +2,7 @@
 
 ## Voice conversations
 
-Blot asks for microphone access when you tap **Start voice**. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
+Blot asks for microphone access when you tap the waveform beside the composer. Apple’s on-device recognition and speech playback process audio on the iPhone. Blot does not save or send microphone recordings, and there is no cloud recognition fallback. iOS may download language assets to enable on-device recognition. Blot sends recognized words as ordinary text turns, with the same authorized channel context as typed chat, under your ChatGPT plan. The full text transcript stays in the channel’s local history. Voice mode pauses when Blot leaves the foreground. You can turn off microphone access in iOS Settings.
 
 ## Shortcuts and iPhone Search
 

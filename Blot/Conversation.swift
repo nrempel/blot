@@ -218,7 +218,10 @@ struct Conversation: View {
         navigation
             .computerSetup(signedOut ? nil : store.computers, router: router)
             .sheet(
-                item: Binding(get: { router.sheet }, set: { if $0 == nil { closeSheet() } }),
+                item: Binding(
+                    get: { router.cover == nil ? router.sheet : nil },
+                    set: { if $0 == nil, router.cover == nil { closeSheet() } }
+                ),
                 onDismiss: finishSheet
             ) { sheet in
                 content(of: sheet).onAppear { router.appeared(sheet.id) }
@@ -250,28 +253,14 @@ struct Conversation: View {
                     }
                 }
             }
-            .fullScreenCover(isPresented: $router.camera) {
-                CameraCapture { bytes in
-                    router.camera = false
-                    guard let id = selectionID else { return }
-                    selectionID = nil
-                    guard let bytes else {
-                        store.cancelFileSelection(id)
-                        return
-                    }
-                    Task {
-                        if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
-                            if channel.passage != nil { router.present(.attachment) }
-                        }
-                    }
-                }
-                .ignoresSafeArea()
-                .onDisappear {
-                    if let id = selectionID {
-                        selectionID = nil
-                        store.cancelFileSelection(id)
-                    }
-                }
+            .fullScreenCover(
+                item: Binding(
+                    get: { router.cover },
+                    set: { if $0 == nil, router.cover != nil { router.dismiss() } }
+                ),
+                onDismiss: finishSheet
+            ) { cover in
+                coverContent(cover).onAppear { router.coverAppeared(cover.id) }
             }
             .onChange(of: searchConsent?.id) { _, _ in
                 if let searchConsent { router.present(.consent(searchConsent)) }
@@ -378,7 +367,7 @@ struct Conversation: View {
             SavedQuestionReview(choice: choice) { separateQuestions = choice.options }
         case .shared(let item): ShareReview(item: item) { addActions }
         case .source(let repo, let alert): sourceReview(continuing: repo, alert: alert)
-        case .voice(let id): VoiceConversationSheet(channelID: id)
+        case .camera, .voice: EmptyView()
         case .weekly(let proposal): WeeklyStartReview(proposal: proposal) { skippedWeekly = proposal }
         }
     }
