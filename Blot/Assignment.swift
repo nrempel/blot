@@ -362,6 +362,11 @@ struct Assignment: View {
 
     private var actionsMenu: some View {
         Menu {
+            if let worker = turn.ordinaryAnswer {
+                NavigationLink(value: Route.worker(route(for: worker))) {
+                    Label("Open thread", systemImage: "arrow.turn.down.right")
+                }
+            }
             ForEach(turn.workers) { worker in
                 if turn.workers.count > 1 {
                     Section(worker.title) { workerActions(worker) }
