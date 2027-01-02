@@ -2300,6 +2300,17 @@ Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsi
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
 
+## Living documents (first slice)
+
+A channel can keep a document made from a finished answer ([design](living-documents.md)). New code is in `Blot/LivingDocument.swift` (Foundation only) and `Blot/LivingDocumentView.swift`. Existing files change by one stored property on `Channel`, one request method and one settle call in `Store`, and four lines that place the views. Documents are stored as an optional `Channel.documents` array in the existing JSON archive, so an archive written before this change loads unchanged and needs no version bump. The design's SwiftData model is not used.
+
+An update is one ordinary request in the open channel on the Sign in with ChatGPT route. It is never sent when `canRequest` is false, never uses the optional API key, and is not available in the tour. The on-open routine starts at most one due document, only while Blot is active. The reply is untrusted text: only `http` and `https` links become links, and a reply cannot replace text the person edited or restore a section they removed without their choice.
+
+- Verified with `scripts/test.sh` on Linux (`Tests/LivingDocumentChecks.swift`): splitting an answer into sections and links, rejecting non-web links, append-only dated versions, no-change receipts that keep the version and keep checked time separate from updated time, the Added, Changed and Removed list, the person's edits, additions and removals surviving an update with the differing update held as Needs you, accepting and declining a held update, restore as a new version, failed, partial, stopped and removed requests never becoming Ready, a version or a check, the routine's due rule, Markdown export, loading a pre-document single-file archive, saving and reloading documents through the paged archive and through `Store`, per-channel isolation, and no request while signed out. Strict `swift-format` lint passes.
+- Verified by CI only: the unsigned `xcodebuild build-for-testing` on the pull request. See the pull request for the run.
+- Unverified: every screen in a simulator or on a device (layout, Dynamic Type, dark mode, VoiceOver order), a real update against ChatGPT including how well the model keeps headings and replies `NO CHANGE`, the on-open routine firing on a real foreground, and a refresh that is interrupted by backgrounding. No UI test or screenshot exists yet.
+- Not built: the inline suggestion under an answer, a compact transcript receipt, sidebar Needs you and Since you left entries for documents, deterministic local pre-checks before a model request, per-section "Couldn't check", PDF export, CloudKit, and the Agents API scheduled route. The `agentsAPIScheduled` case is reserved and nothing selects it. Against the current [Sign in with ChatGPT preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), the plan route still has no background mode, so unattended updates stay out of scope for this route.
+
 ## Suggest a channel name on device and start a new task from the Action Button
 
 Added an optional **Suggest a name and shorter role** button to New channel. It uses only Apple's on-device `SystemLanguageModel.default` behind `canImport(FoundationModels)` and an availability check, and is absent otherwise. Output is treated as untrusted: trimmed, length-limited, rejected when it repeats an existing channel name or echoes the role, and applied only on tap. Added a **New Task** App Intent and shortcut that opens the last selected channel with the composer focused, keeps the existing draft and sends nothing; it refuses when that channel is archived or missing. New Task also closes an open voice conversation, which stops the microphone and speech through the sheet's existing teardown; turns already in the channel stay. Other shortcuts still leave voice paused.
@@ -2309,8 +2320,6 @@ The Control Center control is not shipped. A `ControlWidget` needs a WidgetKit e
 Verified on Linux: `scripts/test.sh` and strict `swift format lint` for the changed sources. Portable checks covered no model, model not ready, blank and overlong roles, a thrown error, blank output, cleanup, duplicate and overlong names, echoed summaries, and new-task routing with draft preservation and archived-channel refusal. `Tests/Project.py` checks that Foundation Models is imported in one file with no Private Cloud Compute or networking reference.
 
 Unverified: the Foundation Models code path itself (generation quality, languages, refusals, availability states) on an Apple Intelligence iPhone, the suggestion button's appearance, Dynamic Type, dark mode and VoiceOver, Action Button assignment, the locked-device authentication prompt, composer focus after a cold launch from the intent, and the voice sheet actually closing with audio stopped and the composer focused when New Task runs mid-conversation (only the routing decision and the engine reset are covered by portable checks). The native build and lint are checked by CI on the pull request.
-
-
 
 ## Live Simulator retest of newly merged features (e81c64e)
 
