@@ -7,6 +7,18 @@ import Foundation
 /// One consequential action outside Blot, reviewed inline before anything is sent.
 /// The record is generic. An adapter names the fields, validates them and talks to the service.
 struct WriteProposal: Codable, Identifiable, Equatable {
+    var attentionTitle: String {
+        if phase == .unconfirmed { return "Check an unconfirmed action" }
+        #if DEBUG
+            if adapter == TourCalendarEvent().id, let title = content["title"],
+                let calendar = target["calendar"], let when = target["when"]
+            {
+                return "Add “\(title)” to the \(calendar) calendar for \(when)?"
+            }
+        #endif
+        return "Review an action"
+    }
+
     enum Phase: String, Codable {
         /// Waiting for a decision. Dismissing a review leaves it here.
         case pending
@@ -930,6 +942,10 @@ enum GitHubWrite {
         static func tour(_ tour: Bool, arguments: [String] = ProcessInfo.processInfo.arguments)
             -> WriteCapability?
         {
+            if tour, arguments.contains("--personal-tour") {
+                let event = TourCalendarEvent()
+                return WriteCapability(authorizer: TourWriteAccess(), transport: event, adapters: [event])
+            }
             if tour, arguments.contains("--handoff-tour") { return CodingHandoff.tour(arguments) }
             guard tour, arguments.contains("--write-tour"), !arguments.contains("--write-off") else {
                 return nil
@@ -937,6 +953,60 @@ enum GitHubWrite {
             return WriteCapability(
                 authorizer: TourWriteAccess(),
                 transport: TourWriteWire(silent: arguments.contains("--write-timeout")))
+        }
+    }
+
+    /// A household decision for the personal tour. It exists only in Debug and reaches no calendar.
+    struct TourCalendarEvent: WriteAdapter, WriteTransport {
+        let id = "tour.calendar-event"
+        let title = "Add a calendar event"
+        let action = "Add event"
+        let done = "Event added"
+        let targetFields = [
+            WriteField(key: "calendar", label: "Calendar"), WriteField(key: "when", label: "When"),
+        ]
+        let contentFields = [
+            WriteField(key: "title", label: "Title"),
+            WriteField(key: "notes", label: "Notes", multiline: true),
+        ]
+        private let link = URL(string: "https://calendar.example/family/boiler-service")!
+
+        func validate(target: [String: String], content: [String: String]) throws {
+            let title = content["title"] ?? ""
+            guard !title.isEmpty, title.count <= 120, !title.contains(where: \.isNewline),
+                title == title.trimmingCharacters(in: .whitespaces)
+            else { throw WriteProblem("Add a one-line title of up to 120 characters.") }
+            guard (content["notes"] ?? "").count <= 1_000 else { throw WriteProblem("Shorten the notes.") }
+        }
+
+        func destination(_ target: [String: String]) -> String { target["calendar"] ?? "" }
+
+        func effect(target: [String: String], identity: WriteProposal.Identity) -> String {
+            "Adds one event to the \(target["calendar"] ?? "") calendar. Everyone who shares it will see it."
+                + " It does not invite anyone or change other events."
+        }
+
+        func request(_ sealed: WriteProposal.Sealed, lease: WriteLease) throws -> URLRequest {
+            try validate(target: sealed.target, content: sealed.content)
+            var request = URLRequest(url: link)
+            request.httpMethod = "POST"
+            request.httpBody = try JSONEncoder().encode(["target": sealed.target, "content": sealed.content])
+            return request
+        }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            (Data(), HTTPURLResponse(url: link, statusCode: 201, httpVersion: nil, headerFields: nil)!)
+        }
+
+        func outcome(_ sealed: WriteProposal.Sealed, status: Int, body: Data) -> WriteOutcome {
+            status == 201 ? .confirmed(link) : .refused("The calendar did not add it.")
+        }
+
+        func find(
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
+            transport: WriteTransport
+        ) async throws -> WriteSearch {
+            .unclear("Demo only. Nothing was added to your calendar.", link)
         }
     }
 
