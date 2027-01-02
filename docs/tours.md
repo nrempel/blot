@@ -1,5 +1,13 @@
 # Screenshot tours
 
+Start with `--personal-tour` in Debug on an English iPhone simulator. Add `--dark-tour` for dark mode. Everything in this tour is fictional.
+
+1. Open the Lisbon trip answer to see its sources.
+2. Open Channels. **Needs you** asks whether to add the boiler service to the Family calendar.
+3. Tap the question to open Home. Check the calendar, time, account, title and notes. Choose **Edit**, **Decline** or **Add event**. The [demo receipt](screenshots/review.jpg) confirms that nothing was added to a real calendar.
+
+## Developer tour
+
 Use one English iPhone simulator per run and Debug for tests. The shared scheme runs BlotUITests. The suite checks cancellation and relaunch, dark worker routing, public source selection and domain briefs. It exports a worker thread, a targeted reply, General, suggestion, permission, commit selection, a Finance brief, a Design follow-up, the Needs you filter, a version preview, channel creation from a draft, answer selection at accessibility size and the channel switcher. A separate isolated test follows a local Safari redirect for denied consent. It never signs in or exchanges credentials. The source test uses --source-tour with an isolated BLOT_UI_TEST workspace and fictional commits. It never contacts a provider. For manual worker review use --tour and optionally --dark-tour. Use --tour --brief-tour for fictional domain examples. Use --tour --comparison-tour for two individually selected fictional answers. Use --tour --dictation-tour for fictional dictated words with the microphone off. Add --dictation-denied to see the denied permission page. A tour is complete only when all thirteen named screenshots exist.
 
 ## Everyday development

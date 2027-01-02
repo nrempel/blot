@@ -15,6 +15,12 @@ enum ChannelAlerts: String, Codable, CaseIterable, Equatable, Hashable, Sendable
         }
     }
 
+    func label(muted: Bool) -> String {
+        guard muted else { return label }
+        // The former switch muted finished results without changing the notification level.
+        return isEnabled ? "Results muted" : "Muted"
+    }
+
     func allows(kind: ProactiveAlertKind) -> Bool {
         switch self {
         case .inBlotOnly: false
@@ -510,6 +516,7 @@ struct ProactiveScheduler {
 
 /// The notification hooks proactive updates use. Checks replace them.
 struct ProactiveDesk {
+    var fictionalQuietHours = QuietHours()
     var scheduler = ProactiveScheduler()
     var reconcile: Task<Void, Never>?
     var post: (ScheduledProactiveNotification, UUID?) async throws -> Void = { notice, owner in

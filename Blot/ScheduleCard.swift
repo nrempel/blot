@@ -377,9 +377,12 @@ struct ScheduleSheet: View {
         }.font(.footnote)
         if let store = computers.store {
             Section {
-                LabeledContent("Channel alerts", value: store.channelAlerts(for: draft.channel).label)
+                let channel = store.state.channels.first { $0.id == draft.channel }
+                LabeledContent(
+                    "Channel alerts",
+                    value: store.channelAlerts(for: draft.channel).label(muted: channel?.muteResults == true))
             } footer: {
-                Text("On the channel page, open Channel options → Change alerts. Quiet hours still apply.")
+                Text("On the channel page, open Channel options → Alerts. Quiet hours still apply.")
             }
         }
         Section {

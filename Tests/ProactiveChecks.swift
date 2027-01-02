@@ -423,6 +423,16 @@ enum ProactiveChecks {
         assert(promptCount == 1)
         assert(store.channel.alerts == nil)
 
+        do {
+            try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
+                throw CocoaError(.userCancelled)
+            }
+            assertionFailure("Expected a permission request error")
+        } catch {
+            assert(error.localizedDescription == "Couldn't save. Try again.")
+        }
+        assert(store.channel.alerts == nil)
+
         // First enable requests permission once
         try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
             promptCount += 1
@@ -438,10 +448,34 @@ enum ProactiveChecks {
         }
         assert(promptCount == 2)
         assert(store.channel.alerts == .whenSomethingChanges)
+        assert(store.assignmentAlerts == .whenSomethingChanges)
+        store.testingDrafts = true
+        assert(store.channelAlerts(for: channelID) == .whenSomethingChanges)
+        assert(store.assignmentAlerts == .inBlotOnly)
+        store.testingDrafts = false
 
         // Settings persist across relaunch
-        let reloaded = Store(localFolder: dir)
+        let full = dir.appending(path: "full")
+        let archive = Archive(file: dir.appending(path: "workspace.json")) { data, url, options in
+            if FileManager.default.fileExists(atPath: full.path) { throw CocoaError(.fileWriteOutOfSpace) }
+            try data.write(to: url, options: options)
+        }
+        let reloaded = Store(localFolder: dir, localArchive: archive)
         assert(reloaded.channel.alerts == .whenSomethingChanges)
+
+        // Older builds could mute a channel without clearing its saved level.
+        store.channel.muteResults = true
+        assert(store.channelAlerts(for: channelID).label(muted: true) == "Results muted")
+        do {
+            try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
+                store.channel.alerts = .inBlotOnly
+                return true
+            }
+            assertionFailure("A change during authorization must not be overwritten")
+        } catch {
+            assert(error.localizedDescription == "This channel changed. Go back and open Alerts again.")
+        }
+        assert(store.channel.muteResults == true && store.channel.alerts == .inBlotOnly)
 
         // Turning alerts back to `.inBlotOnly` does NOT request permission and cancels
         // pending OS requests for the active owner without touching another account's requests
@@ -484,6 +518,35 @@ enum ProactiveChecks {
         assert(reloaded.reviseBrief(in: channelID, replacing: followUp, with: doneFollowUp))
         await reloaded.flushProactiveReconcile()
         assert(autoCancelled == [autoScheduled[0].identifier])
+
+        // Choosing an alert on a muted channel turns it back on and saves the choice
+        try await reloaded.setChannelAlerts(.inBlotOnly, in: channelID, muted: true) { false }
+        assert(reloaded.channelAlerts(for: channelID).label(muted: true) == "Muted")
+        assert(Store(localFolder: dir).channel.muteResults == true)
+        assert(!reloaded.setChannelAlerts(.whenSomethingChanges, for: channelID))
+        try await reloaded.setChannelAlerts(.whenItNeedsMe, in: channelID) { true }
+        assert(reloaded.channel.alerts == .whenItNeedsMe)
+        assert(reloaded.channel.muteResults != true)
+        assert(Store(localFolder: dir).channel.alerts == .whenItNeedsMe)
+
+        // A refused save says so, keeps the earlier choice and leaves quiet hours alone
+        let originalHours = reloaded.quietHours
+        defer { reloaded.quietHours = originalHours }
+        let hours = QuietHours(enabled: true)
+        reloaded.quietHours = hours
+        try Data().write(to: full)
+        do {
+            try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }
+            assertionFailure("Expected a refused save to throw")
+        } catch {
+            assert(error.localizedDescription == "Couldn't save. Try again.")
+        }
+        try FileManager.default.removeItem(at: full)
+        assert(reloaded.issue == nil)
+        assert(reloaded.channel.alerts == .whenItNeedsMe)
+        assert(reloaded.quietHours == hours)
+        try await reloaded.setChannelAlerts(.whenSomethingChanges, in: channelID) { true }
+        assert(reloaded.channel.alerts == .whenSomethingChanges)
 
         // Proactive notification deep links reuse IntentRouting
         var second = Channel(name: "Release")

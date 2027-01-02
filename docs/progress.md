@@ -2929,6 +2929,10 @@ The transcript now initially renders a 40-turn window and pages on demand. The c
 
 Launch screenshots bound when a control became visible, not when it became responsive. The 500-turn launch captures varied between 10.280 and 16.323 s. The original combined XCTest probe passed the in-memory 500-turn case with memory metrics only; the ordinary tour and archive-backed cases failed because the metric count varied between iterations. The replacement probes measure cold-launch wall time around `XCUIApplication.launch()` and physical memory in separate tests. The new wall-time metric includes XCTest launch automation and is not the original responsive-first-frame metric. Drag timings include three deliberate 1.5 s pauses and are not gesture-to-frame latency. In the after drag window, Time Profiler attributed 5,291 of 5,838 main-thread samples to `_UIHostingView.layoutSubviews()` and 4,468 to `ViewGraph.updateOutputs(at:)` (inclusive counts). Direct scroll footprint fell substantially, but multi-second layout stalls remain, and no launch or typing speedup is established. SwiftUI body counts and the Hitches instrument were unavailable on this Simulator.
 
+## Idle conversation CPU — Simulator-only
+
+On iPhone 17 / iOS 26.5, signed Debug, five process CPU readings starting after ten seconds idle: `7a8412ee` used 96.9–100% in untouched `--tour` and 98.4–100% after stopping a partial fake Responses answer. Removing either the outer minute timeline or the task-card timeline dropped both to 0%; restoring both reproduced the spin. With the new attention clock, all ten readings were 0%. The stopped card kept its partial text and advanced from “just now” to “1m ago.” A tour expansion showed detail in 0.20–0.30 s instead of 1.69–1.79 s (one tap per build). `PerformanceTests/testTourIdleCPU` records idle CPU time separately from launch. No device or live account measured.
+
 ## Release launch smoke check
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
@@ -3007,6 +3011,19 @@ Still unverified: everything listed under the earlier passes, plus continued pro
 
 **Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.
 
+## Product pass fixes: alerts, channel options, saved requests and naming
+
+**Simulator-only.** Fixes P0-3, P0-5, P1-4, P1-10, the Reminders part of P1-11 and P1-13 from [the product pass](research/product-pass-2027-01-02.md).
+
+- **Alerts (P0-3).** Reproduced after Allow on the fake Responses server. The save rejected test workspaces and enabled alerts on muted channels. Both failures reported a changed channel. Quiet hours were never written in those workspaces. Test workspaces now save choices without scheduling notifications and keep quiet hours for the session. An explicit choice can unmute a channel; starting a scheduled job does not change Alerts. Older channels with only finished results muted show “Results muted”. A refused save says "Couldn't save. Try again." and leaves the row tappable. Archived or removed channels get a separate message.
+- **Channel options (P1-4).** Four rows: Alerts with its current value, Connections, Memory (recent messages, sharing) and Manage (rename, pin, archive, share transcript, clear, delete). iCloud sync moved to Settings. "Alerts" is the one name; "Change alerts" and "Channel alerts" are gone.
+- **Saved requests (P0-5).** Tap a row to ask now or **…** to edit. General saved requests have no schedule of their own. A row explains how to use the existing "Run a Blot Routine" Shortcuts action. Remind me, inline proposals and repeating computer tasks keep their separate schedules.
+- **Naming (P1-10, P1-11, P1-13).** "Role" is "About this channel" and "Looking after" is "Coming up". The grey helper on an empty channel page opens the editor and goes away once a role exists. The Reminders empty state gives an example and a **+** that puts "Remind me " in the composer. The archive confirmation uses plain words.
+
+Verified: `scripts/test.sh` (new cases in `Tests/ProactiveChecks.swift` for the muted channel, the refused save and quiet hours), strict `swift-format` lint, `python3 Tests/Project.py` (toggle budget lowered to 36), and an unsigned Debug build on an iPhone 17 Simulator. Walked every changed screen with the fake Responses server and the fictional tour in light mode, dark mode and the largest Dynamic Type size, including allowing the iOS notification prompt and seeing "When it needs me" stay selected.
+
+Unverified: a physical iPhone, a real ChatGPT sign-in, delivery of an alert after the choice is saved, and a Shortcuts automation running a saved request.
+
 ## Full Simulator end-to-end pass (09d2fac)
 
 Retested `main` at `09d2fac` on Xcode 26.6 (`17F113`). Automated suites ran on the iPhone 17 Simulator, iOS 27.0; the manual pass used a signed Debug build on the iPhone 17 Simulator, iOS 26.5. Every result is **Simulator-only**. No signed-in Simulator, so model replies are **fixture** (fake Responses server, loopback Agents test server or `--tour`). No live OpenAI API call and no credentials. No app code changed. File and line references are as of `09d2fac`.
@@ -3049,6 +3066,12 @@ Still unverified: everything listed under the earlier passes, plus notification 
 - The sign-in sheet’s **What is sent** is in plain words; Settings → Privacy keeps the full list.
 - A blank request opens the editor. Repeat offers the latest eligible result; changing the request requires a successful run before it can repeat. A finished card shows the reported cost, formats emphasis, attributes web content and distinguishes deleting on OpenAI from removing locally.
 - Design review 2 and 9: site access names its task-wide scope before a neutral decline; one-off tool reads remain separate. The receipt flags omitted steps and labels the image with its own saved step, title and reported outcome, including for accessibility.
-- Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection under **Channel options → Change alerts**. Portable checks cover a failed save with an edited request and brackets in inline code.
+- Repeat showed **Channel alerts → In Blot only** before Start. Creating the test schedule didn’t prompt for notification permission or change the selection. The footer points to **Channel options → Alerts**. Portable checks cover a failed save with an edited request and brackets in inline code.
 - Rechecked **Settings → Connections → Advanced** with the shared directory. The Add sheet offered Keep going with a saved test key and a draft, not with an empty composer. Markdown image addresses stay inert; linked image lines retain their source because the system parser drops destinations.
 - Checked in light, dark and the largest Dynamic Type size. Not verified: a physical iPhone, VoiceOver, a real OpenAI key, and the **Open OpenAI** and limits links outside the Simulator.
+
+## Household approval in the personal tour
+
+**Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
+
+Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.

@@ -6,7 +6,7 @@ Blot keeps history on the iPhone. Sync is an optional copy of non-secret history
 
 ## What the person sees
 
-Open the channel title, then **iCloud sync**. The screen lists what syncs, what stays on the iPhone and how conflicts behave. **Turn on iCloud sync…** shows the same explanation again and only then asks for confirmation. Dismissing the sheet changes nothing.
+Open **Settings → iCloud sync** from the sidebar. The screen lists what syncs, what stays on the iPhone and how conflicts behave. **Turn on iCloud sync…** shows the same explanation again and only then asks for confirmation. Dismissing the sheet changes nothing.
 
 What syncs:
 
@@ -75,7 +75,7 @@ A fresh clone builds and runs without any of this. Sync needs CloudKit, which re
 1. Set your team and bundle identifier in `Config/Local.xcconfig`, as for any device build. A free Personal Team cannot use iCloud, so leave `BLOT_FREE_TEAM` off.
 2. In the Apple Developer account, add the **iCloud** capability with **CloudKit** to the app identifier and create a container. The default name is `iCloud.<your bundle identifier>`. To use a different one, set **BLOT_ICLOUD_CONTAINER**.
 3. Add `BLOT_ICLOUD_SYNC = YES` to `Config/Local.xcconfig`. This selects [Blot/Cloud.entitlements](../Blot/Cloud.entitlements), which adds the container to the existing App Group entitlement, and writes the container name into the app’s Info.plist. With `NO`, the app never creates a CloudKit container.
-4. Build to a device or simulator signed in to iCloud. Open a channel title, then **iCloud sync**.
+4. Build to a device or simulator signed in to iCloud. Open **Settings → iCloud sync**.
 
 From the command line, the same settings can be passed without editing any file:
 

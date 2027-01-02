@@ -24,27 +24,32 @@ struct ChannelAlertsSection: View {
     @State private var notice: String?
 
     private var alerts: ChannelAlerts { store.channelAlerts(for: channel) }
+    private var muted: Bool {
+        store.state.channels.first { $0.id == channel }?.muteResults == true
+    }
 
     var body: some View {
         Section {
             ForEach(ChannelAlerts.allCases, id: \.self) { choice in
-                Button {
-                    changeAlerts(choice)
-                } label: {
-                    HStack {
-                        Text(choice.label)
-                        Spacer()
-                        if choice == alerts { Image(systemName: "checkmark").accessibilityHidden(true) }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier(identifier(for: choice))
-                .accessibilityAddTraits(choice == alerts ? [.isSelected] : [])
+                row(choice.label, selected: choice == alerts && !muted) { changeAlerts(choice) }
+                    .accessibilityIdentifier(identifier(for: choice))
             }
-        } header: {
-            Text("Alerts")
+            row("Muted", selected: muted && !alerts.isEnabled) { changeAlerts(.inBlotOnly, mute: true) }
+                .accessibilityIdentifier("alerts-muted")
         } footer: {
-            Text(notice ?? "Updates and receipts stay in Blot even when notifications are off.")
+            if let notice {
+                Text(notice)
+            } else if muted && alerts.isEnabled {
+                Text(
+                    "Results are muted, but you can still get alerts for decisions and reminders. Choose Muted to turn off channel alerts."
+                )
+            } else if muted {
+                Text(
+                    "No channel alerts, and finished results stay out of Needs you. Decisions and reminders still show in Blot."
+                )
+            } else {
+                Text("Updates and receipts stay in Blot even when notifications are off.")
+            }
         }
         .disabled(requesting || store.identityMismatch || store.locked)
         .deferReminderNavigation(while: requesting)
@@ -74,14 +79,27 @@ struct ChannelAlertsSection: View {
         }
     }
 
-    private func changeAlerts(_ selection: ChannelAlerts) {
-        guard !requesting, selection != alerts else { return }
+    private func row(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                Spacer()
+                if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private func changeAlerts(_ selection: ChannelAlerts, mute: Bool = false) {
+        guard !requesting, selection != alerts || muted != mute else { return }
         requesting = true
         notice = nil
         Task {
             defer { requesting = false }
             do {
-                try await store.setChannelAlerts(selection, in: channel) {
+                try await store.setChannelAlerts(selection, in: channel, muted: mute) {
                     try await ReminderDelegate.requestDueAccess()
                 }
             } catch {

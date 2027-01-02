@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct ChannelPage: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var returningToConversation = false
+    @State private var composerNotice: String?
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
@@ -80,7 +83,6 @@ struct ChannelPage: View {
                 Section {
                     DisclosureGroup("Channel options", isExpanded: $options) { channelOptions }
                 }
-                if options { SyncSettingsRow() }
                 if let issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
             }
             .onChange(of: reminderItem, initial: true) { _, id in
@@ -88,10 +90,20 @@ struct ChannelPage: View {
             }
         }
         .navigationTitle(channel.name).navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // Popping both pages at once can reveal the sidebar in a compact split view.
+            if returningToConversation { dismiss() }
+        }
+        .onDisappear {
+            // Presenting the draft notice during the pop can strand the user on this page.
+            if let composerNotice, store.issue == nil { store.issue = composerNotice }
+        }
         .toolbar {
             Menu("Add to channel", systemImage: "plus") {
                 if entries.roles.isEmpty {
-                    Button("Add role") { newEntry = BriefItem(kind: .remit, text: "", shared: true) }
+                    Button("About this channel") {
+                        newEntry = BriefItem(kind: .remit, text: "", shared: true)
+                    }
                 }
                 Button("Add note") { newEntry = BriefItem(kind: .fact, text: "") }
                 if channel.preference.isEmpty {
@@ -114,37 +126,26 @@ struct ChannelPage: View {
         .deferReminderNavigation(
             while: reference == .reuseBrief || newEntry != nil || rename || confirmation != nil
         )
-        .alert("Rename channel", isPresented: $rename) {
-            TextField("Name", text: $newName)
-            Button("Save") {
-                store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                store.save()
-            }.disabled(!store.state.availableName(newName, excluding: channel.id))
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(
-            confirmation?.rawValue ?? "",
-            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-            titleVisibility: .visible, presenting: confirmation
-        ) { action in
-            Button(action.rawValue, role: .destructive) { perform(action) }
-        } message: { action in
-            Text(confirmationMessage(action))
-        }
     }
 
     @ViewBuilder private func role(_ items: [BriefItem]) -> some View {
         if !items.isEmpty || newEntry?.kind == .remit {
-            Section("Role") {
+            Section("About this channel") {
                 ForEach(items) { item in
                     ChannelNoteRow(channel: channel.id, item: item, open: open)
                 }
                 if let newEntry, newEntry.kind == .remit { entryEditor(newEntry) }
             }
         }
-        if channel.turns.isEmpty {
-            Text("Tell Blot a little more about what you’d like it to look after.")
-                .font(.subheadline).foregroundStyle(.secondary)
+        if items.isEmpty, newEntry?.kind != .remit, channel.turns.isEmpty {
+            Button {
+                newEntry = BriefItem(kind: .remit, text: "", shared: true)
+            } label: {
+                Text("Tell Blot a little more about what you’d like it to look after.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("describe-channel")
         }
     }
 
@@ -155,11 +156,8 @@ struct ChannelPage: View {
 
     @ViewBuilder private func lookingAfter(_ entries: ChannelPageEntries) -> some View {
         let rows = routines(entries.followUps)
-        let showReminders =
-            !store.tour && !store.sourceTour
-            && (!channel.turns.isEmpty || !entries.followUps.isEmpty)
-        if !rows.isEmpty || !entries.completed.isEmpty || showReminders || !store.sourceTour {
-            Section("Looking after") {
+        if !rows.isEmpty || !entries.completed.isEmpty || !store.sourceTour {
+            Section("Coming up") {
                 ForEach(rows) { row in
                     switch row {
                     case .followUp(let item):
@@ -200,11 +198,17 @@ struct ChannelPage: View {
                         Label("Plan together", systemImage: "list.number")
                     }
                 }
-                if showReminders {
-                    NavigationLink("Reminders") { ChannelReminders() }
+                if !store.tour && !store.sourceTour {
+                    NavigationLink("Reminders") { ChannelReminders { returningToConversation = true } }
                 }
                 if !store.sourceTour {
-                    NavigationLink("Routines") { ChannelRoutines() }.accessibilityIdentifier("routines")
+                    NavigationLink("Saved requests") {
+                        ChannelRoutines {
+                            composerNotice = store.issue
+                            store.issue = nil
+                            returningToConversation = true
+                        }
+                    }.accessibilityIdentifier("routines")
                 }
             }
         }
@@ -293,63 +297,97 @@ struct ChannelPage: View {
     }
 
     @ViewBuilder private var channelOptions: some View {
-        Toggle(
-            "Alerts",
-            isOn: Binding(
-                get: { channel.muteResults != true }, set: { store.muteResults(!$0) })
-        ).accessibilityHint("Turning off change alerts leaves decisions and scheduled reminders available.")
         NavigationLink {
             ProactiveUpdatesSettings(channelID: channel.id)
         } label: {
-            LabeledContent("Change alerts", value: (channel.alerts ?? .inBlotOnly).label)
+            LabeledContent(
+                "Alerts",
+                value: store.channelAlerts(for: channel.id).label(muted: channel.muteResults == true))
         }
         .accessibilityIdentifier("proactive-updates-link")
-        Toggle(
-            "Use recent messages",
-            isOn: Binding(
-                get: { channel.usesRecentMessages }, set: { store.setContext($0) })
-        )
-        .accessibilityHint("Up to six earlier requests and their completed answers can go to OpenAI.")
-        if channel.usesRecentMessages && !channel.turns.isEmpty {
-            NavigationLink("Review recent context") { ContextReview() }
-        }
-        Toggle(
-            "Share answers with other channels",
-            isOn: Binding(
-                get: { channel.sharingGrant != nil }, set: store.setSharing)
-        )
-        .accessibilityHint("Nothing is sent until you select an answer and send a message.")
         if !store.tour || github.fictional {
             NavigationLink("Connections") { ConnectionDirectory() }
                 .accessibilityIdentifier("channel-connections")
         }
-        if !home {
-            Button("Rename channel") {
-                newName = channel.name
-                rename = true
-            }
-            if channel.archived == true {
-                Button("Restore to recent") {
-                    store.channel.archived = false
-                    store.save()
-                }
-            } else {
-                Button(channel.pinned ? "Unpin channel" : "Pin channel") {
-                    store.channel.pinned.toggle()
-                    store.save()
-                }
-                Button("Archive channel") { confirmation = .archive }
-            }
+        NavigationLink("Memory") {
+            List { memory }.navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)
         }
-        if !channel.turns.isEmpty && !store.tour && !store.sourceTour {
-            ShareLink(
-                "Share transcript",
-                item: channel.turns.map { turn in
-                    turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
-                }.joined(separator: "\n\n"))
+        NavigationLink("Manage") { manage }
+    }
+
+    @ViewBuilder private var memory: some View {
+        Section {
+            Toggle(
+                "Use recent messages",
+                isOn: Binding(
+                    get: { channel.usesRecentMessages }, set: { store.setContext($0) })
+            )
+            if channel.usesRecentMessages && !channel.turns.isEmpty {
+                NavigationLink("Review recent context") { ContextReview() }
+            }
+        } footer: {
+            Text("Up to six earlier requests and their completed answers can go to OpenAI.")
         }
-        Button("Clear channel", role: .destructive) { confirmation = .clear }
-        if !home { Button("Delete channel", role: .destructive) { confirmation = .delete } }
+        Section {
+            Toggle(
+                "Share answers with other channels",
+                isOn: Binding(
+                    get: { channel.sharingGrant != nil }, set: store.setSharing)
+            )
+        } footer: {
+            Text("Nothing is sent until you select an answer and send a message.")
+        }
+    }
+
+    private var manage: some View {
+        List {
+            if !home {
+                Button("Rename channel") {
+                    newName = channel.name
+                    rename = true
+                }
+                if channel.archived == true {
+                    Button("Restore to recent") {
+                        store.channel.archived = false
+                        store.save()
+                    }
+                } else {
+                    Button(channel.pinned ? "Unpin channel" : "Pin channel") {
+                        store.channel.pinned.toggle()
+                        store.save()
+                    }
+                    Button("Archive channel") { confirmation = .archive }
+                }
+            }
+            if !channel.turns.isEmpty && !store.tour && !store.sourceTour {
+                ShareLink(
+                    "Share transcript",
+                    item: channel.turns.map { turn in
+                        turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
+                    }.joined(separator: "\n\n"))
+            }
+            Button("Clear channel", role: .destructive) { confirmation = .clear }
+            if !home { Button("Delete channel", role: .destructive) { confirmation = .delete } }
+            if let issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
+        }
+        .navigationTitle("Manage").navigationBarTitleDisplayMode(.inline)
+        .alert("Rename channel", isPresented: $rename) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                store.save()
+            }.disabled(!store.state.availableName(newName, excluding: channel.id))
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog(
+            confirmation?.rawValue ?? "",
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            titleVisibility: .visible, presenting: confirmation
+        ) { action in
+            Button(action.rawValue, role: .destructive) { perform(action) }
+        } message: { action in
+            Text(confirmationMessage(action))
+        }
     }
 
     private func perform(_ action: ChannelAction) {
@@ -380,13 +418,14 @@ struct ChannelPage: View {
 
     private func confirmationMessage(_ action: ChannelAction) -> String {
         if action == .archive {
-            return "Return checks and Docs watches turn off. Local work and scheduled reminders continue."
+            return
+                "This channel moves to Archive in the sidebar. Reminders keep working. You can bring it back any time."
         }
         let browserWarning =
             channel.snapshotJob != nil && channel.snapshotProgress?.preview == nil
             ? " The browser on your computer can still run. Stop it first or keep the job ID." : ""
         return
-            "Stop local work and erase this channel’s messages, drafts, saved workers, routines, evidence, notes and preferences? Data already sent to other services remains."
+            "Stop local work and erase this channel’s messages, drafts, saved workers, saved requests, evidence, notes and preferences? Data already sent to other services remains."
             + sync.erasureNote + browserWarning
     }
 }

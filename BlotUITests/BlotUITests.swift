@@ -61,6 +61,55 @@ final class BlotUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Check linked pull requests"].exists)
     }
 
+    @MainActor func testPersonalTourApprovalLight() { personalApproval(dark: false) }
+
+    @MainActor func testPersonalTourApprovalDark() { personalApproval(dark: true) }
+
+    /// A fictional household decision. Nothing reaches a calendar or leaves the simulator.
+    @MainActor private func personalApproval(dark: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["--personal-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        if dark { app.launchArguments.append("--dark-tour") }
+        let prefix = dark ? "personal-dark-" : "personal-light-"
+        app.launch()
+
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        let action = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 8))
+        XCTAssertTrue(
+            action.label.contains("Add “Boiler service” to the Family calendar for Tue 9:00–10:00 AM?"))
+        action.tap()
+        let approve = app.buttons["write-approve"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 12))
+        XCTAssertEqual(approve.label, "Add event")
+        let status = app.staticTexts["write-status"].firstMatch
+        XCTAssertTrue(status.label.contains("Nothing has been sent"))
+        let card = app.descendants(matching: .any).matching(identifier: "write-review").firstMatch
+        for text in [
+            "Family", "Tue 9:00–10:00 AM", "Demo on iCloud", "Boiler service",
+            "Northside Heating. Someone needs to be home.", "does not invite anyone",
+        ] {
+            XCTAssertTrue(
+                card.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", text)).firstMatch.exists,
+                text)
+        }
+        XCTAssertTrue(app.buttons["write-edit"].exists)
+        XCTAssertTrue(app.buttons["write-decline"].exists)
+        app.swipeUp()
+        capture(prefix + "approval", after: approve)
+
+        approve.tap()
+        let receipt = app.descendants(matching: .any)["write-receipt"]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 8))
+        XCTAssertTrue(status.label.contains("Event added"))
+        XCTAssertEqual(receipt.label, "Demo only. Nothing was created on iCloud.")
+        XCTAssertFalse(app.buttons["write-approve"].exists)
+        app.swipeUp()
+        capture(prefix + "receipt", after: receipt)
+    }
+
     @MainActor private func personalTour(dark: Bool) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -111,7 +160,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(decision.waitForExistence(timeout: 8))
         XCTAssertEqual(attention.count, 1)
         XCTAssertTrue(app.staticTexts["Needs you"].exists)
-        XCTAssertTrue(decision.label.contains("Renew the bike-share pass, or switch to pay-as-you-go?"))
+        XCTAssertTrue(decision.label.contains("Boiler service"))
         for name in ["Home", "Lisbon trip", "Family calendar", "Health"] {
             XCTAssertTrue(app.buttons["channel-" + name].exists)
         }
@@ -131,7 +180,7 @@ final class BlotUITests: XCTestCase {
         details.tap()
         XCTAssertTrue(app.navigationBars["Home"].exists)
         XCTAssertTrue(app.buttons["Keep me ahead of renewals and flag avoidable costs."].exists)
-        XCTAssertTrue(app.staticTexts["Looking after"].exists)
+        XCTAssertTrue(app.staticTexts["Coming up"].exists)
         let receipt = app.descendants(matching: .any).matching(
             NSPredicate(format: "label CONTAINS 'Checked' AND label CONTAINS 'No changes.'")
         ).firstMatch
@@ -795,18 +844,18 @@ final class BlotUITests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
-        app.buttons["details"].tap()
         // Form rows off screen do not exist yet.
         func reach(_ element: XCUIElement) {
             for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp() }
             XCTAssertTrue(element.waitForExistence(timeout: 8))
         }
-        let options = app.buttons["Channel options"]
-        reach(options)
-        options.tap()
+        // The choice covers every channel, so it lives in Settings.
+        XCTAssertTrue(app.buttons["channels"].waitForExistence(timeout: 12))
+        app.buttons["channels"].tap()
+        XCTAssertTrue(app.buttons["settings"].waitForExistence(timeout: 8))
+        app.buttons["settings"].tap()
         let row = app.buttons["sync-settings"]
-        reach(row)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(row.label.contains("Off"))
         keep("01-row")
         row.tap()
@@ -839,8 +888,7 @@ final class BlotUITests: XCTestCase {
         XCTAssertTrue(turnOn.waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
-        // The same channels and draft are still here.
-        app.buttons["channels"].tap()
+        // Back in the sidebar, the same channels are still here.
         XCTAssertTrue(app.buttons["channel-Studio"].waitForExistence(timeout: 8))
         reach(app.buttons["channel-Travel"])
     }
