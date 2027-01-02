@@ -121,8 +121,15 @@ struct Conversation: View {
 
     private func conversationNavigation(_ attention: Attention) -> some View {
         NavigationStack(path: $router.path) {
-            timeline(attention.inChannel(channel.id))
-                .modifier(DocumentRoutine(visible: conversationVisible))
+            let content = VStack(spacing: 0) {
+                composerBrowserControls
+                #if DEBUG
+                    if store.testServerMode { TestServerBadge().dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+                #endif
+                attentionPill(attention.inChannel(channel.id))
+                timeline(attention.inChannel(channel.id)).clipped()
+            }
+            content.modifier(DocumentRoutine(visible: conversationVisible))
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)
@@ -188,13 +195,6 @@ struct Conversation: View {
                         }.accessibilityHint("Channel details and connections").accessibilityIdentifier(
                             "details")
                     }
-                }
-                .safeAreaInset(edge: .top, spacing: 0) {
-                    composerBrowserControls
-                    #if DEBUG
-                        if store.testServerMode { TestServerBadge().padding(.vertical, 4) }
-                    #endif
-                    attentionPill(attention.inChannel(channel.id))
                 }
                 .safeAreaBar(edge: .bottom, spacing: 0) { composer }
         }
@@ -514,11 +514,11 @@ struct Conversation: View {
             .onChange(of: store.state.planRetryAfter) { _, _ in
                 if store.state.waitingToResume { resume = false }
             }
-            .alert(checkingAccess ? "Check ChatGPT access?" : "Resume plan requests?", isPresented: $resume) {
+            .alert(resumeTitle, isPresented: $resume) {
                 if ineligible && !store.testServerMode {
                     Button("Choose account") { router.present(.accounts) }
                 }
-                Button(checkingAccess ? "Check access" : "Resume") { store.resumePlan() }
+                Button(resumeActionTitle) { store.resumePlan() }
                 if store.state.requestPause == .access && !store.testServerMode {
                     Button("Sign in again") {
                         guard store.state.requestPause == .access, store.label != nil,

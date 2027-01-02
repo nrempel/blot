@@ -34,7 +34,10 @@ extension BlotUITests {
         keep("computer-setup")
         let key = app.secureTextFields["computer-key"]
         if app.buttons["computer-setup"].waitForExistence(timeout: 3) {
-            XCTAssertTrue(app.staticTexts["How it works and what is shared"].exists)
+            let details = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label == %@", "How it works and what is shared")
+            ).firstMatch
+            app.revealInReview(details)
             let permissions = app.staticTexts["api.agents.read\napi.agents.write\napi.responses.write"]
             XCTAssertFalse(permissions.exists)
             app.buttons["computer-setup"].tap()
@@ -64,6 +67,11 @@ extension BlotUITests {
         XCTAssertEqual(origin.label, "https://example.com")
         XCTAssertTrue(app.staticTexts["Needs you"].exists)
         keep("computer-needs-you")
+        let limits = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@", "Access lasts for this task")
+        ).firstMatch
+        app.revealInReview(limits)
+        XCTAssertGreaterThanOrEqual(Self.textContrast(limits), 4.5)
         XCTAssertEqual(app.buttons["computer-allow-task"].label, "Allow for this task")
         XCTAssertEqual(app.buttons["computer-deny"].label, "Deny")
         app.buttons["computer-allow-task"].tap()
@@ -74,6 +82,8 @@ extension BlotUITests {
             app.descendants(matching: .any).matching(identifier: "computer-answer").firstMatch.label
                 .hasPrefix("Test server answer."))
         keep("computer-ready")
+        XCTAssertGreaterThanOrEqual(Self.textContrast(source), 4.5)
+        XCTAssertGreaterThanOrEqual(Self.textContrast(app.staticTexts["Answer"]), 4.5)
         app.terminate()
         app.launch()
         XCTAssertTrue(app.staticTexts["Ready"].waitForExistence(timeout: 12))

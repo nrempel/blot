@@ -76,6 +76,7 @@ extension Store {
 
 /// Inline consent for one waiting Calendar or Reminders request.
 struct DeviceDataConsentCard: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var store: Store
     let route: WorkerRoute
     let worker: Worker
@@ -86,15 +87,18 @@ struct DeviceDataConsentCard: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Blot wants to read " + query.kind.name, systemImage: query.kind.symbol)
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-            Text(query.kind.disclosure)
-            Text("Asked for: " + query.request)
-            Text("Off until you allow it for this channel. Blot can’t add or change anything.")
+            Group {
+                Text(query.kind.disclosure)
+                Text("Asked for: " + query.request)
+                Text("Off until you allow it for this channel. Blot can’t add or change anything.")
+            }.foregroundStyle(ReviewDetailStyle())
             Button("Choose " + query.kind.containers, systemImage: "checklist") { choosing = true }
-                .buttonStyle(.bordered).controlSize(.large).foregroundStyle(.primary)
+                .buttonStyle(.bordered).controlSize(typeSize.isAccessibilitySize ? .regular : .large)
+                .foregroundStyle(.primary)
                 .accessibilityIdentifier("device-data-choose")
                 .accessibilityHint("iOS may ask for access. Nothing is read until you allow it.")
         }
-        .font(.footnote).foregroundStyle(.secondary).padding(.top, 4)
+        .font(.footnote).padding(.top, 4)
         .accessibilityElement(children: .contain).accessibilityIdentifier("device-data-consent")
         .sheet(isPresented: $choosing) {
             DeviceDataChooser(kind: query.kind, action: "Allow") { chosen in
