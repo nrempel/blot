@@ -319,6 +319,19 @@ final class Store: ObservableObject {
     @Published var loading = false
     let account: Account
     let tour: Bool
+    #if DEBUG
+        static func isTourLaunch(_ arguments: [String]) -> Bool {
+            arguments.contains("--tour") || arguments.contains("--personal-tour")
+        }
+
+    #endif
+    var personalTour: Bool {
+        #if DEBUG
+            tour && ProcessInfo.processInfo.arguments.contains("--personal-tour")
+        #else
+            false
+        #endif
+    }
     /// Calendar and Reminders. Replaced by fictional records in checks and Debug tours.
     var deviceData: any DeviceDataSource = Store.systemDeviceData
     #if DEBUG
@@ -616,10 +629,15 @@ final class Store: ObservableObject {
             let testID = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:))
             testServer = FakeResponses(arguments)
             testFolderID = arguments.contains("--fake-responses") ? (testID ?? Self.anonymousTestFolder) : nil
-            if testFolderID == nil && arguments.contains("--tour") {
+            let personalTour = arguments.contains("--personal-tour")
+            if testFolderID == nil && Self.isTourLaunch(arguments) {
                 tour = true
                 archive = nil
-                state = arguments.contains("--perf-500") ? .performanceExample : .example
+                if personalTour {
+                    state = .personalExample
+                } else {
+                    state = arguments.contains("--perf-500") ? .performanceExample : .example
+                }
                 if ProcessInfo.processInfo.arguments.contains("--device-data-tour") {
                     deviceData = StaticDeviceData.fictional
                 }
@@ -2663,6 +2681,83 @@ final class Store: ObservableObject {
 
 #if DEBUG
     extension Workspace {
+        static var personalExample: Workspace {
+            let travelQuestion = "Find a quiet morning in Lisbon without a car."
+            let travel = Worker(
+                title: "Lisbon route", instructions: [travelQuestion, "Keep the walking under 20 minutes."],
+                note: "Checking the tram route")
+            let museumQuestion = "Which museum opens early on Saturday?"
+            let museum = Worker(
+                title: "Saturday opening hours", instructions: [museumQuestion], phase: .finished,
+                answer: "Start at the Tile Museum at 10. Leave the afternoon open for a walk.",
+                evidence: [
+                    Evidence(
+                        id: "museum-hours", title: "Tile Museum · opening hours",
+                        url: URL(string: "https://museum.example/hours")!),
+                    Evidence(
+                        id: "museum-transit", title: "Lisbon transit · museum stop",
+                        url: URL(string: "https://transit.example/tile-museum")!),
+                ])
+            var lisbon = Channel(name: "Lisbon trip")
+            lisbon.turns = [
+                Turn(prompt: museumQuestion, workers: [museum]),
+                Turn(prompt: travelQuestion, workers: [travel]),
+            ]
+            lisbon.anchor = lisbon.turns.first?.id
+
+            let renewalQuestion = "Renew the annual bike-share pass?"
+            var home = Channel(name: "Home")
+            home.savedItems = [
+                BriefItem(
+                    kind: .remit, text: "Keep me ahead of renewals and flag avoidable costs.", shared: true),
+                BriefItem(
+                    kind: .commitment, text: "Compare the bike-share renewal with pay-as-you-go",
+                    due: Calendar.current.date(
+                        byAdding: DateComponents(day: 7, hour: 9), to: Calendar.current.startOfDay(for: .now))
+                ),
+                BriefItem(kind: .decision, text: "Ask me before renewing anything.", shared: true),
+            ]
+            home.turns = [
+                Turn(
+                    prompt: renewalQuestion,
+                    workers: [
+                        Worker(
+                            title: "Bike-share renewal", instructions: [renewalQuestion], phase: .blocked,
+                            note: "Renew the bike-share pass, or switch to pay-as-you-go?")
+                    ])
+            ]
+
+            var family = Channel(name: "Family calendar")
+            let familyQuestion = "What’s on Sunday?"
+            family.turns = [
+                Turn(
+                    prompt: familyQuestion,
+                    workers: [
+                        Worker(
+                            title: "Sunday plans", instructions: [familyQuestion], phase: .finished,
+                            answer: "Board games after lunch.")
+                    ])
+            ]
+            var health = Channel(name: "Health")
+            let healthQuestion = "What’s my next small habit?"
+            health.turns = [
+                Turn(
+                    prompt: healthQuestion,
+                    workers: [
+                        Worker(
+                            title: "Afternoon reset", instructions: [healthQuestion], phase: .finished,
+                            answer: "A short walk after lunch.")
+                    ])
+            ]
+            home.visited = Date(timeIntervalSince1970: 3)
+            family.visited = Date(timeIntervalSince1970: 2)
+            health.visited = Date(timeIntervalSince1970: 1)
+            var workspace = Workspace(home)
+            workspace.channels += [lisbon, family, health]
+            workspace.open(lisbon.id)
+            return workspace
+        }
+
         static var performanceExample: Workspace {
             let start = Date(timeIntervalSince1970: 1_767_000_000)
             var channel = Channel(name: "Performance fixture")

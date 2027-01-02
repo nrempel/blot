@@ -2882,3 +2882,7 @@ Launch screenshots bound when a control became visible, not when it became respo
 
 - The `release-launch` job in `.github/workflows/native.yml` runs `scripts/release-launch.sh` and `BlotUITests/ReleaseLaunchTests.swift` without credentials on pushes to `main` and manual runs unless `checks_only` is selected. Pull requests use the portable Conversation modifier-chain guard (#79) instead.
 - This check catches Release launch crashes in general: a temporary fatal error at launch failed the test. It did not reproduce the device-only stack overflow; the pre-D1 revision (`1c700a6~1`) passed on Simulator. Both signed-out Release and populated workspace Release with `DEBUG` enabled also passed against main (`261861a`) on Xcode 26.6 / iOS 27.0 Simulator.
+
+## Personal-tour screenshot refresh
+
+**Simulator-only.** Captured the fictional `--personal-tour` with XCUITest on an iPhone 17 Simulator in [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg). Reviewed the conversation, evidence sources, Needs you, Home channel and routine receipt, Add sheet, and Settings at phone size. No physical iPhone or real accounts were used.

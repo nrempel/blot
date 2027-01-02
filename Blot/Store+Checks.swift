@@ -1063,7 +1063,18 @@ extension Store {
     }
 
     private func routineState(in id: UUID) -> RoutineLocalState {
-        UserDefaults.standard.data(forKey: routineKey(id))
+        #if DEBUG
+            if personalTour {
+                guard state.channels.first(where: { $0.id == id })?.name == "Home",
+                    let date = Calendar.current.date(
+                        from: DateComponents(year: 2027, month: 1, day: 1, hour: 9))
+                else { return RoutineLocalState() }
+                let receipt = RoutineReceipt(
+                    id: id, date: date, outcome: .unchanged, summary: "No changes", detail: "Renewal check")
+                return RoutineLocalState(receipts: [id: [receipt]])
+            }
+        #endif
+        return UserDefaults.standard.data(forKey: routineKey(id))
             .flatMap { try? JSONDecoder().decode(RoutineLocalState.self, from: $0) } ?? RoutineLocalState()
     }
 

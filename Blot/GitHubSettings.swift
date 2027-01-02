@@ -4,7 +4,7 @@ extension GitHubConnections {
     static func app() -> GitHubConnections {
         #if DEBUG
             let arguments = ProcessInfo.processInfo.arguments
-            if arguments.contains("--tour") || arguments.contains("--source-tour") { return tour() }
+            if Store.isTourLaunch(arguments) || arguments.contains("--source-tour") { return tour() }
         #endif
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return GitHubConnections(

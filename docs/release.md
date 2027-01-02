@@ -106,7 +106,7 @@ Run from a clean `main` checkout on a trusted Mac with an Xcode version
 Keep Xcode Cloud disabled and never provide signing credentials to PR runners.
 Fork maintainers need their own paid Apple Developer team, app and `.share`
 bundle IDs, App Group associated with both IDs, and App Store Connect app record.
-See [Install it yourself](../README.md#install-it-yourself) for the identifiers.
+See [Install it yourself](install.md#install-it-yourself) for the identifiers.
 
 In your local environment, set `DEVELOPMENT_TEAM` to your Apple Team ID and
 `BLOT_BUNDLE_ID` to your app's bundle ID. Supply an App Store Connect **team**
@@ -131,10 +131,10 @@ build number in App Store Connect before uploading again.
 ## Manual TestFlight steps
 
 The maintainer runs these steps by hand on a trusted Mac.
-To install from source on your own iPhone without TestFlight, see [Install it yourself](../README.md#install-it-yourself).
+To install from source on your own iPhone without TestFlight, see [Install it yourself](install.md#install-it-yourself).
 
 1. Start from a clean checkout of `main` with passing checks. Use an Xcode version that [Apple currently accepts](https://developer.apple.com/news/upcoming-requirements/).
-2. Register the bundle ID, the `.share` extension ID and the App Group described in [Install it yourself](../README.md#install-it-yourself). Forks use their own `BLOT_BUNDLE_ID`.
+2. Register the bundle ID, the `.share` extension ID and the App Group described in [Install it yourself](install.md#install-it-yourself). Forks use their own `BLOT_BUNDLE_ID`.
 3. Create the app record in App Store Connect. Don't connect Xcode Cloud.
 4. Set `DEVELOPMENT_TEAM` and `BLOT_BUNDLE_ID` in `Config/Local.xcconfig`. Leave `BLOT_FREE_TEAM` off. Run `scripts/doctor.sh`. Don't commit the team ID.
 5. Set the same version and a new, higher build number on both targets.
