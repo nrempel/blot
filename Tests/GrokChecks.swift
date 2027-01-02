@@ -7,6 +7,10 @@ import Foundation
 enum GrokChecks {
     private struct Loopback: AgentsTransport {
         func send(_ request: URLRequest) async throws -> AgentsResponse {
+            if request.url?.host == "cloud-agent-artifacts.s3.us-east-1.amazonaws.com" {
+                assert(request.value(forHTTPHeaderField: "Authorization") == nil)
+                return AgentsResponse(status: 200, body: Data("Fictional artifact".utf8))
+            }
             let (data, response) = try await NoRedirect.session.data(for: request)
             return AgentsResponse(status: (response as! HTTPURLResponse).statusCode, body: data)
         }
@@ -71,7 +75,7 @@ enum GrokChecks {
         }
     }
 
-    static func run(_ root: URL) async throws {
+    @MainActor static func run(_ root: URL) async throws {
         let transport = Loopback()
         let storage = MemoryKeys()
         let router = GrokKeyRouter(
@@ -87,6 +91,9 @@ enum GrokChecks {
         let savedChat = try storage.load(.chat)
         let savedBuild = try storage.load(.cloudAgent)
         assert(savedChat == chatKey && savedBuild == buildKey)
+        let provider = try router.chatProvider()!
+        assert(
+            provider.route == chatKind.route && provider.route.capabilities.contains([.chat, .functionTools]))
         try storage.delete(.chat)
         let clearedChat = try storage.load(.chat)
         let preservedBuild = try storage.load(.cloudAgent)
@@ -94,7 +101,7 @@ enum GrokChecks {
 
         let chat = GrokChatClient(key: chatKey, transport: transport, endpoint: router.chatEndpoint)
         let model = "grok-fictional"
-        let catalog = try await chat.discoverModels()
+        let catalog = try await provider.models()
         assert(catalog.map(\.slug) == [model])
         var deltas = [String]()
         let reply = try await chat.streamChat(model: model, messages: [.user("Hello")]) { deltas.append($0) }
@@ -103,8 +110,7 @@ enum GrokChecks {
         assert(reply.sourceLabel == "Grok · your Grok API account")
         let tools = [DeviceCall.pageDefinition]
         let first = try await chat.streamChat(model: model, messages: [.user("tool")], tools: tools)
-        let deviceCall = try DeviceCall(output: first.calls.map(\.deviceOutput), round: 0, pagesLeft: 1)
-        assert(deviceCall?.id == "call_one" && deviceCall?.page == "https://example.com")
+        assert(first.calls.first?.id == "call_one" && first.calls.first?.name == "open_page")
         assert(first.costInUSD == nil)
         let afterTool = try await chat.streamChat(
             model: model,
@@ -113,6 +119,22 @@ enum GrokChecks {
                 .tool(callID: first.calls[0].id, output: "Fictional tool output"),
             ], tools: tools)
         assert(afterTool.text == reply.text)
+        var starts = 0
+        var pages = [String]()
+        var answer = ""
+        let pageTool = ProviderChatTools(openPage: { address, _ in
+            pages.append(address)
+            return PageOutcome(
+                receipt: PageReceipt(host: "example.com", url: address), content: "Fictional tool output")
+        })
+        let toolRequest = ProviderChatRequest(model: model, input: [["role": "user", "content": "tool"]])
+        try await provider.stream(
+            toolRequest, tools: pageTool, started: { starts += 1 }, deliver: { answer += $0 })
+        assert(starts == 1 && pages == ["https://example.com"] && answer == "Fixture answer")
+        try await rejects(.invalidRequest) {
+            try await provider.stream(
+                ProviderChatRequest(model: model, input: []), tools: .init(), started: {}, deliver: { _ in })
+        }
         for (input, error) in [
             ("402", GrokAPIError.billing), ("403", .permission), ("429", .rateLimited), ("500", .unavailable),
             ("empty", .invalidResponse), ("interrupted", .interrupted), ("unoffered", .invalidResponse),
@@ -127,29 +149,49 @@ enum GrokChecks {
         let buildModels = try await build.listModels()
         assert(buildModels.map(\.id) == [model])
         let selection = GrokAgentClient.ModelSelection(id: model)
+        let hosted = try router.hostedProvider(model: selection)!
+        assert(hosted.route == buildKind.route && hosted.route.payerLabel == "your Grok plan")
+        assert(hosted.route.capabilities == [.hostedRun, .background])
+        _ = try await hosted.validate()
         let localID = UUID()
-        let created = try await build.createAgent(id: localID, prompt: "Fixture task", model: selection)
+        try await rejects(.unsupportedCapability) {
+            _ = try await hosted.create(
+                prompt: "Browser", request: UUID(), kind: .computer, input: nil, connections: [])
+        }
+        let id = try await hosted.create(
+            prompt: "Fixture task", request: localID, kind: .keepGoing, input: nil, connections: [])
         try await rejects(.rejected(409)) {
             _ = try await build.createAgent(id: localID, prompt: "Fixture task", model: selection)
         }
-        let id = created.agent.id
-        let recovered = try await build.getAgent(id: id)
-        assert(recovered == created.agent && recovered.latestRunId == created.run.id)
-        let card = try await build.card(agentID: id, runID: created.run.id)
-        assert(card.state == .ready && card.answer == "Fictional result")
-        assert(card.sourceLabel == "Grok Build · your Grok plan")
-        assert(!GrokAgentConfiguration.supportsSiteApprovals)
-        let receipt = try await build.receipt(agentID: id, runID: created.run.id)
+        let recovered = try await hosted.find(request: localID)
+        let notFound = try await hosted.find(request: UUID())
+        assert(recovered == [id] && notFound.isEmpty)
+        let snapshot = try await hosted.retrieve(id)
+        let items = try await hosted.items(id)
+        let initial = try await hosted.latestTurn(id)
+        assert(snapshot.status == "idle" && snapshot.actions.isEmpty && snapshot.consumed == nil)
+        assert(items.first?.text == "Fictional result" && initial?.status == "completed")
+        let initialID = initial!.id
+        let receipt = try await build.receipt(agentID: id, runID: initialID)
         assert(receipt.totalTokens == 12 && receipt.durationMs == 200 && receipt.costInUSD == nil)
         assert(
             receipt.agentArtifacts.map(\.path) == ["artifacts/fixture.txt"]
                 && receipt.payer == "your Grok plan")
+        let files = try await hosted.artifacts(id)
+        assert(files.map(\.path) == ["artifacts/fixture.txt"])
+        let downloaded = try await hosted.content(files[0], in: id)
+        assert(downloaded == Data("Fictional artifact".utf8))
+        var invalidFile = files[0]
+        invalidFile.path = "artifacts/untrusted.txt"
+        try await rejects(.invalidResponse) { _ = try await hosted.content(invalidFile, in: id) }
         let next = try await build.createRun(agentID: id, prompt: "Next")
         let runs = try await build.listRuns(agentID: id)
-        assert(runs.items.map(\.id) == [created.run.id, next.id] && runs.nextCursor == nil)
-        try await build.stopRun(agentID: id, runID: next.id)
-        let stopped = try await build.card(agentID: id, runID: next.id)
-        assert(stopped.state == .stopped && stopped.answer == nil)
+        assert(runs.items.map(\.id) == [initialID, next.id] && runs.nextCursor == nil)
+        try await hosted.cancel(id)
+        let stopped = try await hosted.latestTurn(id)
+        let stoppedItems = try await hosted.items(id)
+        assert(stopped?.status == "cancelled" && stoppedItems.isEmpty)
+        try await rejects(.unsupportedCapability) { try await hosted.delete(id) }
         try await rejects(.rejected(409)) { try await build.stopRun(agentID: id, runID: next.id) }
         try await rejects(.invalidRequest) { _ = try await build.getAgent(id: "../me") }
         try await rejects(.rejected(404)) { _ = try await build.getAgent(id: "missing") }

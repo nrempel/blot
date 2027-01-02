@@ -63,7 +63,9 @@ class Handler(BaseHTTPRequestHandler):
         elif content == "interrupted":
             chunks = [self.choice({"content": "Partial"})]
         elif content in ("tool", "unoffered"):
-            if body["parallel_tool_calls"] is not False or body["tools"][0]["function"]["name"] != "open_page":
+            if body["parallel_tool_calls"] is not False or not any(
+                tool["function"]["name"] == "open_page" for tool in body["tools"]
+            ):
                 return self.reply(400, {})
             chunks = [
                 self.choice({"tool_calls": [{"index": 0, "id": "call_", "type": "function",
@@ -127,7 +129,11 @@ class Handler(BaseHTTPRequestHandler):
             runs.append(run)
             return self.reply(200, {"run": run})
         if rest == ["artifacts"] and body is None:
-            return self.reply(200, {"items": [{"path": "artifacts/fixture.txt", "sizeBytes": 50}]})
+            return self.reply(200, {"items": [{"path": "artifacts/fixture.txt", "sizeBytes": len(b"Fictional artifact")}]})
+        if rest == ["artifacts", "download"] and body is None:
+            if query.get("path") == ["artifacts/fixture.txt"]:
+                return self.reply(200, {"url": "https://cloud-agent-artifacts.s3.us-east-1.amazonaws.com/fixture"})
+            return self.reply(200, {"url": "https://example.com/fixture?token=fictional"})
         if rest == ["usage"] and body is None and "runId" in query:
             return self.reply(200, {"runs": [{"id": query["runId"][0], "usage": {"totalTokens": 12}}]})
         if len(rest) >= 2 and rest[0] == "runs":

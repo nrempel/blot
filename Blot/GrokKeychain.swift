@@ -7,7 +7,7 @@ struct GrokKeychain: GrokKeyStorage {
     private func query(_ kind: GrokKeyKind) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "com.nrempel.blot.grok." + kind.rawValue,
+            kSecAttrService as String: "com.nrempel.blot." + kind.route.providerID + "." + kind.rawValue,
             kSecAttrAccount as String: slot.key,
             kSecAttrSynchronizable as String: false,
         ]
