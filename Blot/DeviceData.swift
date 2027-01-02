@@ -83,12 +83,19 @@ struct DeviceCoverage {
         }
         let question = worker.instructions[original].lowercased()
         guard Self.combined(question) else { return nil }
-        let days = question.matches(of: #/\b(today|tomorrow)\b/#)
-        let range =
-            #/\b(yesterday|days|weeks?|weekends?|months?|years?|overdue|starting|through|until|next|since|onward|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/#
-        dayOffset =
-            days.count == 1 && question.firstMatch(of: range) == nil
-            ? ["today": 0, "tomorrow": 1][String(days[0].1)] : nil
+        // Only a shared day directly following the pair can narrow both queries.
+        let day = question.firstMatch(
+            of: #/\b(calendars?|events|reminders)\s+(?:for\s+)?(today|tomorrow)(?=\s*[.?!]|$)/#)
+        if let day,
+            question[..<day.range.lowerBound].firstMatch(
+                of: #/\b(today|tomorrow|yesterday|overdue|days|weeks?|months?|years?)\b/#) == nil,
+            question[day.range.upperBound...].firstMatch(
+                of: #/\b(calendar|events|reminders|today|tomorrow|yesterday|overdue)\b/#) == nil
+        {
+            dayOffset = day.2 == "today" ? 0 : 1
+        } else {
+            dayOffset = nil
+        }
         let start = original
         firstRead = worker.readings?.first(where: { $0.instruction >= start })?.date
         var complete = Set<DeviceDataKind>()
@@ -109,12 +116,10 @@ struct DeviceCoverage {
 
     struct OutsideDay: Error {}
 
-    func retryQuestion(_ question: String, calendar: Calendar = .current) -> String {
-        guard let dayOffset, let firstRead,
-            let date = calendar.date(byAdding: .day, value: dayOffset, to: firstRead)
-        else { return question }
-        let localDate = DeviceCall.stamp(date, in: calendar.timeZone).prefix(10)
-        return question.replacing(#/\b(today|tomorrow)\b/#.ignoresCase(), with: String(localDate))
+    func retryInstruction(_ instruction: String) -> String {
+        guard let firstRead else { return instruction }
+        let localDate = DeviceCall.stamp(firstRead, in: .current).prefix(10)
+        return instruction + " Resolve relative dates as of \(localDate), the original local date."
     }
 
     /// Narrow a single-day question, never widen a more specific tool request.

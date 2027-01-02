@@ -469,7 +469,7 @@ struct Inference {
                     ? "No local calls remain. Answer from the evidence available."
                     : "Check each remaining iPhone source once, one at a time: "
                         + names.joined(separator: ", ") + ". Do not repeat a read."
-                if round == 0 { instruction += " For relative dates call utc_now first." }
+                if round == 0 && !targetedRetry { instruction += " For relative dates call utc_now first." }
             }
             if pagesLeft > 0 {
                 instruction +=

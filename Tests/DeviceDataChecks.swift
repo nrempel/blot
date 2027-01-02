@@ -393,9 +393,21 @@ enum DeviceDataChecks {
         assert(retry.previous.last == worker.answer && retry.generation != worker.generation)
         let input = channel.context(for: retry)
         let localDate = String(DeviceCall.stamp(start, in: .current).prefix(10))
-        let dated = prompt.replacingOccurrences(of: "today", with: localDate)
-        assert(input.compactMap { $0["content"] } == [dated, "Check only Reminders for that question."])
+        assert(input.count == 2 && input.first?["content"] == prompt)
+        assert(input.last?["content"]?.hasPrefix("Check only Reminders for that question.") == true)
+        assert(input.last?["content"]?.contains(localDate) == true)
         assert(retry.instructions.first == prompt)
+        var named = retry
+        named.instructions[0] = "Check my calendar and reminders in the list named Tomorrow."
+        assert(channel.context(for: named).first?["content"] == named.instructions.first)
+        let list = DeviceDataQuery.reminders(list: "Tomorrow", dueBefore: nil, includeCompleted: false)
+        let preservedList = try DeviceCoverage(named)!.scoped(list, now: start)
+        assert(preservedList == list)
+        let split = "Show reminders for tomorrow, and check my calendar for January 15."
+        let differentDates = DeviceCoverage(Worker(title: "Both", instructions: [split]))!
+        let events = DeviceDataQuery.events(start: week, end: week + 86400, capped: false, calendars: nil)
+        let preservedEvents = try differentDates.scoped(events, now: start)
+        assert(preservedEvents == events)
         var restored = try JSONDecoder().decode(Worker.self, from: JSONEncoder().encode(retry))
         assert(DeviceCoverage(restored)?.requested == [.reminders])
         let checks = DeviceCoverage(restored)!

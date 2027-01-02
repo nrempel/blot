@@ -845,8 +845,11 @@ struct Channel: Codable, Identifiable {
     ) -> [[String: String]] {
         if let retry = worker.activeDeviceRetry, let coverage = DeviceCoverage(worker) {
             return [
-                ["role": "user", "content": coverage.retryQuestion(worker.instructions[retry.original])],
-                ["role": "user", "content": worker.instructions[retry.instruction]],
+                ["role": "user", "content": worker.instructions[retry.original]],
+                [
+                    "role": "user",
+                    "content": coverage.retryInstruction(worker.instructions[retry.instruction]),
+                ],
             ]
         }
         var input = [[String: String]]()
