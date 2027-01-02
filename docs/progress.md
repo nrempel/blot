@@ -2585,6 +2585,12 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - **Key removal and isolation:** **Pass** — **Delete key from this iPhone** removed the key from Keychain and reverted the computer sheet to setup. Ordinary chat remained gated on **Continue with ChatGPT** and never silently used the API key.
 - **Cleanup:** Confirmed 0 remaining items in `/v1/agents/sessions` and `/v1/agents/automations` via the OpenAI API after testing (4 hosted runs total). Still unverified: physical iPhone execution, Background App Refresh timing, sign-in handoff, artifact downloads and spend-limit pauses.
 
+## 2027-01-02 — D4 channel page
+
+- On Linux, strict Swift-format lint and `python3 Tests/Project.py` passed. The new portable channel page checks passed for saved sharing flags, reply context for newly written roles, and reachability, editing and removal across saved entry groups.
+- `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
+- The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
+
 ## January 2, 2027 — D3: one Attention list and the sign-in gate
 
 - On Linux, the targeted portable Attention and intent checks passed, including grouping, ordering, stale notices, mute and archive rules, and keeping decisions pending when updates are read. The actual Debug `--tour --brief-tour` workspace returned one **Needs you** item.
