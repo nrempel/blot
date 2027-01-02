@@ -62,7 +62,9 @@ jobs:
           app = pathlib.Path(os.environ["RUNNER_TEMP"]) / "BlotBuild/Build/Products/Debug-iphonesimulator/Blot.app"
           info = plistlib.loads((app / "Info.plist").read_bytes())
           assert info["UIBackgroundModes"] == ["fetch"]
-          assert info["BGTaskSchedulerPermittedIdentifiers"] == [info["CFBundleIdentifier"] + ".public-history"]
+          assert info["BGTaskSchedulerPermittedIdentifiers"] == [
+              info["CFBundleIdentifier"] + ".public-history", info["CFBundleIdentifier"] + ".task.*"
+          ]
           assert info["NSCalendarsFullAccessUsageDescription"]
           assert info["NSRemindersFullAccessUsageDescription"]
           assert info["NSCameraUsageDescription"]

@@ -91,7 +91,7 @@ struct GoogleConnection: View {
     @ViewBuilder private func row(_ account: GoogleAccount) -> some View {
         let bound = store.channel.google == account.id
         Menu {
-            if account.connected {
+            if account.connected && account.calendar {
                 Button(
                     bound ? "Stop reading in this channel" : "Read in this channel",
                     systemImage: bound ? "xmark" : "checkmark"
@@ -106,7 +106,11 @@ struct GoogleConnection: View {
             Button("Disconnect…", systemImage: "trash", role: .destructive) { removing = account }
         } label: {
             LabeledContent {
-                Text(account.connected ? (bound ? "This channel" : "Off here") : "Reconnect")
+                // Connected for Gmail alone: listed here so it can be disconnected.
+                Text(
+                    !account.connected
+                        ? "Reconnect" : !account.calendar ? "Gmail only" : bound ? "This channel" : "Off here"
+                )
             } label: {
                 Text(verbatim: account.username.isEmpty ? "Google account" : account.username).lineLimit(2)
             }
@@ -203,11 +207,16 @@ struct GoogleConsent: View {
                     if store.googleTestServer { GoogleTestLabel() }
                     ForEach(store.googleAccounts.filter(\.connected)) { account in
                         Button {
+                            // An account connected for Gmail only signs in again to add Calendar.
+                            guard account.calendar else { return connect(adding: account) }
                             store.bindGoogle(account.id, to: channel)
                             dismiss()
                         } label: {
-                            Text(verbatim: "Use " + account.username)
+                            Text(
+                                verbatim: (account.calendar ? "Use " : "Add Calendar for ") + account.username
+                            )
                         }
+                        .disabled(store.googleBusy)
                     }
                     Button(
                         store.googleAccounts.isEmpty ? "Sign in with Google" : "Sign in to another account",
@@ -225,10 +234,12 @@ struct GoogleConsent: View {
         }
     }
 
-    private func connect() {
+    private func connect(adding account: GoogleAccount? = nil) {
         Task {
-            problem = await store.connectGoogle(channel: channel) {
-                try await Self.browser(store, signIn, $0, $1, as: nil)
+            problem = await store.connectGoogle(
+                reconnecting: account?.id, channel: channel, mail: account == nil ? nil : false
+            ) {
+                try await Self.browser(store, signIn, $0, $1, as: account?.username)
             }
             if problem == nil, store.state.channels.first(where: { $0.id == channel })?.google != nil {
                 dismiss()

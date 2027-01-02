@@ -80,7 +80,7 @@ struct BlotApp: App {
                                 for: UIApplication.protectedDataWillBecomeUnavailableNotification)
                         ) { _ in
                             store.cancelPublicRefresh()
-                            if store.responseWindow != nil { store.interrupt() }
+                            if store.hasContinuedWork { store.interrupt() }
                             surfaces.endLiveActivities()
                         }
                         .onChange(of: phase, initial: true) { _, value in
