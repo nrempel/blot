@@ -58,6 +58,9 @@ private struct StrayJobs: View {
                 ForEach(computers.strays) { stray in
                     VStack(alignment: .leading, spacing: 6) {
                         Text(stray.paused ? "Paused" : "Still running").font(.footnote)
+                        // The only thing that tells two of these apart, here and in the API account.
+                        Text(stray.id).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            .accessibilityLabel("Schedule " + stray.id)
                         if confirming == stray.id {
                             Text("No more runs will start from it on any device. This can’t be undone.")
                                 .font(.footnote)
