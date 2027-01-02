@@ -2,22 +2,43 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>NSSupportsLiveActivities</key>
+    <true/>
+    <key>BLOT_APP_GROUP</key>
+    <string>$(BLOT_APP_GROUP)</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>blot</string>
+            </array>
+        </dict>
+    </array>
     <key>BlotClientMetadataURL</key>
     <string></string>
     <key>BlotGitHubAppSlug</key>
     <string>$(BLOT_GITHUB_APP_SLUG)</string>
     <key>BlotGitHubClientID</key>
     <string>$(BLOT_GITHUB_CLIENT_ID)</string>
+    <key>BlotGitHubWriteAppSlug</key>
+    <string>$(BLOT_GITHUB_WRITE_APP_SLUG)</string>
+    <key>BlotGitHubWriteClientID</key>
+    <string>$(BLOT_GITHUB_WRITE_CLIENT_ID)</string>
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
     <key>BlotCloudContainer</key>
     <string>$(BLOT_CLOUD_$(BLOT_ICLOUD_SYNC))</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Blot uses your microphone for on-device speech recognition during voice conversations.</string>
+    <string>Talk with Blot or dictate into a draft. Your voice is recognized on this iPhone and Blot saves no audio.</string>
     <key>BGTaskSchedulerPermittedIdentifiers</key>
     <array>
         <string>$(PRODUCT_BUNDLE_IDENTIFIER).public-history</string>
     </array>
+    <key>BlotMicrosoftClientID</key>
+    <string>$(BLOT_MS_CLIENT_ID)</string>
     <key>UIBackgroundModes</key>
     <array>
         <string>fetch</string>

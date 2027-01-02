@@ -169,6 +169,30 @@ Verified: `scripts/test.sh` with the stub authorization and resource servers in 
 
 Unverified: registration, sign-in, token exchange, refresh and revocation against any real authorization server, because each needs a personal account. Also the system sign-in sheet, the Keychain store and the screens on an iPhone or Simulator, and the hosted metadata document.
 
+## Microsoft 365 calendar and mail
+
+`Blot/Microsoft.swift` reads Outlook calendar and mail through [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview) v1.0 directly from the iPhone. It reuses `Connector`, `ToolServer` and `ConnectorEvidence` for permission filtering, argument checks and untrusted output. It is not in the curated directory because no live read on a physical iPhone has been recorded.
+
+**Registration.** Microsoft requires an app registration per client, and Blot commits none. `BLOT_MS_CLIENT_ID` is empty in `Config/Base.xcconfig` and can be set in the ignored `Config/Local.xcconfig`. Empty, malformed or unexpanded values leave the connector showing **Not configured in this build**. The [README](../README.md#optional-microsoft-365--outlook) explains how to register a public client. There is no client secret and no Blot server.
+
+**Sign-in.** [Authorization code with PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) against the `common` endpoint in a private `ASWebAuthenticationSession`, with the redirect `msauth.<bundle ID>://auth`, S256, a random state and nonce, and `prompt=select_account`. The scopes are `openid profile offline_access User.Read Calendars.Read Mail.Read`, all [delegated and read-only](https://learn.microsoft.com/en-us/graph/permissions-reference). A reply is accepted once, only with the matching state and no unknown or repeated fields. The ID token comes straight from the token endpoint over TLS, which [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) accepts in place of a signature check; Blot still requires the audience, tenant issuer, expiry and nonce to match. The tenant and object ID identify the account. Reconnect must return the same account or nothing changes.
+
+**Tokens.** One Keychain item per account under a Microsoft-only service (see [security](security.md#keychain)). An access token is renewed shortly before it expires or once after a 401, by one shared request per account. A rotated refresh token replaces the old one. `invalid_grant` or `interaction_required` erases the tokens and leaves the account row asking to reconnect. Nothing falls back to another account. Microsoft documents [no revocation endpoint for public clients](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), so **Disconnect** erases the Keychain item and links to Microsoft’s consent page, where the person removes access upstream.
+
+**Reads.** Three tools are offered to the model, and only in a channel bound to a connected account:
+
+| Tool | Graph request | Fields |
+| --- | --- | --- |
+| `outlook__list_events` | `GET /me/calendarView` (default calendar only), at most 31 days, UTC | subject, start, end, all-day, location, organizer, link |
+| `outlook__search_mail` | `GET /me/messages?$search=` | subject, sender, received time, preview, link, ID |
+| `outlook__read_message` | `GET /me/messages/{id}` as text | the same plus the body |
+
+Each list reads at most two pages of ten and reports **partial** when more remained or a later page failed, distinct from **empty**. A next-page link must stay on `graph.microsoft.com/v1.0`. Source links are kept only on Outlook’s web hosts. One request can make at most three reads. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No other or shared calendars, attachments, shared mailboxes, other users, sending or changes.
+
+**Test server.** A Debug Simulator build launched with `--microsoft-test-server` and a `BLOT_UI_TEST` identifier replaces Microsoft with an in-process stand-in that holds fictional mail, keeps its sign-in in memory and is labelled **Test server · Not Microsoft**. Portable checks use the same stand-in. It proves nothing about a real account.
+
+Unverified: a real registration, Microsoft’s sign-in sheet, consent in a work tenant, Keychain storage and any live Graph read on an iPhone.
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.
@@ -203,13 +227,64 @@ Behavior:
 
 Not yet done: background return checks, “Check in channel”, saved “what changed” questions and loading the next commit page remain public-only. They are hidden and refused for a channel bound to an account. A Blot-side MCP client is still the preferred route for broader tools.
 
+## Dictation
+
+Blot uses [SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) with [DictationTranscriber](https://developer.apple.com/documentation/speech/dictationtranscriber), which runs on the device. [AssetInventory](https://developer.apple.com/documentation/speech/assetinventory) installs the language file. There is no fallback to server recognition, no OpenAI audio service and no account or key. The microphone is hidden when the transcriber doesn’t support the iPhone’s first language.
+
+`Blot/SpeechInput.swift` holds the microphone and language file code that dictation shares with voice conversations. Forks keep `NSMicrophoneUsageDescription` in `Blot/Info.plist`. No entitlement is needed.
+
 ## GitHub writes
 
-Off by default, with no way to turn it on in a release or a fresh clone. `WriteCapability` needs a `WriteAuthorizer`, and no build supplies one. Blot has no GitHub registration, write scope or token, and the public read client cannot produce a write lease. Only the fictional demo (`--tour --write-tour`, Debug builds) installs a stand-in that answers from memory.
+Off unless a build carries the client ID of its own publishing GitHub App in `BLOT_GITHUB_WRITE_CLIENT_ID`. The project ships none, so a fresh clone and a release built from it cannot publish, and the setting for it is hidden. Nothing here has run against real GitHub.
 
-Two adapters exist behind that gate: [create a pull request](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) and [create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Each sends one `POST` to the fixed `https://api.github.com` origin with the approved fields only, and counts only `201` with a matching `github.com` link as done. Authorization is requested again for the exact account and repository immediately before the request. A missing lease, another account or another repository sends nothing. A timeout, a server error or an unreadable answer is recorded as unconfirmed and is never retried. Reconciliation reads [pull requests](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) or [issue comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and matches author, time and content.
+### Why a GitHub App with device flow
 
-All of this is verified against stubbed HTTP only. Before enabling it, a fork or the project needs its own GitHub App or OAuth registration supplied through build configuration, fine-grained repository permissions (pull requests or issues: write), Keychain storage separate from any read grant, and checks for denial, revocation, organization policy, two accounts and upstream disconnect. GitHub’s request and response shapes, rate limits and secondary limits on content creation have not been exercised live.
+Checked against GitHub’s documentation on 2027-01-01. A phone cannot keep a client secret. GitHub’s [web flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-web-application-flow-to-generate-a-user-access-token) lists `client_secret` as required when exchanging the code, including with PKCE. Its [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) needs only the client ID, and [refreshing](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens) a token made that way needs no secret either. A GitHub App, unlike an OAuth app, uses fine-grained permissions on chosen repositories in place of the broad `repo` scope. So Blot uses a GitHub App and device flow, and sends no secret.
+
+### Set up a fork
+
+The person building the app does this once. People using that build do not create anything.
+
+This is a second GitHub App, separate from the read-only one in [Private GitHub and MCP](#private-github-and-mcp). A GitHub App’s user tokens all carry the app’s permissions, so sharing one app would give every read sign-in write access. Keep `BLOT_GITHUB_CLIENT_ID` for the read-only app and use `BLOT_GITHUB_WRITE_CLIENT_ID` for this one.
+
+1. On GitHub open **Settings → Developer settings → GitHub Apps → New GitHub App**, under your account or organization. See [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app).
+2. Give it a name and any homepage URL. Leave the callback URL empty and turn **Webhook → Active** off.
+3. Turn **Enable Device Flow** on. Keep **Expire user authorization tokens** on.
+4. Under **Repository permissions** set **Issues** and **Pull requests** to **Read and write**. GitHub adds **Metadata: Read-only**. Grant nothing else: no Contents, no account or organization permissions. Do not generate a client secret or a private key. Blot uses neither.
+5. Create the app. Copy its **Client ID** (it starts with `Iv`) and note the name in its public link, `github.com/apps/<name>`.
+6. Install the app on the repositories it may publish to, choosing **Only select repositories**. An organization owner may need to approve the installation.
+7. In `Config/Local.xcconfig` set:
+
+   ```
+   BLOT_GITHUB_WRITE_CLIENT_ID = Iv23liYOURWRITECLIENTID
+   BLOT_GITHUB_WRITE_APP_SLUG = your-publishing-app-name
+   ```
+
+   The second line is optional and only links to the app’s install page. Rebuild. `Config/Local.xcconfig` is ignored by Git. A client ID is an identifier, not a secret, but each fork uses its own.
+
+Without the first line, or with a value that is not a plain identifier, `GitHubWriteAccess.device` is `nil`, no authorizer is installed, the channel setting is absent and a review card cannot be approved.
+
+### Connect, choose and publish
+
+In a channel’s details, **Publish to GitHub** asks for one repository and explains the access before anything is requested. Blot asks GitHub for a code ([`POST /login/device/code`](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token) with `scope=offline_access`, which asks for an expiring token with a refresh token), shows it, and polls `POST /login/oauth/access_token` at GitHub’s interval, slowing when told to. When the repository is public Blot looks up its ID first and passes `repository_id`, which GitHub documents as limiting the token to that repository. A private repository cannot be looked up beforehand, so that token is not narrowed by GitHub: it covers every repository the app is installed on for that person, and Blot’s own check is the limit. The code screen says so before the person confirms on GitHub. Whether GitHub accepts `repository_id` on a later refresh is not documented, so Blot does not rely on it.
+
+Before keeping a token Blot reads [`GET /user`](https://docs.github.com/en/rest/users/users#get-the-authenticated-user), [`GET /user/installations`](https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token) and [`GET /user/installations/{id}/repositories`](https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token). It keeps the grant only when the app is installed for that owner, not suspended, lists that repository, and has Issues and Pull requests write and nothing beyond those and Metadata read. An app given any other permission is refused at sign-in and at every approval, because its token would carry that permission too. A token that carries OAuth scopes is refused, and so is one without an expiry and a refresh token: turn on **Expire user authorization tokens** in the app. Anything refused is sent to GitHub’s revocation endpoint and not stored.
+
+Each grant is one account and one repository in one ChatGPT workspace. Publishing needs a signed-in workspace and stops at ChatGPT sign-out, the grant records the workspace, and another workspace on the same iPhone never sees, uses or disconnects it. The same GitHub account connected in two workspaces is two grants. It is stored whole in its own Keychain item under the service `com.nrempel.blot.github-write`, device-only and not synchronized, apart from the read-only GitHub sign-in (`<bundle ID>.github`) and the MCP connections in `com.nrempel.blot.connector`. The workspace file holds only the channel’s choice: a local ID, the login and the repository name. A channel publishes through the one grant chosen for it, and there is no fallback to another account or repository. The token is sent to `github.com` and `api.github.com` and nowhere else. It is never part of a model request.
+
+A person writes the comment or pull request in that screen, or a later build proposes one. Either way it becomes a review card and nothing is sent. On approval `GitHubWriteAuthorizer` repeats the three reads for the exact account ID and repository ID, refreshing the token first if it is near expiry, and only then hands the existing adapter a lease for that one repository. No lease, no request. The review’s channel must also still publish to that account and repository. Text that would be sent but not shown is refused before review and again at approval: bidirectional controls, zero-width and tag characters and other controls in a title, description or comment, and a branch name that mixes ASCII letters with another alphabet.
+
+Two adapters exist: [create a pull request](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request) and [create an issue comment](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment). Each sends one `POST` to the fixed `https://api.github.com` origin with the approved fields only, and counts only `201` with a matching `github.com` link as done. A timeout, a server error or an unreadable answer is recorded as unconfirmed and is never retried. Reconciliation reads [pull requests](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests) or [issue comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and matches author, time and content. The time of the attempt is GitHub’s own: the `Date` header of the access check made just before sending is saved with the attempt, so the phone’s clock is never compared with GitHub’s and a phone set to the wrong time, or changed afterwards, neither hides a result nor admits an older one. A pull request is the result only when exactly one has the same head, base and exact title and was created by the approving account no earlier than ten seconds before the attempt began. A comment is the result only when exactly one by that account has the same text in that window. With none or several, the write stays unconfirmed with a link to the pull request list or the issue and cannot be sent again. Not finding a result never becomes “not sent”. Blot cannot merge, push, edit or delete.
+
+### Expiry, revocation and disconnect
+
+Access tokens last eight hours and refresh tokens six months by default. Refresh rotates both and the new pair replaces the old in Keychain. A refused refresh token, a `401` that refresh does not cure, or a token that answers for another account deletes the grant. An outage, a reduced permission, a suspended app or a removed repository keeps the grant, leases nothing and says why.
+
+**Disconnect** deletes the Keychain item first, then sends both tokens to [`POST /credentials/revoke`](https://docs.github.com/en/rest/credentials/revoke#revoke-a-list-of-credentials), which takes no authentication. It clears that choice from every channel and closes every review for that account that could still be sent, including one GitHub refused earlier. Finished reviews stay in the conversation. If GitHub does not answer `202`, Blot says so, points to GitHub’s Applications settings, and keeps the two tokens in a separate Keychain record that nothing reads for access. It asks GitHub again each time Blot opens and before the next sign-in, and deletes the record once GitHub accepts. Removing the app’s installation or the person’s authorization is done on GitHub.
+
+### Verified and unverified
+
+Verified with `scripts/test.sh` against an in-memory transport only: see [the log](progress.md#connect-github-for-reviewed-writes-stubbed-only). Unverified: every real GitHub request and response, including device flow with a real app, `repository_id` narrowing, refresh rotation, the revocation endpoint, organization approval and SAML policies, rate and secondary limits, more than 1,000 installations or repositories, and Keychain behavior on a device.
 
 ### Hand off to a coding agent
 
@@ -217,7 +292,7 @@ A third adapter, also off, starts a [Copilot cloud agent task](https://docs.gith
 
 ## Spoken answers
 
-Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Blot requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
+Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Playback requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
 
 Live voice conversations are a separate, opt-in mode. OpenAI’s [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) state: “Audio/video input, the Files upload API, and the transcription API are not supported by this flow.” [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) states: “Use the public Responses API endpoint above for this ChatGPT plan usage flow; do not point it at ChatGPT's `backend-api` endpoints.” That flow does not authorize Realtime API access. Blot uses Apple’s on-device SpeechTranscriber for speech input and sends only normal text requests via Responses; no Realtime endpoint or user API key is used.
 

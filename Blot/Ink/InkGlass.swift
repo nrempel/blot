@@ -7,7 +7,7 @@ struct InkGlassSurface<S: InsettableShape>: ViewModifier {
     @Environment(\.displayScale) private var displayScale
 
     func body(content: Content) -> some View {
-        if #available(iOS 26, *), !reduceTransparency {
+        if !reduceTransparency {
             content.glassEffect(.regular, in: shape)
         } else {
             content.background(InkColor.surface, in: shape)
@@ -34,7 +34,7 @@ struct InkGlassContainer<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if #available(iOS 26, *), !reduceTransparency {
+        if !reduceTransparency {
             GlassEffectContainer(spacing: spacing, content: content)
         } else {
             content()

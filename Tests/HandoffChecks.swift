@@ -46,7 +46,7 @@ import Foundation
         if granted {
             gate.lease = WriteLease(
                 identity: WriteChecks.me, destinations: [CodingHandoff.destination(repo)],
-                secret: WriteSecret(secret))
+                secret: WriteSecret(secret), clock: WriteChecks.start)
         }
         let desk = WriteDesk(
             capability: WriteCapability(
@@ -238,7 +238,6 @@ import Foundation
             #"{"tasks":[{"id":"task-0","created_at":"\#(WriteChecks.created)"},"#
             + #"{"id":"task-1","created_at":"\#(WriteChecks.created)"}]}"#
         wire.replies = [.status(200, list), .status(404, "{}"), .status(200, task("in_progress"))]
-        desk.now = { WriteChecks.start.addingTimeInterval(WriteDesk.settling + 1) }
         await desk.reconcile(id)
         let found = desk.proposal(id)!
         assert(
@@ -246,6 +245,56 @@ import Foundation
         assert(
             wire.requests[1].url!.absoluteString.hasPrefix(
                 "https://api.github.com/agents/repos/example-studio/checkout/tasks?"))
+
+        // No match, or more than one, settles nothing and points at GitHub. Never sent again.
+        for (answers, word) in [
+            ([.status(200, #"{"tasks":[]}"#)], "no matching task"),
+            (
+                [
+                    .status(200, list),
+                    .status(200, task("in_progress").replacingOccurrences(of: "task-1", with: "task-0")),
+                    .status(200, task("in_progress")),
+                ], "More than one"
+            ),
+        ] as [([WriteChecks.Wire.Reply], String)] {
+            let (box, wire, _, desk) = setup()
+            let id = try propose(box, desk)
+            wire.replies = [.fail(.timedOut)]
+            await desk.approve(id, revision: desk.proposal(id)!.revision)
+            wire.replies = answers
+            await desk.reconcile(id)
+            let item = desk.proposal(id)!
+            assert(item.phase == .unconfirmed && item.receipt == nil && wire.posts.count == 1)
+            assert(item.note?.contains(word) == true)
+            assert(item.lookup?.absoluteString == "https://github.com/example-studio/checkout/copilot/tasks")
+        }
+
+        // Without GitHub's time of sending, one small read asks GitHub for its clock first.
+        // The phone's clock, here set a day fast, never filters results.
+        let (blind, cable, door, third) = setup()
+        door.lease?.clock = nil
+        let late = try propose(blind, third)
+        cable.replies = [.fail(.timedOut)]
+        await third.approve(late, revision: third.proposal(late)!.revision)
+        cable.clock = { WriteChecks.start.addingTimeInterval(30) }
+        third.now = { WriteChecks.start.addingTimeInterval(30) }
+        cable.replies = [
+            .status(200, #"{"tasks":[]}"#), .status(200, list), .status(404, "{}"),
+            .status(200, task("in_progress")),
+        ]
+        await third.reconcile(late)
+        assert(third.proposal(late)!.phase == .completed && cable.posts.count == 1)
+        assert(cable.requests[1].url!.query == "per_page=1")
+        // An answer without GitHub's clock cannot place the attempt.
+        let (dark, cord, gate, fourth) = setup()
+        gate.lease?.clock = nil
+        let lost = try propose(dark, fourth)
+        cord.replies = [.fail(.timedOut)]
+        await fourth.approve(lost, revision: fourth.proposal(lost)!.revision)
+        cord.dated = false
+        cord.replies = [.status(200, #"{"tasks":[]}"#), .status(200, list)]
+        await fourth.reconcile(lost)
+        assert(fourth.proposal(lost)!.phase == .unconfirmed && cord.requests.count == 2)
 
         // A task page for a different repository is not accepted as the answer.
         let (other, line, _, second) = setup()

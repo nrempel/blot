@@ -5,22 +5,23 @@ import SwiftUI
 struct HandoffEntry: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
-    @State private var composing = false
 
     var body: some View {
         if let identity = store.writes.handoffAccount(for: store.channel), let repo = store.channel.repo,
             !store.channel.turns.isEmpty
         {
             Section {
-                Button("Hand off to coding agent", systemImage: "arrow.up.forward.app") { composing = true }
-                    .accessibilityIdentifier("handoff-start")
+                // A further screen inside channel details, not another sheet.
+                NavigationLink {
+                    HandoffComposer(channel: store.channel, repo: repo, identity: identity) { dismiss() }
+                } label: {
+                    Label("Hand off to coding agent", systemImage: "arrow.up.forward.app")
+                }
+                .accessibilityIdentifier("handoff-start")
             } footer: {
                 Text(
                     "Gives a task in \(repo) to \(CodingHandoff.agent) as \(identity.login). You review the exact request first. Nothing is sent until you approve it."
                 )
-            }
-            .sheet(isPresented: $composing) {
-                HandoffComposer(channel: store.channel, repo: repo, identity: identity) { dismiss() }
             }
         }
     }
@@ -32,40 +33,36 @@ private struct HandoffComposer: View {
     let identity: WriteProposal.Identity
     let added: () -> Void
     @EnvironmentObject private var store: Store
-    @Environment(\.dismiss) private var dismiss
     @State private var task = ""
     @State private var base = "main"
     @State private var problem: String?
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    LabeledContent("To", value: CodingHandoff.agent)
-                    LabeledContent("Repository", value: repo)
-                    LabeledContent("Account", value: "\(identity.login) on \(identity.provider)")
-                    LabeledContent("Branch") {
-                        TextField("Branch", text: $base).multilineTextAlignment(.trailing)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .accessibilityIdentifier("handoff-branch")
-                    }
-                } footer: {
-                    Text("Copilot starts from this branch and works on a new one.")
+        Form {
+            Section {
+                LabeledContent("To", value: CodingHandoff.agent)
+                LabeledContent("Repository", value: repo)
+                LabeledContent("Account", value: "\(identity.login) on \(identity.provider)")
+                LabeledContent("Branch") {
+                    TextField("Branch", text: $base).multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("handoff-branch")
                 }
-                Section("Task") {
-                    TextField("What should it do?", text: $task, axis: .vertical).lineLimit(4...14)
-                        .accessibilityIdentifier("handoff-task")
-                }
-                if let problem {
-                    Section { Text(problem).accessibilityIdentifier("handoff-problem") }
-                }
+            } footer: {
+                Text("Copilot starts from this branch and works on a new one.")
             }
-            .navigationTitle("Hand off").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Review") { review() }.accessibilityIdentifier("handoff-review")
-                }
+            Section("Task") {
+                TextField("What should it do?", text: $task, axis: .vertical).lineLimit(4...14)
+                    .accessibilityIdentifier("handoff-task")
+            }
+            if let problem {
+                Section { Text(problem).accessibilityIdentifier("handoff-problem") }
+            }
+        }
+        .navigationTitle("Hand off").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Review") { review() }.accessibilityIdentifier("handoff-review")
             }
         }
     }
@@ -79,7 +76,6 @@ private struct HandoffComposer: View {
                 problem = "Blot couldn’t save this. Nothing was sent."
                 return
             }
-            dismiss()
             added()
         } catch {
             problem = (error as? WriteProblem)?.message ?? "Blot couldn’t prepare this."

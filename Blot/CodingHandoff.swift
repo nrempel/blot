@@ -163,18 +163,34 @@ enum CodingHandoff {
 
         /// Recent tasks in the approved repository, then each one read for its prompt and branch.
         func find(
-            _ sealed: WriteProposal.Sealed, since: Date, lease: WriteLease, transport: WriteTransport
+            _ sealed: WriteProposal.Sealed, attempt: WriteAttempt, lease: WriteLease,
+            transport: WriteTransport
         ) async throws -> WriteSearch {
             let repo = try GitHubWrite.repository(sealed.target)
-            let earliest = since.addingTimeInterval(-GitHubWrite.skew)
-            var parts = URLComponents(string: "\(api)/agents/repos/\(repo)/tasks")!
+            let unavailable = WriteProblem("GitHub couldn’t be checked right now. Nothing was sent again.")
+            let tasks = "\(api)/agents/repos/\(repo)/tasks"
+            // The phone's clock never filters results. Without GitHub's time of sending, one small
+            // read first asks GitHub what time it is.
+            let earliest: Date
+            if attempt.placed != nil {
+                earliest = try GitHubWrite.attempted(attempt, clock: attempt.now)
+            } else {
+                var first = URLComponents(string: tasks)!
+                first.queryItems = [URLQueryItem(name: "per_page", value: "1")]
+                let (data, response) = try await transport.send(
+                    try GitHubWrite.prepared(first.url!, lease: lease))
+                guard response.statusCode == 200, object(data) != nil,
+                    let clock = response.value(forHTTPHeaderField: "Date").flatMap(GitHubWrite.httpDate)
+                else { throw unavailable }
+                earliest = try GitHubWrite.attempted(attempt, clock: clock)
+            }
+            var parts = URLComponents(string: tasks)!
             parts.queryItems = [
                 URLQueryItem(name: "since", value: ISO8601DateFormatter().string(from: earliest)),
                 URLQueryItem(name: "sort", value: "created_at"),
                 URLQueryItem(name: "direction", value: "desc"),
                 URLQueryItem(name: "per_page", value: "100"),
             ]
-            let unavailable = WriteProblem("GitHub couldn’t be checked right now. Nothing was sent again.")
             let (status, data) = try await read(parts.url!, lease: lease, transport: transport)
             guard status == 200, let list = object(data)?["tasks"] as? [[String: Any]] else {
                 throw unavailable
@@ -191,8 +207,11 @@ enum CodingHandoff {
                 throw WriteProblem("Too many recent tasks to check here. Open GitHub to confirm.")
             }
             let wanted = GitHubWrite.normalized(sealed.content["prompt"] ?? "")
+            // Only one task with this exact prompt and branch, started since the attempt began, is the
+            // result. Anything else stays unknown for a person to check.
+            var matches = [URL]()
             for id in recent {
-                let url = URL(string: "\(api)/agents/repos/\(repo)/tasks/\(id)")!
+                let url = URL(string: "\(tasks)/\(id)")!
                 let (status, data) = try await read(url, lease: lease, transport: transport)
                 if status == 404 { continue }
                 guard status == 200, let json = object(data) else { throw unavailable }
@@ -203,9 +222,14 @@ enum CodingHandoff {
                             && $0["base_ref"] as? String == sealed.target["base"]
                     })
                 else { continue }
-                return .found(link)
+                matches.append(link)
             }
-            return .absent
+            if matches.count == 1 { return .found(matches[0]) }
+            return .unclear(
+                matches.isEmpty
+                    ? "Blot found no matching task. Check GitHub before trying again."
+                    : "More than one task matches. Check GitHub before trying again.",
+                URL(string: "https://github.com/\(repo)/copilot/tasks")!)
         }
 
         func progress(

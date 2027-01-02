@@ -8,7 +8,7 @@ Blot asks for microphone access when you tap **Start voice**. Apple’s on-devic
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
 
-Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **New Task** only opens the last channel’s composer.
+Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **New Task** only opens the last channel’s composer. **Run a Blot Routine** shows Shortcuts the names of your saved routines and their channels, and receives only which routine to run. Its instructions stay in Blot. It sends them to ChatGPT without a tap only for a routine where you turned on **Let Shortcuts send this**, and only after Blot is open and unlocked. Blot keeps a short local record of each run: the routine name, time, outcome and the request it started.
 
 ## Suggestions on this iPhone
 
@@ -54,9 +54,11 @@ Open **Channel details → Calendar and Reminders** to change the chosen calenda
 
 A verified sign-in without plan permission shows **Plan usage off**. Blot retains the verified identity hint and, if supplied, a refresh token only for sign-out in the device Keychain. It discards the access token. No catalog or inference request is available until you explicitly enable the plan. Declining in the browser before token exchange leaves the existing account unchanged.
 
-Blot saves the current workspace before opening OpenAI in Safari over the app. If the save fails, sign-in waits for you to try again. Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It checks that the browser request names the exact local address and port for this attempt, validates the returned state, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A separate device-only Keychain item holds each registration and its session. Registrations share an installation host identifier. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
+Blot saves the current workspace before opening OpenAI in an iOS sign-in sheet. If the save fails, sign-in waits for you to try again. iOS may ask whether “Blot wants to use openai.com to sign in.” If you continue, the system browser can reuse your existing ChatGPT login from Safari. Blot cannot read your Safari cookies or password. You still choose whether to grant Blot access to your plan.
 
-If you close Safari before returning to Blot, decline access or let sign-in time out, Blot stops the listener and clears the pending attempt. A late dismissal cannot cancel an accepted callback or a newer sign-in. Cancelling does not sign you out of Safari.
+Blot starts a short-lived HTTP listener on 127.0.0.1 for the documented callback. It checks that the browser request names the exact local address and port for this attempt, validates the returned state, exchanges the authorization code with PKCE and verifies the signed identity and plan scopes. A separate device-only Keychain item holds each registration and its session. Registrations share an installation host identifier. Concurrent workers share a single rotation. Only OpenAI receives these credentials.
+
+If you close the sign-in sheet before returning to Blot, decline access or let sign-in time out, Blot stops the listener and clears the pending attempt. A late dismissal cannot cancel an accepted callback or a newer sign-in. Cancelling does not sign you out of Safari.
 
 Before asking OpenAI to renew access, Blot marks the existing registration in Keychain. If the request never connects or the service reports a temporary outage, Blot can retry later. If the connection drops after sending, the app closes mid-renewal or the replacement cannot be saved, the earlier token may already have been used. Blot keeps the registration and blocks that token from further renewal or inference. Sign in again to the same account. Choosing sign-out instead attempts to revoke the last saved token and clears the local credentials. Even a successful response for that older token cannot confirm that a missing replacement was revoked. Disconnect Blot in ChatGPT Settings to remove remaining access.
 
@@ -93,6 +95,16 @@ Preparing the draft saves a new copy. Removing either original or stopping a che
 **+ → OpenAI Docs** starts with a blank search. Only tapping **Search** sends the terms to the public documentation server. Tapping a result asks the server for that page. Both actions include protocol and client information. Keep sensitive details out of searches. The server receives no ChatGPT token, drafts, channel history or attachments. Opening a link in the browser visits the site separately.
 
 **Attach** saves the page title, URL, read time, excerpt and truncation status in the current draft. You can remove it before sending. Sending includes the excerpt, URL and coverage with your message. The text is treated as untrusted evidence. No documentation read uses a model request.
+
+## Microsoft 365
+
+Off until you connect an account and choose it for a channel. Blot offers it inline only when your draft asks about Outlook mail or calendar; that check runs on the phone and sends nothing.
+
+Signing in opens Microsoft’s page in a private system sheet. Microsoft receives the app’s client ID, the requested read-only permissions and your sign-in. Blot never sees your password. The resulting sign-in stays in this iPhone’s Keychain, is not synced or backed up to another device and is never sent to OpenAI.
+
+In a bound channel, ChatGPT can ask Blot for upcoming events in a date range, mail subjects and previews matching a search, or one message. Blot asks Microsoft Graph directly, so Microsoft receives the date range, search phrase or message ID, and your IP address. Blot keeps a few fields and sends them to OpenAI as untrusted evidence to answer that request. The answer stays in channel history. Blot saves a receipt of each read (tool, coverage and number of sources), not the mail or events themselves. Attachments, shared mailboxes and other people’s calendars are never read, and nothing is sent, changed or deleted.
+
+Choose **Stop reading in this channel** to unbind one channel. **Disconnect** stops reads in progress, unbinds every channel and erases the sign-in from the phone. Microsoft gives apps like Blot no way to revoke it, so remove Blot on Microsoft’s consent page to end access there. Answers already in history and data already sent to OpenAI remain.
 
 ## GitHub
 
@@ -273,6 +285,12 @@ Only a Debug iPhone launched for [private pairing](../Host/README.md#pair-a-debu
 ## Imported browser snapshots
 
 Opening a supported JSON snapshot copies its reported source URL, capture time, page title, visible text and truncation flag into a local preview in the selected channel. **Later** keeps that copy for review. Unattached previews stay out of messages, including independent reviews. Tap **Attach** to add the preview to the draft, or use the trash button to delete the local preview. A file can be edited, so treat those claims as unverified. Importing does not fetch the URL. Opening the source link contacts that site. Sending includes those text fields in the request to OpenAI. If the snapshot also includes a timestamped browser image, Blot keeps it locally for inspection and omits it from model requests and exported answers. The host job ID, original filename and unrelated JSON fields stay out of that request. As with other attachments, answers may quote the content. Including source links and titles in an exported answer adds the snapshot citation without appending the page body. Deleting the attachment or request does not delete the file in Files or the host’s copy.
+
+## Dictation
+
+Dictation is off until you turn it on. Blot then asks iOS for microphone access only. Apple’s [on-device transcriber](https://developer.apple.com/documentation/speech/dictationtranscriber) turns your voice into text. Blot has no server fallback, saves no audio and doesn’t send audio to Apple or OpenAI. If the language file is missing, iOS downloads it from Apple.
+
+Recognized words become part of your draft and are saved on the iPhone like typed text. They go to OpenAI only when you send the message, or when you include them in later context. Blot stops listening when you leave the app, change the draft or its destination, or play an answer aloud. Turning dictation off in Blot doesn’t change the iOS permission. Manage that in Settings.
 
 ## Read aloud
 
