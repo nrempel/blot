@@ -232,7 +232,8 @@ handoff = Path(".github/workflows/sign-in.yml").read_text()
 assert "github.ref == 'refs/heads/main'" in handoff
 assert "if existing or not create:" in handoff and '["create", *create]' in handoff
 assert "secrets." not in handoff and "upload-artifact" not in handoff
-assert "-configuration Release" in handoff and "SWIFT_ACTIVE_COMPILATION_CONDITIONS=BLOT_SIGN_IN_CHECK" in handoff
+assert "-configuration Release" in handoff
+assert "SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK'" in handoff
 assert "SWIFT_OPTIMIZATION_LEVEL=-Onone" in handoff and "timeout-minutes: 14" in handoff
 assert handoff.index("build-for-testing") < handoff.index("simctl bootstatus") < handoff.index("test-without-building")
 assert '["boot", phone]' not in handoff and "timeout-minutes: 8" in handoff
