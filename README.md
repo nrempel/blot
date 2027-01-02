@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ink-dark.jpg">
-  <img src="docs/screenshots/ink.jpg" width="1334" height="946" alt="Blot on iPhone: a Lisbon trip conversation with a worker checking a tram route, a museum answer with sources, and a bike-share renewal waiting in Needs you.">
+  <img src="docs/screenshots/ink.jpg" alt="Blot on iPhone: a Lisbon trip conversation with a worker checking a tram route, a museum answer with sources, and a bike-share renewal waiting in Needs you.">
 </picture>
 
 ## What it does for you
@@ -26,7 +26,7 @@
 
 ## Optional superpowers with your own OpenAI API key
 
-Give Blot its own hosted computer and browser for web errands, [keep a read-only task going after you close the app](docs/guide.md#send-and-steer), or opt selected connectors into background work. The computer opens setup until you add your own key; handoff and background connector controls stay hidden until then. Usage is billed to your OpenAI API account. Scheduled jobs are on the [roadmap](ROADMAP.md), not in the current build. Everyday chat never uses the API key.
+Give Blot its own hosted computer and browser for web errands, [keep a read-only task going after you close the app](docs/guide.md#send-and-steer), or opt selected connectors into background work. The computer opens setup until you add your own key; handoff and background connector controls stay hidden until then. Usage is billed to your OpenAI API account. You can also [repeat a computer task on a schedule](docs/guide.md#repeat-a-computer-task-on-a-schedule); that is unverified against OpenAI from the app. Everyday chat never uses the API key.
 
 <table>
   <tr>

@@ -101,6 +101,11 @@ extension Conversation {
                 Button("Use a computer…", systemImage: "desktopcomputer") {
                     add { computers.request(channel.draft, in: channel.id) }
                 }.accessibilityIdentifier("use-computer")
+                if let task = channel.computerTasks?.last(where: { computers.canRepeat($0) }) {
+                    Button("Repeat a computer task…", systemImage: "calendar.badge.clock") {
+                        add { computers.offer(task.id) }
+                    }.accessibilityIdentifier("repeat-computer")
+                }
             }
         }
         Section("More") {
