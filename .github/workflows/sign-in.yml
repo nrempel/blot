@@ -12,12 +12,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Create a fresh iPhone without accounts
+      - name: Build while creating a fresh iPhone without accounts
+        timeout-minutes: 8
         run: |
+          set -euo pipefail
           xcodebuild -version
-          python3 - <<'PY'
-          import json, os, runpy, subprocess
+          python3 - <<'PY' &
+          import json, os, runpy, subprocess, time
           from uuid import UUID
+          start = time.monotonic()
           sim = ["xcrun", "simctl"]
           inventory = json.loads(subprocess.check_output(sim + ["list", "devices", "available", "-j"]))
           existing, create = runpy.run_path("scripts/sign-in.py")["target"](inventory["devices"])
@@ -26,15 +29,17 @@ jobs:
           phone = str(UUID(subprocess.check_output(sim + ["create", *create], text=True).strip())).upper()
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print("PHONE=" + phone, file=env)
+          print(f"Fresh simulator created in {time.monotonic() - start:.1f}s")
           PY
-      - name: Build before booting the simulator
-        timeout-minutes: 8
-        run: |
+          setup_pid=$!
+          build_status=0
           # Keep the Release sign-in path. Skip optimizer and dSYM work for this UI check.
           xcodebuild build-for-testing -quiet -project Blot.xcodeproj -scheme Blot -configuration Release \
-            -destination "platform=iOS Simulator,id=$PHONE" -derivedDataPath "$RUNNER_TEMP/Handoff" \
+            -destination 'generic/platform=iOS Simulator' ARCHS="$(uname -m)" -derivedDataPath "$RUNNER_TEMP/Handoff" \
             SWIFT_OPTIMIZATION_LEVEL=-Onone SWIFT_COMPILATION_MODE=incremental DEBUG_INFORMATION_FORMAT=dwarf \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK'
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) BLOT_SIGN_IN_CHECK' || build_status=$?
+          wait "$setup_pid"
+          exit "$build_status"
       - name: Boot the empty device
         run: xcrun simctl bootstatus "$PHONE" -b
       - name: Check consent, draft restoration and the OpenAI login page
