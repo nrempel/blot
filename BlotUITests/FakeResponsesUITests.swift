@@ -144,8 +144,19 @@ final class FakeResponsesUITests: XCTestCase {
     @MainActor func testCombinedDeviceReads() async throws {
         try await fixture("device-coverage", action: "__reset")
         let app = try launch("device-coverage", extra: ["--device-data-tour"])
+        func revealLatest() {
+            if app.keyboards.firstMatch.exists {
+                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+                start.press(
+                    forDuration: 0.05,
+                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+            }
+            let jump = app.buttons["jump-latest"]
+            if jump.exists && jump.isHittable { jump.tap() }
+        }
         func allow(_ id: String) {
             let choose = app.buttons["device-data-choose"].firstMatch
+            revealLatest()
             XCTAssertTrue(choose.waitForExistence(timeout: 12))
             tap(choose, in: app)
             let row = app.switches["device-data-" + id].firstMatch
@@ -162,6 +173,7 @@ final class FakeResponsesUITests: XCTestCase {
         allow("field")
         let partial = status("Needs you, Calendar checked · Reminders not checked", in: app)
         XCTAssertTrue(partial.waitForExistence(timeout: 12))
+        revealLatest()
         let retry = app.buttons["check-reminders"]
         XCTAssertEqual(retry.label, "Check Reminders")
         XCTAssertFalse(app.buttons["check-calendar"].exists)
@@ -175,15 +187,8 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertFalse(retry.exists)
         capture("device-retry", in: app)
         send("Show my calendar and reminders for September 22, 2026.", in: app)
+        revealLatest()
         let transcript = app.scrollViews["conversation-transcript"]
-        if app.keyboards.firstMatch.exists {
-            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-            start.press(
-                forDuration: 0.05,
-                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
-        }
-        let jump = app.buttons["jump-latest"]
-        if jump.exists && jump.isHittable { jump.tap() }
         let answer = app.staticTexts["Harbour shorebird survey and Return library books."]
         for _ in 0..<4 where !answer.exists { transcript.swipeDown(velocity: .slow) }
         XCTAssertTrue(answer.waitForExistence(timeout: 12))

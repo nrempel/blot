@@ -3121,6 +3121,8 @@ Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest a
 
 On an iPhone 17 Simulator (iOS 26.5), `testCombinedDeviceReads` passed in light, dark and the largest accessibility text size with a local test server and fictional records only. It chose Field notes, received a partial answer, checked Reminders through a separate Errands grant, then asked again with both grants. Portable tests cover the read budget, denied access, date bounds, empty and truncated results, saved receipts and retry isolation. No live credentials, physical iPhone or real EventKit stores were tested.
 
+**Simulator-only follow-up.** After the conversation controls changed, the keyboard could cover the consent button during the test. Revealing the latest message before choosing a source or retrying restored the same checks in all three display modes. The combined read, answer menu, cancellation with draft restoration and second message during a response also passed together at default text size.
+
 ## 2027-01-02 · One citation per opened page
 
 The [second live review](research/product-pass-live-r2-2027-01-02.md) found a parenthesized address followed by another link to the same page. Blot now shows one underlined label with the host per distinct successful address. Only an exact, standalone parenthesized copy at the end of a line drops out. Other addresses stay plain text. The full addresses and every read remain in evidence.
