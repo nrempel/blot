@@ -2161,6 +2161,13 @@ Worked through every row of [Stress cases before expanding the product](experien
 - Kept as designed: plain text attachments keep recording the file name only, with no import time or version. Archive keeps turning off return checks and Docs watches, and the dialog says so.
 - Still open: VoiceOver reading order, announcement behavior and spoken-instruction equivalents need a device. Live sign-out, account switching and delivery timeouts need a signed-in ChatGPT account. The two dialog text changes were not captured in the simulator from this Linux session.
 
+
+## Live Activity and Needs you widget
+
+Added an iPhone Live Activity and a Home Screen widget using local assignment state and saved answers. The portable checks and unsigned simulator build passed. On an iPhone 17 simulator (iOS 26.5), the Lock Screen and Dynamic Island rendered a fictional running assignment, and a local ad-hoc simulator build displayed both widget sizes from the shared App Group. The `blot://needs-you` link opened the Needs you filter. To reproduce, run a Debug build with `--tour --widget-preview`; the widget needs a shared App Group to read the demo snapshot. Still to verify: larger text, dark mode, VoiceOver, exact item taps with non-demo content, and App Group provisioning and activity dismissal on a signed physical iPhone.
+
+With deferred channel history, the widget chooses its last answer from history already loaded. Its portable regression check covers a quiet channel before and after its history loads. The simulator UI was not rechecked for this storage change.
+
 ## See who receives the next message
 
 The main composer labels the selected worker and names that worker in the send control’s accessibility label. Same-name workers show their assignment number and available source. Clearing the target restores the Blot draft and parks the unsent reply for reselecting that worker.
@@ -2269,6 +2276,17 @@ Hardened local archive recovery in `Blot/Storage.swift` and optimized large-work
   - Draft autosave checkpoint: avg 62.36 ms → 12.07 ms (~5.2x faster)
 - **Verified:** `scripts/test.sh` (including new corruption recovery, schema migration, atomic write, low-disk-space and lazy-loading tests in `Tests/StorageChecks.swift`), `xcrun swift-format lint --strict`, `xcodebuild build-for-testing` for iOS Simulator, and `testSwitchUnsentDraftsAfterRelaunch`, `testScreenshotTour`, and `--tour` light/dark captures on iPhone 17 Simulator (iOS 26.5).
 - **Unverified:** Physical iPhone hardware performance (including 120 Hz scrolling, keyboard rendering and memory footprint on device with 200x5k workspaces), real OS-level full-disk exhaustion on iOS, and live signed-in ChatGPT inference.
+
+## Split the large files and add a router
+
+Workstream D1 of the [design plan](design.md#d1-foundation-split-files-add-a-router-change-nothing-visible). `Blot.swift`, `Channels.swift` and `Store.swift` are divided into the files of the ownership table, attention and check types left `Workspace.swift`, and the follow-up editors left `ChannelBrief.swift`. Apart from access levels, the split commit only moves code. Nothing visible is meant to change.
+
+The conversation now has one `Router`: a `Route` for pushes, one `Sheet` enum and one `.sheet(item:)`. A second sheet waits for the first to close, as SwiftUI did with separate modifiers. A notification waits for the closing animation too, and for voice and the camera, which the earlier rule missed. The camera keeps its own full-screen cover. The Microsoft 365 consent sheet offered above the draft goes through the router too, so changing channel can’t close it during sign-in. That sheet hasn’t been run on a Simulator or device.
+
+`scripts/portable-files.sh` derives the portable sources from their imports. `Tests/Project.py` enforces the surface budget at today's numbers: 37 sheets and covers, 52 alerts, 29 confirmation dialogs and 46 toggles.
+
+- Verified on Linux: `scripts/test.sh`, including the saved-workspace suites with unchanged bodies and `Tests/RouterChecks.swift`, which walks sheets through opening, closing and waiting while a notification is pending. Strict swift-format lint passes.
+- Unverified: matching tour captures before and after, the UI tests, a real notification tap during each sheet, voice, camera and live sign-in.
 
 ## Exercise inference flows without an account
 
@@ -2397,3 +2415,12 @@ Tested `187ddad` on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), 
 - **Microsoft 365 connector (#62):** **Verified unconfigured state** — **Connections → Microsoft 365** showed `Not configured in this build` and self-install client ID guidance. No live connection was exercised.
 - **Hosted computer/browser and scheduled jobs (#63, #74):** **Not tested** — not on `main` at `187ddad`; `BLOT_TEST_OPENAI_API_KEY` was not set for this pass.
 - **Not verified for this revision:** two concurrent workers, steering and Stop; persistence after a separate relaunch; `open_page`; Calendar and Reminders.
+
+## Live Simulator daily-driver pass — D1 Router refactor (1c700a6)
+
+Tested `1c700a6` (D1 file split and Router refactor, #67, plus widgets and Live Activity, #22) on Xcode 26.6 (`17F113`), iOS 27.0 Simulator (`Blot Sign-In`), with a live ChatGPT plan. None of these results were verified on a physical device.
+
+- **Release and Debug launches and sign-in survival:** **Pass** — both builds installed over the existing app and launched cleanly. Keychain sign-in survived (`models-loaded`), and channel history was preserved.
+- **Router presentation:** **Pass for the surfaces exercised** — Channels sidebar, New Channel sheet, ChannelPage sheet, Options/Settings menu, and Voice sheet all opened and dismissed cleanly.
+- **Live streaming and worker thread:** **Pass** — `Reply with exactly: d1-ok` streamed on `gpt-6.3-astra` with **Model · Auto**. **Review activity** opened the worker thread, which showed `Answered with GPT-6.3-Astra · low effort (Auto used the discovered default)`.
+- **Regressions:** None observed in the flows above. Notification taps, widget and Live Activity links, a fresh sign-in, and other sheets were not verified in this pass.

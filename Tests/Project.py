@@ -6,6 +6,7 @@ import plistlib
 from pathlib import Path
 import re
 import runpy
+import subprocess
 from xml.etree import ElementTree
 
 ElementTree.parse("Blot.xcodeproj/xcshareddata/xcschemes/Blot.xcscheme")
@@ -19,6 +20,9 @@ for banned in ("PrivateCloudCompute", "URLSession", "URLRequest", "Network"):
     assert banned not in suggester, "Channel suggestions must stay on device"
 assert info["BGTaskSchedulerPermittedIdentifiers"] == ["$(PRODUCT_BUNDLE_IDENTIFIER).public-history"]
 assert info["UIBackgroundModes"] == ["fetch"]
+assert info["NSSupportsLiveActivities"] is True
+assert info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert [scheme for item in info["CFBundleURLTypes"] for scheme in item["CFBundleURLSchemes"]] == ["blot"]
 assert Path("Blot/Info.plist").read_text().count("<key>NSMicrophoneUsageDescription</key>") == 1
 assert "on this iPhone" in info["NSMicrophoneUsageDescription"]
 # Dictation and voice conversations need only the microphone, and audio never leaves the iPhone.
@@ -35,7 +39,9 @@ camera = [line for line in Path("Blot.xcodeproj/project.pbxproj").read_text().sp
           if "INFOPLIST_KEY_NSCameraUsageDescription" in line]
 assert len(camera) == 2 and all("Blot/Info.plist" in line for line in camera)
 assert any("name = Debug;" in line for line in camera) and any("name = Release;" in line for line in camera)
-share = plistlib.loads(Path("Share/Info.plist").read_bytes())["NSExtension"]
+share_info = plistlib.loads(Path("Share/Info.plist").read_bytes())
+assert share_info["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+share = share_info["NSExtension"]
 assert share["NSExtensionPointIdentifier"] == "com.apple.share-services"
 assert share["NSExtensionPrincipalClass"] == "$(PRODUCT_MODULE_NAME).ShareViewController"
 assert share["NSExtensionAttributes"]["NSExtensionJavaScriptPreprocessingFile"] == "Article"
@@ -46,6 +52,10 @@ assert share["NSExtensionAttributes"]["NSExtensionActivationRule"] == {
 }
 entitlements = plistlib.loads(Path("Share/Blot.entitlements").read_bytes())
 assert entitlements == {"com.apple.security.application-groups": ["$(BLOT_APP_GROUP)"]}
+widgets = plistlib.loads(Path("Widgets/Info.plist").read_bytes())
+assert widgets["NSExtension"] == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+assert widgets["BLOT_APP_GROUP"] == "$(BLOT_APP_GROUP)"
+assert plistlib.loads(Path("Widgets/BlotWidgets.entitlements").read_bytes()) == entitlements
 base = Path("Config/Base.xcconfig").read_text().splitlines()
 assert "BLOT_APP_GROUP = group.$(BLOT_BUNDLE_ID)" in base
 assert "BLOT_ICLOUD_CONTAINER = iCloud.$(BLOT_BUNDLE_ID)" in base
@@ -103,7 +113,8 @@ for catalog in Path("Blot/Assets.xcassets").rglob("Contents.json"):
         assert (catalog.parent / image["filename"]).is_file(), catalog
 
 steps = runpy.run_path("scripts/tour.py")["STEPS"]
-tour = Path("BlotUITests/BlotUITests.swift").read_text()
+tour = "\n".join(source.read_text() for source in sorted(Path("BlotUITests").glob("*.swift"))
+                 if re.search(r"(?:class|extension) BlotUITests\b", source.read_text()))
 assert tuple(sorted(re.findall(r'capture\("([^"]+)"', tour))) == steps, "Tour and exporter disagree"
 for document in [*Path().glob("*.md"), *Path("docs").glob("*.md"), *Path("Design").glob("*.md")]:
     content = document.read_text()
@@ -131,6 +142,7 @@ assert re.findall(r"^  (\w+):", native_events, re.MULTILINE) == ["pull_request",
 assert "    paths:\n" in native_events
 for path in ("Blot/**", "Share/**", "BlotShare/**", "BlotUITests/**", "Blot.xcodeproj/**", ".github/workflows/native.yml"):
     assert path in native_events, path
+assert "      - 'Widgets/**'\n" in native_events.split("  workflow_dispatch:", 1)[0]
 assert "secrets." not in native and "CODE_SIGNING_ALLOWED=NO" in native
 assert "cancel-in-progress: true" in native and "swift-format lint --strict" in native
 for workflow in ["simulator", "tour", "sign-in"]:
@@ -140,19 +152,42 @@ for workflow in ["simulator", "tour", "sign-in"]:
 assert "secrets." not in Path(".github/workflows/portable.yml").read_text()
 print("PR macOS build is path-filtered, secretless and unsigned; simulator tours and Xcode Cloud require manual dispatch")
 
-portable_list = Path("scripts/portable-files.txt").read_text().splitlines()
-assert portable_list and portable_list == sorted(set(portable_list)), "scripts/portable-files.txt must be sorted and unique"
-for entry in portable_list:
-    assert re.fullmatch(r"Blot/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.swift", entry) and Path(entry).is_file(), (
-        f"Invalid portable file {entry}"
-    )
-assert "scripts/portable-files.txt" in Path("scripts/test.sh").read_text()
+portable_list = subprocess.check_output(["scripts/portable-files.sh"], text=True).splitlines()
+assert portable_list == sorted(set(portable_list)), "The portable file list must be sorted and unique"
+assert {"Blot/Router.swift", "Blot/Storage.swift", "Blot/Store.swift", "Blot/Workspace.swift"} <= set(portable_list)
+assert not {"Blot/Account.swift", "Blot/Conversation.swift", "Blot/Intents.swift"} & set(portable_list)
+assert "scripts/portable-files.sh" in Path("scripts/test.sh").read_text()
 suite_block = Path("Tests/main.swift").read_text().split(
     "// Registered suites — one call per line, sorted alphabetically by symbol.\n", 1
 )[1].split("\n\n", 1)[0].splitlines()
 suite_symbols = [re.sub(r"^(?:try\s+)?(?:await\s+)?", "", line) for line in suite_block]
 assert suite_symbols and suite_symbols == sorted(set(suite_symbols)), "Tests/main.swift suite block must stay sorted"
 print("Portable file list and test suite registration order passed")
+
+# The surface budget in docs/design.md. Lower a number when a surface goes away. Never raise one.
+surface = {
+    "sheets": (r"\.(?:sheet|fullScreenCover)\(", 37),
+    "alerts": (r"\.alert\(", 52),
+    "confirmation dialogs": (r"\.confirmationDialog\(", 29),
+    "toggles": (r"\bToggle\(", 46),
+}
+app = {source: source.read_text() for source in Path("Blot").rglob("*.swift")}
+for surface_name, (pattern, budget) in surface.items():
+    found = sum(len(re.findall(pattern, source)) for source in app.values())
+    assert found <= budget, f"{found} {surface_name} exceed the surface budget of {budget}. See docs/design.md."
+    assert found == budget, f"Lower the {surface_name} budget to {found} in Tests/Project.py."
+conversation = "".join(text for source, text in app.items()
+                       if re.search(r"(?:struct|extension) Conversation\b", text))
+assert len(re.findall(r"\.sheet\(", conversation)) == 1, "Present conversation sheets through Router"
+assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the camera covers the conversation"
+# The stack only opens Route values. SwiftUI ignores a link to anything else without an error.
+assert not [source for source, text in app.items() if re.search(r"NavigationLink\(\s*value:\s*WorkerRoute\b", text)], \
+    "Link to worker threads with Route.worker"
+assert len(app[Path("Blot/Blot.swift")].splitlines()) < 200, "Keep Blot.swift to the app and its lifecycle"
+for view in ("Conversation", "Composer", "Sidebar", "ChannelPage", "NewChannel", "FollowUp", "Settings", "Consent",
+             "AccountNotices", "BrowserLab", "Reminders"):
+    assert len(app[Path(f"Blot/{view}.swift")].splitlines()) <= 1300, f"Split Blot/{view}.swift"
+print("Surface budget and file sizes passed")
 
 launcher = runpy.run_path("scripts/sign-in.py")
 target = launcher["target"]

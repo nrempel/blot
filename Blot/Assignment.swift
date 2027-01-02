@@ -41,7 +41,8 @@ struct Assignment: View {
                     if worker.instructions.count > 1 {
                         let latest = worker.latestCorrection ?? "Continue from here"
                         NavigationLink(
-                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Image(systemName: "arrow.turn.down.right").accessibilityHidden(true)
@@ -181,7 +182,7 @@ struct Assignment: View {
             !store.identityMismatch
         {
             NavigationLink(
-                value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                value: Route.worker(WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
             ) {
                 Label("Open thread", systemImage: "arrow.turn.down.right")
             }.accessibilityHint("Review the device request from " + worker.title)
@@ -258,7 +259,8 @@ struct Assignment: View {
                 ForEach(Array(turn.workers.dropFirst())) { worker in
                     if !worker.answer.isEmpty {
                         NavigationLink(
-                            value: WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(worker.title).font(.subheadline.weight(.semibold))
@@ -287,8 +289,9 @@ struct Assignment: View {
                     Divider()
                     VStack(alignment: .leading, spacing: 7) {
                         NavigationLink(
-                            value: WorkerRoute(
-                                channel: store.channel.id, turn: turn.id, worker: worker.id)
+                            value: Route.worker(
+                                WorkerRoute(
+                                    channel: store.channel.id, turn: turn.id, worker: worker.id))
                         ) {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -1550,11 +1553,6 @@ private struct MoveConversation: View {
             }.padding(.vertical, 4)
         }
     }
-}
-
-struct SavedQuestionChoice: Identifiable {
-    let id = UUID()
-    let options: [QuestionAddition]
 }
 
 struct SavedQuestionReview: View {
