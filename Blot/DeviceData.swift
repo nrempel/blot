@@ -54,7 +54,7 @@ struct DeviceCoverage {
             text.firstMatch(of: #/\b(not|never|without|skip|ignore|don['’]t|avoid|no)\b/#) == nil,
             text.firstMatch(
                 of:
-                    #/\b(google|outlook|microsoft|create|delete|explain|difference|sync|enable|disable|settings|permissions?)\b/#
+                    #/\b(google|outlook|microsoft|create|delete|explain|difference|sync|enable|disable|settings)\b/#
             ) == nil
         else { return false }
         let join =
@@ -68,12 +68,19 @@ struct DeviceCoverage {
         else { return false }
         let lead = text[..<pair.lowerBound]
         let tail = text[pair.upperBound...]
+        // A noun following the pair can make the sources modifiers, e.g. “Calendar and Reminders widgets”.
+        if tail.firstMatch(
+            of:
+                #/^\s+(widgets?|apps?|permissions?|access|notifications?|integrations?|shortcuts?|features?|icons?|data sharing)\b/#
+        ) != nil {
+            return false
+        }
         if lead.firstMatch(of: #/\bhow many\s+(?:of my\s+)?$/#) != nil {
             return tail.firstMatch(of: #/^\s+(do i have|are (due|scheduled|there)|have i got)\b/#) != nil
         }
         if lead.firstMatch(of: #/\bhow\b/#) != nil { return false }
         let read =
-            #/\b(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have) on|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*$/#
+            #/\b(check|read|list|show(?: me)?|look at|review|what(?:['’]s| is| do i have)(?: scheduled)? (?:on|in)|do i have|are there)\s+(?:both\s+)?(?:(?:my|the|any|all|upcoming)\s+)*$/#
         if lead.firstMatch(of: read) != nil { return true }
         guard lead.wholeMatch(of: #/\s*(?:(?:what|which|my|upcoming)\s+)*/#) != nil else { return false }
         return tail.firstMatch(of: #/\b(today|tomorrow|week|do i have|are due|are scheduled)\b/#) != nil
