@@ -32,4 +32,5 @@ python3 Tests/DeviceChecks.py
 python3 Tests/Delegation.py
 python3 Tests/FakeResponses.py
 python3 Tests/AgentsTestServer.py
+python3 Tests/ClaudeTestServer.py
 python3 Host/test_jobs.py
