@@ -9,7 +9,7 @@ import sys
 import time
 from uuid import UUID, uuid4
 
-from jobs import PAGES, page_arg, read_source, supported
+from jobs import page_arg, read_source, supported
 from loopback import session
 
 
