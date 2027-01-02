@@ -891,7 +891,6 @@ struct Conversation: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("sign-in-gate")
     }
 
     private var isGeneral: Bool { channel.id == store.state.channels.first?.id }
