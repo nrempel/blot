@@ -104,7 +104,7 @@ struct RoutineRun: Codable, Identifiable, Equatable, Sendable {
     var caption: String {
         switch trigger {
         case .shortcuts: "Started by Shortcuts · \(name)"
-        case .manual: "Started from Routines · \(name)"
+        case .manual: "Started from Saved requests · \(name)"
         }
     }
 }
@@ -137,7 +137,7 @@ extension Channel {
     }
 
     /// The composer holds only text, so a routine would send nothing the person did not save in it.
-    fileprivate var carriesOnlyText: Bool {
+    var carriesOnlyText: Bool {
         passage == nil && !includeSource && reference == nil && additionalReferences?.isEmpty != false
             && parallelReview != true
     }
@@ -148,33 +148,35 @@ extension Channel {
     func editRoutine(_ value: SavedRoutine?, replacing previous: UUID?, in channelID: UUID) throws {
         guard historyAvailable, !identityMismatch,
             let index = state.channels.firstIndex(where: { $0.id == channelID && $0.archived != true })
-        else { throw Problem("Reopen the channel to change its routines.") }
+        else { throw Problem("Reopen the channel to change its saved requests.") }
         var list = state.channels[index].routines ?? []
         if let previous {
             guard let position = list.firstIndex(where: { $0.id == previous }) else {
-                throw Problem("This routine changed. Open it again.")
+                throw Problem("This saved request changed. Open it again.")
             }
             list.remove(at: position)
             if let value {
-                guard value.id == previous else { throw Problem("This routine changed. Open it again.") }
+                guard value.id == previous else {
+                    throw Problem("This saved request changed. Open it again.")
+                }
                 list.insert(value, at: position)
             }
         } else if let value {
             list.append(value)
         }
         if let value {
-            guard value.valid else { throw Problem("Give the routine a short name and its instructions.") }
+            guard value.valid else { throw Problem("Enter a short name and a request.") }
             guard
                 !list.contains(where: {
                     $0.id != value.id && $0.name.localizedCaseInsensitiveCompare(value.name) == .orderedSame
                 })
-            else { throw Problem("Another routine in this channel has that name.") }
+            else { throw Problem("Another saved request in this channel has that name.") }
         }
         let before = state
         state.channels[index].routines = list.isEmpty ? nil : list
         guard save() else {
             state = before
-            throw Problem("Couldn’t save the routine. Check available storage.")
+            throw Problem("Couldn’t save the request. Check available storage.")
         }
     }
 
@@ -199,7 +201,7 @@ extension Channel {
                 stored = save()
             }
             if !stored {
-                issue = "Couldn’t save the record of this routine run. Check available storage."
+                issue = "Couldn’t save the record of this run. Check available storage."
             } else if let reason, outcome != .sent {
                 issue = reason
             }

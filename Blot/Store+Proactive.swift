@@ -2,22 +2,30 @@ import Foundation
 
 extension Store {
     func setChannelAlerts(
-        _ updated: ChannelAlerts, in channelID: UUID,
+        _ updated: ChannelAlerts, in channelID: UUID, muted: Bool = false,
         authorize: () async throws -> Bool
     ) async throws {
-        guard !locked, !identityMismatch, !away, !Task.isCancelled,
-            let index = state.channels.firstIndex(where: { $0.id == channelID }),
-            state.channels[index].archived != true
-        else { throw Problem("Review this channel’s alert settings again.") }
+        let gone = Problem("This channel changed. Go back and open Alerts again.")
+        let refused = Problem("Couldn't save. Try again.")
+        func openChannel() -> Channel? {
+            state.channels.first { $0.id == channelID && $0.archived != true }
+        }
+        guard let original = openChannel() else { throw gone }
+        guard !locked, !identityMismatch, !away, !Task.isCancelled else { throw refused }
         let previous = channelAlerts(for: channelID)
         let owner = state.owner
-        if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled {
-            guard try await authorize() else {
+        if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled || original.muteResults == true {
+            guard let allowed = try? await authorize() else { throw refused }
+            guard allowed else {
                 throw Problem("Allow notifications for Blot in Settings to receive alerts.")
             }
         }
-        guard !Task.isCancelled, owner == state.owner, setChannelAlerts(updated, for: channelID)
-        else { throw Problem("This channel changed. Review alert settings again.") }
+        guard owner == state.owner, let current = openChannel(),
+            current.alerts == original.alerts, current.muteResults == original.muteResults
+        else { throw gone }
+        guard !Task.isCancelled, setChannelAlerts(updated, for: channelID, muted: muted) else {
+            throw refused
+        }
         await flushProactiveReconcile()
     }
 
