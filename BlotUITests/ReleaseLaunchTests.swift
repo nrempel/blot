@@ -7,7 +7,7 @@ import XCTest
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["signin"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["Continue with ChatGPT"].waitForExistence(timeout: 12))
         XCTAssertEqual(app.state, .runningForeground)
     }
 
@@ -17,7 +17,9 @@ import XCTest
         app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        XCTAssertTrue(app.buttons["due"].waitForExistence(timeout: 12))
+        let channel = app.buttons["details"]
+        XCTAssertTrue(channel.waitForExistence(timeout: 12))
+        XCTAssertTrue(channel.label.contains("Finance · Tour"), "Unexpected channel: \(channel.label)")
         XCTAssertEqual(app.state, .runningForeground)
     }
 }

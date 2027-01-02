@@ -1,0 +1,100 @@
+{
+  "format": 2,
+  "pages": [
+    [],
+    [
+      "3F6EE526-24E5-497E-A9B3-AB918FCCEC11"
+    ]
+  ],
+  "summaries": [
+    "2B81F91B-D1C9-4BED-893B-7E6E7DFC1D49",
+    {
+      "hasActiveOrAttention": false,
+      "preview": "",
+      "turnCount": 0
+    },
+    "9F3E8823-5812-4B9C-A290-FA52DAA9B7F3",
+    {
+      "hasActiveOrAttention": false,
+      "preview": "Hi Alex, could you confirm the monthly rate for the studio?",
+      "turnCount": 1
+    }
+  ],
+  "workspace": {
+    "channels": [
+      {
+        "draft": "Prepare the critique",
+        "id": "2B81F91B-D1C9-4BED-893B-7E6E7DFC1D49",
+        "name": "Design",
+        "pinned": false,
+        "preference": "",
+        "turns": [],
+        "unread": false,
+        "visited": 820540800
+      },
+      {
+        "deviceData": {
+          "calendars": [
+            "fixture-studio-calendar"
+          ]
+        },
+        "draft": "Compare the monthly rate with the annual renewal",
+        "id": "9F3E8823-5812-4B9C-A290-FA52DAA9B7F3",
+        "microsoft": "00000000-0000-4000-8000-000000000001",
+        "name": "Finance",
+        "pinned": true,
+        "preference": "Put the recommendation first.",
+        "recentMessages": false,
+        "routineRuns": [
+          {
+            "date": 820540800,
+            "id": "48293BE1-B9D8-4723-8050-81801D30A753",
+            "name": "Morning",
+            "outcome": "draft",
+            "routine": "48E0FE7C-C796-4117-9237-D8B802EF06F2",
+            "trigger": "Shortcuts"
+          }
+        ],
+        "routines": [
+          {
+            "id": "48E0FE7C-C796-4117-9237-D8B802EF06F2",
+            "instructions": "Summarize my day",
+            "name": "Morning",
+            "shortcutsMaySend": true
+          }
+        ],
+        "savedDrafts": [
+          {
+            "id": "8AC2BFC2-D004-4966-A6B2-3488C5BA0641",
+            "saved": 820540800,
+            "text": "Ask about the notice period"
+          }
+        ],
+        "savedItems": [
+          {
+            "done": false,
+            "id": "D2886189-B9AB-42C5-A653-F3744CC2E335",
+            "kind": "Responsibility",
+            "shared": true,
+            "text": "Keep me ahead of renewals and flag avoidable costs."
+          },
+          {
+            "done": false,
+            "due": 820551600,
+            "id": "7925D8E4-EDB4-44D3-AEB9-790D0E40E8EF",
+            "kind": "Follow-up",
+            "shared": false,
+            "text": "Decide whether to renew the annual studio lease"
+          }
+        ],
+        "selectedModel": "fixture-channel-model",
+        "turns": [],
+        "unread": false,
+        "visited": 820540800
+      }
+    ],
+    "preferredModel": "fixture-preferred-model",
+    "selected": "9F3E8823-5812-4B9C-A290-FA52DAA9B7F3",
+    "version": 1
+  }
+}
