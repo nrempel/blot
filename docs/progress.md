@@ -2581,6 +2581,13 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - `scripts/test.sh` compiled the portable suite and ran through the channel page checks, then stopped at the known Linux ISO-8859-1 decoding assertion in `Tests/WebPageChecks.swift:663`. The Python stages after the Swift runner were run separately and passed.
 - The unsigned macOS compile, iOS 27 Simulator reruns of the draft test and visual review are pending. No physical device verification was performed.
 
+## January 2, 2027 — D3: one Attention list and the sign-in gate
+
+- On Linux, the targeted portable Attention and intent checks passed, including grouping, ordering, stale notices, mute and archive rules, and keeping decisions pending when updates are read. The actual Debug `--tour --brief-tour` workspace returned one **Needs you** item.
+- `scripts/test.sh` parsed the Swift sources and compiled the portable suite, then stopped at the known Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. The remaining Python checks ran separately.
+- Strict `swift-format` lint on the changed Swift files and `python3 Tests/Project.py` passed. The project budgets now allow 50 alerts and 44 toggles.
+- macOS compilation is pending PR CI, and Simulator UI tests need a separate CI run. The revised UI tests cover the split sidebar, the Attention pill at the largest text size, search, and the non-scrolling sign-in gate through cancellation, refusal, relaunch, and browser handoff. No Simulator or physical-device results are claimed here.
+
 ## 2027-01-02 — D5 evidence cards
 
 - Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.

@@ -5,12 +5,11 @@ extension BlotUITests {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["--check-loopback-denial", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = [
+            "--signed-out", "--check-loopback-denial", "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+        ]
         app.launch()
-        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        draft.tap()
-        draft.typeText("Save this draft")
+        assertSignedOutGate(app)
         app.buttons["signin"].tap()
         let proceed = app.alerts.buttons["Continue"]
         XCTAssertTrue(proceed.waitForExistence(timeout: 8))
@@ -24,9 +23,8 @@ extension BlotUITests {
         let denied = app.alerts.staticTexts["ChatGPT plan access wasn’t granted. Your draft is saved."]
         XCTAssertTrue(denied.waitForExistence(timeout: 25))
         app.alerts.buttons["OK"].tap()
-        XCTAssertTrue(app.buttons["signin"].waitForExistence(timeout: 8))
+        assertSignedOutGate(app)
         XCTAssertTrue(app.buttons["signin"].isHittable)
-        XCTAssertEqual(draft.value as? String, "Save this draft")
     }
 
     @MainActor func tapAuthenticationButton(

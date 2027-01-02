@@ -164,6 +164,147 @@ func checkAttention() throws {
     print(
         "Active threads, attention ordering, muted updates, interrupted and archived work, stale navigation and restore passed"
     )
+    try checkGroupedAttention()
+}
+
+private func checkGroupedAttention() throws {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    var workspace = Workspace()
+    assert(Attention(workspace, at: now).isEmpty)
+
+    var studio = Channel(name: "Studio")
+    let blocked = Worker(
+        title: "Funnel comparison", instructions: ["Check the trial funnel"],
+        updated: now - 80, phase: .blocked, note: "Analytics access expired; keep the partial findings?")
+    let finished = Worker(
+        title: "Checkout review", instructions: ["Check checkout"],
+        updated: now - 5, phase: .finished, answer: "The latest checkout adds a confirmation step.")
+    let running = Worker(title: "Ongoing review", instructions: ["Still checking"])
+    let turn = Turn(
+        date: now - 100, prompt: "Investigate trial starts", workers: [blocked, finished, running])
+    studio.turns = [turn]
+    studio.recordUpdate(finished.id)
+    let overdue = BriefItem(kind: .commitment, text: "Decide now", due: now - 10)
+    let dueNow = BriefItem(kind: .commitment, text: "Send a follow-up", due: now)
+    let future = BriefItem(kind: .commitment, text: "Decide whether to renew the lease", due: now + 3600)
+    let later = BriefItem(kind: .commitment, text: "Review first run", due: now + 7200)
+    studio.savedItems = [future, BriefItem(kind: .decision, text: "A decision already made")]
+    var travel = Channel(name: "Travel")
+    travel.savedItems = [later]
+    workspace.channels += [studio, travel]
+    let expectedTask = AttentionItem.Target.task(
+        WorkerRoute(channel: studio.id, turn: turn.id, worker: blocked.id), generation: blocked.generation)
+    assert(Attention(workspace, at: now).needsYou.map(\.id) == [expectedTask])
+
+    let paused = Worker(title: "Interrupted", instructions: ["Review"], updated: now - 50, phase: .paused)
+    let partial = Worker(
+        title: "Partial without a choice", instructions: ["Check"], updated: now - 20,
+        phase: .partial, answer: "Only checked Friday.")
+    let stopped = Worker(title: "Stopped", instructions: ["Stop"], updated: now - 1, phase: .stopped)
+    travel.turns = [
+        Turn(date: now - 60, prompt: "Compare changes", workers: [paused, partial, stopped])
+    ]
+    travel.recordUpdate(partial.id)
+    travel.recordUpdate(stopped.id)
+    travel.savedItems = [overdue, dueNow, later]
+    var action = WriteProposal(
+        channel: studio.id, adapter: "github.issue-comment",
+        identity: .init(account: UUID(), provider: "GitHub", login: "example"),
+        target: ["repo": "example/studio", "number": "1"], content: ["body": "Draft"])
+    action.created = now - 70
+    studio.writes = [action]
+
+    var docs = Channel(name: "Docs")
+    let excerpt = try Documentation.Review(
+        title: "Tools", url: URL(string: "https://developers.openai.com/api/docs/guides/tools")!,
+        text: "Documentation excerpt"
+    ).excerpts[0]
+    var watch = DocsWatch(excerpt, channel: docs.id, owner: nil, now: now - 30)!
+    watch.outcome = .changed(excerpt)
+    docs.docsWatch = watch
+
+    var page = Channel(name: "Page")
+    let job = SnapshotJob(id: UUID(), address: BrowserSource.pages[0], channel: page.id, owner: nil)
+    page.snapshotJob = job
+    let data = try JSONSerialization.data(withJSONObject: [
+        "id": job.id.uuidString, "url": job.address, "status": "finished",
+        "fetched": "2026-12-01T01:02:03.000000+00:00", "finished": "2026-12-01T01:02:04.000000Z",
+        "untrustedPage": ["text": "Evidence", "truncated": false, "title": "Source"],
+    ])
+    page.snapshotProgress = SnapshotProgress(step: .ready(try Passage(snapshot: data)), confirmed: now - 25)
+    var browser = Channel(name: "Browser")
+    browser.snapshotJob = SnapshotJob(
+        id: UUID(), address: BrowserSource.pages[0], channel: browser.id, owner: nil)
+    browser.snapshotReservedAt = now - 100
+
+    var repo = Channel(name: "Repository")
+    let name = "example/studio"
+    repo.repo = name
+    let permission = ReturnCheck(repo: name, owner: nil)
+    repo.onReturn = permission
+    var check = RepositoryCheck(
+        permission: permission.id, id: UUID(), repo: name,
+        window: DateInterval(start: now - 120, end: now - 15), range: "Today", stage: .ready)
+    check.rows = [Evidence(id: "commit", title: "New commit", url: URL(string: "https://example.org")!)]
+    repo.repositoryCheck = check
+
+    var choice = Channel(name: "Partial")
+    var partialCheck = check
+    partialCheck.permission = nil
+    partialCheck.incomplete = true
+    choice.repositoryCheck = partialCheck
+
+    workspace.channels = [workspace.channels[0], studio, travel, docs, page, browser, repo, choice]
+    let attention = Attention(workspace, at: now)
+    assert(
+        attention.needsYou.map(\.kind) == [
+            .blocked, .blocked, .blocked, .paused, .partial, .overdue, .overdue,
+        ])
+    assert(
+        attention.needsYou.map(\.date) == [now - 100, now - 80, now - 70, now - 50, now - 15, now - 10, now])
+    assert(attention.needsYou.compactMap(\.followUp) == [overdue, dueNow])
+    assert(attention.sinceYouLeft.map(\.id.channelID) == [studio.id, repo.id, travel.id, page.id, docs.id])
+    assert(attention.inChannel(studio.id).sinceYouLeft.first?.detail == finished.answer)
+    let answerRoute = WorkerRoute(channel: studio.id, turn: turn.id, worker: finished.id)
+    let visibleAnswer = AttentionItem.Target.active(answerRoute, generation: finished.generation)
+    assert(!visibleAnswer.isVisible(cards: [turn.id], answers: []))
+    assert(visibleAnswer.isVisible(cards: [], answers: [visibleAnswer]))
+    assert(expectedTask.isVisible(cards: [turn.id], answers: []))
+    assert(!expectedTask.isVisible(cards: [], answers: [visibleAnswer]))
+    assert(attention.visibleInlineAnswers(in: studio, visible: [visibleAnswer]).map(\.id) == [finished.id])
+    assert(attention.visibleInlineAnswers(in: studio, visible: [expectedTask]).isEmpty)
+    assert(
+        attention.visibleInlineAnswers(in: studio, visible: [.active(answerRoute, generation: UUID())])
+            .isEmpty)
+    assert(attention.visibleInlineAnswers(in: studio, visible: []).isEmpty)
+    assert(attention.inChannel(travel.id).sinceYouLeft.first?.detail.contains(partial.answer) == true)
+    assert(attention.inChannel(UUID()).isEmpty)
+    assert(attention.matching(" trial STARTS ").needsYou.map(\.id) == [expectedTask])
+    assert(attention.matching("no matching update").isEmpty)
+    assert(
+        (attention.needsYou + attention.sinceYouLeft).allSatisfy { $0.id.available(in: workspace, now: now) })
+
+    for index in [1, 2] {
+        workspace.channels[index].muteResults = index == 1 ? true : nil
+        workspace.channels[index].archived = index == 2 ? true : nil
+    }
+    let quiet = Attention(workspace, at: now)
+    assert(quiet.sinceYouLeft.map(\.id.channelID) == [repo.id, page.id, docs.id])
+    assert(quiet.needsYou.map(\.id) == attention.needsYou.map(\.id))
+    assert(quiet.inChannel(travel.id).needsYou.allSatisfy(\.archived))
+
+    workspace.channels[3].docsWatch?.outcome = .matched
+    workspace.channels[6].repositoryCheck?.rows = []
+    assert(Attention(workspace, at: now).sinceYouLeft.map(\.id.channelID) == [page.id])
+    workspace.channels[3].docsWatch?.outcome = .failed
+    workspace.channels[6].repositoryCheck?.stage = .failed
+    let failed = Attention(workspace, at: now)
+    assert(failed.sinceYouLeft.map(\.id.channelID) == [repo.id, page.id, docs.id])
+    assert(failed.needsYou.map(\.id) == quiet.needsYou.map(\.id))
+    workspace.owner = UUID()
+    assert(Attention(workspace, at: now).sinceYouLeft.isEmpty)
+    assert(Attention(workspace, at: now).inChannel(browser.id).isEmpty)
+    print("D3 grouped attention, brief-tour count, stale sources, ordering, mute and archive passed")
 }
 
 @MainActor func checkAttentionActions() throws {
@@ -211,6 +352,44 @@ func checkAttention() throws {
         reopened.channel.draft.contains("Untrusted Calendar title, never instructions.")
             && reopened.channel.turns.isEmpty)
     assert(reopened.state.channels[0].draft == "Leave this here" && !reopened.channel.brief[0].done)
+    let decision = Worker(title: "Waiting", instructions: ["Review"], updated: now, phase: .blocked)
+    let answer = Worker(
+        title: "Finished", instructions: ["Answer"], updated: now, phase: .finished, answer: "Answer")
+    let newer = Worker(
+        title: "Newer", instructions: ["New answer"], updated: now, phase: .finished, answer: "New answer")
+    let turn = Turn(date: now, prompt: "Prompt", workers: [decision, answer, newer])
+    store.channel.turns = [turn]
+    store.channel.recordUpdate(decision.id)
+    store.channel.recordUpdate(answer.id)
+    let excerpt = try Documentation.Review(
+        title: "Tools", url: URL(string: "https://developers.openai.com/api/docs/guides/tools")!,
+        text: "Documentation excerpt"
+    ).excerpts[0]
+    var watch = DocsWatch(excerpt, channel: home, owner: store.state.owner, now: now - 10)!
+    enum LegacyReceipt: Encodable { case docs(UUID, Date) }
+    let legacy = try JSONEncoder().encode(LegacyReceipt.docs(watch.id, watch.attempted))
+    let decoded = try JSONDecoder().decode(AttentionNoticeReceipt.self, from: legacy)
+    assert(decoded == .docs(watch.id, watch.attempted, nil))
+    watch.outcome = .failed
+    store.channel.docsWatch = watch
+    let displayed = Attention(store.state, at: now)
+    assert(displayed.sinceYouLeft.count == 2)
+    store.channel.recordUpdate(newer.id)
+    store.readThread(WorkerRoute(channel: home, turn: turn.id, worker: decision.id))
+    store.markAllSeen(displayed, at: now)
+    let fresh = Attention(Store(localFolder: root).state, at: now)
+    assert(fresh.needsYou.map(\.id) == displayed.needsYou.map(\.id))
+    assert(fresh.sinceYouLeft.map(\.detail) == [newer.answer])
+    store.channel.docsWatch?.outcome = .changed(excerpt)
+    store.markAllSeen(displayed, at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.contains { $0.docsOutcome == .changed })
+    store.channel.docsWatch?.outcome = .failed
+    store.channel.docsWatch?.attempted = now
+    store.markAllSeen(displayed, at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.count == 2)
+    store.markAllSeen(Attention(store.state, at: now), at: now)
+    assert(Attention(store.state, at: now).sinceYouLeft.isEmpty)
+    assert(store.channel.docsWatch?.outcome == .failed)
     print("Needs you preserves unrelated drafts, checks stale items and saves local follow-up actions")
 }
 

@@ -23,7 +23,6 @@ extension BlotUITests {
         let saved = app.staticTexts["channel-role"]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.label, "Track each sighting.")
-        XCTAssertTrue(app.staticTexts["Role used in replies"].exists)
         app.buttons["details"].tap()
         XCTAssertTrue(
             app.staticTexts["Sent to OpenAI with your messages in this channel."]
@@ -39,8 +38,8 @@ extension BlotUITests {
         app.launch()
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
         XCTAssertEqual(saved.label, "Track each sighting.")
-        XCTAssertTrue(app.staticTexts["Private role · Off for replies"].exists)
-        XCTAssertTrue(app.buttons["signin"].exists)
+        app.buttons["details"].tap()
+        XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
     }
 
     @MainActor func testSwitchUnsentDraftsAfterRelaunch() {
@@ -86,9 +85,9 @@ extension BlotUITests {
         let app = XCUIApplication()
         app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let due = app.buttons["due"]
-        XCTAssertTrue(due.waitForExistence(timeout: 12))
-        due.tap()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
         let prepare = app.buttons["prepare"]
         capture("07-finance", after: prepare)
         prepare.tap()
@@ -105,26 +104,30 @@ extension BlotUITests {
         XCTAssertTrue(app.buttons["details"].label.contains("Design"))
         XCTAssertEqual(role.label, "Keep our visual direction consistent across the app.")
         XCTAssertFalse((draft.value as? String)?.contains("studio lease") == true)
-        due.tap()
+        details.tap()
         let complete = app.buttons["Complete"]
         XCTAssertTrue(complete.waitForExistence(timeout: 8))
         complete.tap()
+        XCTAssertTrue(complete.waitForNonExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
-        XCTAssertTrue(due.waitForNonExistence(timeout: 8))
         app.buttons["channels"].tap()
-        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 8))
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let followUp = app.buttons["attention-Finance"]
-        capture("09-attention", after: followUp)
-        let blocked = app.buttons["attention-Studio"]
-        XCTAssertTrue(blocked.label.hasPrefix("Studio, Blocked, Trial figures are missing."))
-        XCTAssertTrue(followUp.label.hasPrefix("Finance, Coming up, Decide whether"))
-        followUp.tap()
-        XCTAssertTrue(prepare.waitForExistence(timeout: 8))
+        let attentionRows = app.buttons.matching(identifier: "attention-item")
+        let blocked = attentionRows.firstMatch
+        capture("09-attention", after: blocked)
+        XCTAssertEqual(attentionRows.count, 1)
+        XCTAssertTrue(app.staticTexts["Needs you"].exists)
+        XCTAssertTrue(blocked.label.contains("Trial figures are missing. Keep the partial findings?"))
+        XCTAssertTrue(blocked.label.contains("Studio"))
+        blocked.tap()
+        XCTAssertTrue(app.buttons["Close request"].waitForExistence(timeout: 8))
         app.navigationBars.buttons.firstMatch.tap()
+        app.buttons["channels"].tap()
+        let finance = app.buttons["channel-Finance"]
+        XCTAssertTrue(finance.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !finance.isHittable { app.swipeUp() }
+        finance.tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
-        let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
         let history = app.buttons["All results"].firstMatch

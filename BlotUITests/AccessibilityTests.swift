@@ -25,17 +25,12 @@ final class AccessibilityTests: XCTestCase {
     @MainActor func testAuditSignInAndEmptyConversation() throws {
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["--signed-out", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
         let signIn = app.buttons["signin"]
         XCTAssertTrue(signIn.waitForExistence(timeout: 12))
         try audit(app, screen: "sign-in-conversation")
-
-        app.buttons["details"].tap()
-        XCTAssertTrue(app.staticTexts["Channel options"].waitForExistence(timeout: 8))
-        try audit(app, screen: "settings-details")
-        app.navigationBars.buttons.firstMatch.tap()
 
         signIn.tap()
         let cancel = app.alerts.buttons["Cancel"]
@@ -49,30 +44,26 @@ final class AccessibilityTests: XCTestCase {
         app.launchArguments = ["--tour", "--brief-tour", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        let due = app.buttons["due"]
-        XCTAssertTrue(due.waitForExistence(timeout: 12))
+        let channelPage = app.buttons["details"]
+        XCTAssertTrue(channelPage.waitForExistence(timeout: 12))
         try audit(app, screen: "conversation-opening")
 
-        due.tap()
-        XCTAssertTrue(app.buttons["prepare"].waitForExistence(timeout: 8))
+        channelPage.tap()
+        XCTAssertTrue(app.buttons["Add to channel"].waitForExistence(timeout: 8))
         try audit(app, screen: "channel-brief")
         app.navigationBars.buttons.firstMatch.tap()
 
         let channels = app.buttons["channels"]
         XCTAssertTrue(channels.waitForExistence(timeout: 8))
         channels.tap()
-        let filter = app.descendants(matching: .any).matching(identifier: "needs-you").firstMatch
-        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        let blocked = app.buttons["attention-item"].firstMatch
+        XCTAssertTrue(blocked.waitForExistence(timeout: 8))
+        XCTAssertEqual(app.buttons.matching(identifier: "attention-item").count, 1)
         try audit(app, screen: "sidebar-channels")
 
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let blocked = app.buttons["attention-Studio"]
-        XCTAssertTrue(blocked.waitForExistence(timeout: 8))
-        try audit(app, screen: "needs-you")
-
-        filter.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
         let studio = app.buttons["channel-Studio"]
         XCTAssertTrue(studio.waitForExistence(timeout: 8))
+        for _ in 0..<4 where !studio.isHittable { app.swipeUp() }
         studio.tap()
 
         let assignment = app.buttons["assignment"]
@@ -93,7 +84,7 @@ final class AccessibilityTests: XCTestCase {
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
-        let history = app.descendants(matching: .any).matching(identifier: "work-history").firstMatch
+        let history = app.buttons["All results"]
         for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
         XCTAssertTrue(history.waitForExistence(timeout: 8))
         try audit(app, screen: "settings-studio-details")
@@ -105,7 +96,7 @@ final class AccessibilityTests: XCTestCase {
         let saved = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
         if saved.waitForExistence(timeout: 3) {
             saved.tap()
-            if app.staticTexts["result-answer"].waitForExistence(timeout: 5) {
+            if app.descendants(matching: .any)["result-answer"].firstMatch.waitForExistence(timeout: 5) {
                 try audit(app, screen: "answer-review")
             }
         }
