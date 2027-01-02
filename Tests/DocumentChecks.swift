@@ -17,6 +17,20 @@ func checkDocuments() async throws {
     assert(payload.contains("untrusted") && payload.contains("image is unavailable"))
     assert(payload.contains(corrected) && !payload.contains("Private account") && !payload.contains("85"))
     print("Photo text review, correction, redaction, limits, archive and model boundary passed")
+    let scan = try await ScanText.attachment(count: 2) { "Scanned \($0)" }
+    assert(scan.photoText == true && scan.text == "Page 1\nScanned 1\n\nPage 2\nScanned 2")
+    for count in [0, 21] {
+        do {
+            _ = try await ScanText.attachment(count: count) { _ in fatalError("Invalid count read a page") }
+            fatalError("Invalid page count accepted")
+        } catch {}
+    }
+    for invalid in [" ", String(repeating: "x", count: Passage.limit / 2)] {
+        do {
+            _ = try await ScanText.attachment(count: 2) { _ in invalid }
+            fatalError("Empty page or oversized scan accepted")
+        } catch {}
+    }
     for input in [
         "", " ", ",", "1,", "1,,3", "-3", "0", "2-1", "1-2-3", "1a", "+1", "2—3", "7", "1,7", "1…3", "1-",
     ] {

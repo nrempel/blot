@@ -28,8 +28,11 @@ struct Conversation: View {
     @State var resume = false
     @State var importing = false
     @State var selectionID: UUID?
+    @State var scansDocument = false
     @State var searchConsent: SearchConsent?
     @State var draftSelection: TextSelection?
+    @State var addPage: ComposerAddPage?
+    @State var addOpens = 0
     @State private var selectedBrowser: ReadStops?
     @State var browserControls: SnapshotJob?
     @State private var selectedDirection: (UUID, TaskChoice.Action)?
@@ -50,7 +53,7 @@ struct Conversation: View {
     @State private var followingLatest = false
     @FocusState var focused: Bool
     @Environment(\.dynamicTypeSize) var typeSize: DynamicTypeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -459,7 +462,7 @@ struct Conversation: View {
     }
 
     var body: some View {
-        presentations
+        composerAddOverlay(presentations)
             .onChange(of: needsYouRequested, initial: true) { _, show in
                 guard show else { return }
                 intents.openNeedsYou = false
@@ -585,6 +588,7 @@ struct Conversation: View {
     private func dismissChannelPresentations() {
         focused = false
         draftSelection = nil
+        addPage = nil
         attentionTarget = nil
         freshRepo = nil
         selectionID = nil

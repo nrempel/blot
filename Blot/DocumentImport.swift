@@ -91,6 +91,25 @@ struct PhotoText {
     }
 }
 
+enum ScanText {
+    static func attachment(count: Int, read: (Int) async throws -> String) async throws -> Passage {
+        guard (1...20).contains(count) else { throw Problem("Scan 1 to 20 pages at once.") }
+        var body = ""
+        for page in 1...count {
+            try Task.checkCancellation()
+            let text = try PhotoText.review([try await read(page)])
+            let section = (body.isEmpty ? "" : "\n\n") + "Page \(page)\n" + text
+            guard section.utf8.count <= Passage.limit - body.utf8.count else {
+                throw Problem("The scanned text exceeds 32 KB. Scan fewer pages.")
+            }
+            body += section
+        }
+        var file = try Passage(name: "Scanned document", bytes: Data(body.utf8))
+        file.photoText = true
+        return file
+    }
+}
+
 struct CameraImage: Codable, Equatable, Sendable {
     static let maxPixelSize = 1568
     static let maxBytes = 1_048_576
@@ -395,6 +414,7 @@ struct CameraImage: Codable, Equatable, Sendable {
     import CoreTransferable
     import PhotosUI
     import UIKit
+    import VisionKit
 
     enum CameraAccess {
         @MainActor static func request() async -> String? {
@@ -430,17 +450,20 @@ struct CameraImage: Codable, Equatable, Sendable {
 
     extension Conversation {
         var cameraCover: some View {
-            CameraCapture { bytes in
-                router.camera = false
-                guard let id = selectionID else { return }
-                selectionID = nil
-                guard let bytes else {
-                    store.cancelFileSelection(id)
-                    return
-                }
-                Task {
-                    if await store.attachFile(id, read: { try await CameraImage.passage(from: bytes) }) {
-                        if channel.passage != nil { router.present(.attachment) }
+            Group {
+                if scansDocument {
+                    ScanCapture { result in
+                        finishCapture(
+                            result.map { scan in
+                                { try await ScanCapture.passage(from: scan.get()) }
+                            })
+                    }
+                } else {
+                    CameraCapture { bytes in
+                        finishCapture(
+                            bytes.map { photo in
+                                { try await CameraImage.passage(from: photo) }
+                            })
                     }
                 }
             }
@@ -450,6 +473,76 @@ struct CameraImage: Codable, Equatable, Sendable {
                     selectionID = nil
                     store.cancelFileSelection(id)
                 }
+            }
+        }
+
+        private func finishCapture(_ read: (() async throws -> Passage)?) {
+            router.camera = false
+            guard let id = selectionID else { return }
+            selectionID = nil
+            guard let read else {
+                store.cancelFileSelection(id)
+                return
+            }
+            Task {
+                if await store.attachFile(id, read: read), channel.passage != nil {
+                    router.present(.attachment)
+                }
+            }
+        }
+    }
+
+    struct ScanCapture: UIViewControllerRepresentable {
+        let finish: @MainActor (Result<VNDocumentCameraScan, Error>?) -> Void
+
+        static var isSupported: Bool { VNDocumentCameraViewController.isSupported }
+
+        static func passage(from scan: VNDocumentCameraScan) async throws -> Passage {
+            try await ScanText.attachment(count: scan.pageCount) { page in
+                guard let image = scan.imageOfPage(at: page - 1).jpegData(compressionQuality: 0.9) else {
+                    throw Problem("Couldn’t open scanned page \(page).")
+                }
+                return try await PhotoText.recognize(image)
+            }
+        }
+
+        func makeCoordinator() -> Coordinator { Coordinator(finish: finish) }
+
+        func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+            let scanner = VNDocumentCameraViewController()
+            scanner.delegate = context.coordinator
+            return scanner
+        }
+
+        func updateUIViewController(_ controller: VNDocumentCameraViewController, context: Context) {}
+
+        @MainActor final class Coordinator: NSObject, @preconcurrency VNDocumentCameraViewControllerDelegate {
+            var finish: (@MainActor (Result<VNDocumentCameraScan, Error>?) -> Void)?
+
+            init(finish: @escaping @MainActor (Result<VNDocumentCameraScan, Error>?) -> Void) {
+                self.finish = finish
+            }
+
+            private func complete(_ result: Result<VNDocumentCameraScan, Error>?) {
+                let callback = finish
+                finish = nil
+                callback?(result)
+            }
+
+            func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+                complete(nil)
+            }
+
+            func documentCameraViewController(
+                _ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan
+            ) {
+                complete(.success(scan))
+            }
+
+            func documentCameraViewController(
+                _ controller: VNDocumentCameraViewController, didFailWithError error: any Error
+            ) {
+                complete(.failure(Problem("Couldn’t scan the document. Try again.")))
             }
         }
     }

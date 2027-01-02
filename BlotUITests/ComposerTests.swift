@@ -90,8 +90,11 @@ extension BlotUITests {
         self.add(screenshot)
 
         add.tap()
-        keep("Add-menu-AX5", after: app.buttons["Attach from Files"])
-        XCTAssertTrue(app.buttons["Attach from Files"].isHittable)
+        keep("Add-menu-AX5", after: app.buttons["Photos"])
+        let files = app.buttons["Files"]
+        let menu = app.scrollViews.containing(.button, identifier: "Photos").firstMatch
+        if !files.isHittable { menu.swipeUp() }
+        XCTAssertTrue(files.isHittable)
     }
 
     @MainActor func testAddMenuLeadsWithPersonalSources() {
@@ -104,10 +107,13 @@ extension BlotUITests {
         app.launch()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
-        app.buttons["composer-add"].tap()
+        let add = app.buttons["composer-add"]
+        let usage = app.links["Using ChatGPT plan · Manage usage"]
+        if usage.exists { XCTAssertLessThan(usage.frame.maxY, draft.frame.minY) }
+        add.tap()
         let paste = app.buttons["paste-link"]
-        keep("Add-menu-empty", after: app.buttons["Photo library"])
-        for title in ["Camera", "Photo library", "Attach from Files", "More"] {
+        keep("Add-menu-empty", after: app.buttons["Photos"])
+        for title in ["Photos", "Camera", "Scan document", "Files", "More"] {
             XCTAssertTrue(app.buttons[title].isHittable, title)
         }
         XCTAssertTrue(paste.isHittable)
@@ -123,17 +129,23 @@ extension BlotUITests {
         XCTAssertFalse(github.exists)
         XCTAssertFalse(docs.exists)
         XCTAssertFalse(app.buttons["Keep going when I close Blot"].exists)
+        app.buttons["Back"].tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
+        XCTAssertTrue(paste.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(add.isHittable)
 
         draft.tap()
         draft.typeText("What changed in https://github.com/example/project")
         app.buttons["composer-add"].tap()
-        XCTAssertTrue(app.buttons["Photo library"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Photos"].waitForExistence(timeout: 8))
         XCTAssertFalse(github.exists)
         app.buttons["More"].tap()
         keep("Add-menu-draft", after: app.buttons["Earlier answer"])
         XCTAssertFalse(github.exists)
         XCTAssertFalse(docs.exists)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
         XCTAssertEqual(draft.value as? String, "What changed in https://github.com/example/project")
     }
 
@@ -156,6 +168,7 @@ extension BlotUITests {
         let add = app.buttons["composer-add"]
         add.tap()
         app.buttons["More"].tap()
+        app.buttons["Draft actions…"].tap()
         let search = app.buttons["Search the web…"]
         XCTAssertTrue(search.waitForExistence(timeout: 5) && search.isHittable)
         search.tap()
@@ -174,7 +187,7 @@ extension BlotUITests {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         XCTAssertEqual(draft.value as? String, "Review the launch")
         add.tap()
-        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 8))
         app.buttons["More"].tap()
         app.buttons["Draft actions…"].tap()
         let move = app.buttons["New channel from draft"]

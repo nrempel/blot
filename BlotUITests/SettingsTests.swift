@@ -247,8 +247,9 @@ extension BlotUITests {
         XCTAssertTrue(add.waitForExistence(timeout: 12))
         add.tap()
         let useComputer = app.buttons["use-computer"]
-        keep("Add-connected-empty", after: useComputer)
+        XCTAssertFalse(useComputer.exists)
         app.buttons["More"].tap()
+        keep("Add-connected-empty", after: useComputer)
         let background = app.buttons["keep-going-composer"]
         XCTAssertFalse(background.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
@@ -256,8 +257,8 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Check opening hours")
         add.tap()
-        XCTAssertTrue(useComputer.waitForExistence(timeout: 5))
         app.buttons["More"].tap()
+        XCTAssertTrue(useComputer.waitForExistence(timeout: 5))
         keep("Add-connected-draft", after: background)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
         openAdvanced()
@@ -279,6 +280,7 @@ extension BlotUITests {
         XCTAssertTrue(channels.waitForExistence(timeout: 12))
         add.tap()
         XCTAssertTrue(app.buttons["More"].waitForExistence(timeout: 5))
+        app.buttons["More"].tap()
         XCTAssertFalse(useComputer.exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.12)).tap()
         openAdvanced()

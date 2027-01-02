@@ -1,100 +1,35 @@
 import SwiftUI
 
-private struct ObservedComputerActions<Actions: View>: View {
-    @ObservedObject var computers: ComputerCenter
-    @ViewBuilder let actions: () -> Actions
-
-    var body: some View { actions() }
-}
-
 extension Conversation {
-    private var addButton: some View {
-        Menu {
-            if canAddPhoto {
-                Button("Camera", systemImage: "camera") { addFromCamera() }
-                Button("Photo library", systemImage: "photo.on.rectangle") { addPhoto(image: true) }
-            }
-            if canAttach {
-                Button("Attach from Files", systemImage: "paperclip") {
-                    focused = false
-                    selectionID = store.beginFileSelection()
-                    importing = selectionID != nil
-                }
-            }
-            Button("Paste a link", systemImage: "link", action: pasteLink)
-                .accessibilityIdentifier("paste-link")
-            if let computers = store.computers {
-                ObservedComputerActions(computers: computers) {
-                    if computers.hasSavedKey {
-                        Button("Use a computer…", systemImage: "desktopcomputer") {
-                            focused = false
-                            computers.request(channel.draft, in: channel.id)
-                        }.accessibilityIdentifier("use-computer")
-                    }
-                }
-            }
-            Menu("More", systemImage: "ellipsis") {
-                if canAddPhoto {
-                    Button("Text from photo", systemImage: "text.viewfinder") { addPhoto(image: false) }
-                }
-                Button("Earlier answer", systemImage: "text.quote") {
-                    focused = false
-                    router.present(.results)
-                }
-                if let consent = store.searchConsent {
-                    Button("Search the web…", systemImage: "globe") {
-                        focused = false
-                        searchConsent = consent
-                    }
-                }
-                Button("Draft actions…", systemImage: "square.and.pencil") {
-                    focused = false
-                    router.present(.composerActions(.draft))
-                }
-                if let computers = store.computers {
-                    ObservedComputerActions(computers: computers) {
-                        computerMenuActions(computers)
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "plus").font(.title3).frame(width: 44, height: 44)
-        }
-        .menuOrder(.fixed)
-        .accessibilityLabel("Connections and context").accessibilityHint("Opens Add")
-        .accessibilityIdentifier("composer-add")
-    }
-
-    private var canAttach: Bool { channel.passage == nil && !store.readingFile }
-
-    private var canAddPhoto: Bool { canAttach && !store.tour && !store.sourceTour }
-
-    private func addFromCamera() {
+    func addFromCamera(scanning: Bool = false) {
         focused = false
         let origin = channel.id
         Task {
-            if let problem = await CameraAccess.request() {
+            if scanning && !ScanCapture.isSupported {
+                store.issue = "Document scanning isn’t available on this device."
+            } else if let problem = await CameraAccess.request() {
                 store.issue = problem
             } else if store.channel.id == origin, let id = store.beginFileSelection() {
+                scansDocument = scanning
                 selectionID = id
                 router.camera = true
             }
         }
     }
 
-    private func addPhoto(image: Bool) {
+    func addPhoto(image: Bool) {
         focused = false
         router.present(
             .photo(PhotoChoice(id: UUID(), channel: channel.id, owner: store.state.owner, image: image)))
     }
 
-    @ViewBuilder private func computerMenuActions(_ computers: ComputerCenter) -> some View {
+    @ViewBuilder func computerMenuActions(_ computers: ComputerCenter) -> some View {
         let repeatTask = channel.computerTasks?.last(where: { computers.canRepeat($0) })
         let keepGoing =
             computers.hasSavedKey && !channel.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if repeatTask != nil && keepGoing {
             Button("Computer actions…", systemImage: "desktopcomputer") {
-                focused = false
+                closeComposerAdd()
                 router.present(.composerActions(.computer))
             }
         } else {
@@ -111,14 +46,14 @@ extension Conversation {
                 systemImage: computers.testServer ? "calendar.badge.clock" : "arrow.clockwise"
             ) {
                 focused = false
-                if fromSheet { router.dismiss() }
+                if fromSheet { router.dismiss() } else { closeComposerAdd() }
                 computers.offer(repeatTask.id, draft: channel.draft)
             }.accessibilityIdentifier("repeat-computer")
         }
         if keepGoing {
             Button("Keep going when I close Blot", systemImage: "icloud.and.arrow.up") {
                 focused = false
-                if fromSheet { router.dismiss() }
+                if fromSheet { router.dismiss() } else { closeComposerAdd() }
                 computers.requestKeepGoing(channel.draft, in: channel.id)
             }.accessibilityIdentifier("keep-going-composer")
         }
@@ -148,6 +83,12 @@ extension Conversation {
     }
 
     @ViewBuilder private var additionalDraftActions: some View {
+        if let consent = store.searchConsent {
+            Button("Search the web…", systemImage: "globe") {
+                router.dismiss()
+                searchConsent = consent
+            }
+        }
         if let item = store.incoming {
             Button("Review " + item.title.lowercased(), systemImage: "square.and.arrow.down") {
                 router.dismiss()
@@ -190,7 +131,7 @@ extension Conversation {
     }
 
     /// Puts the copied link in the draft. Blot reads the page only after the question is sent and allowed.
-    private func pasteLink() {
+    func pasteLink() {
         let board = UIPasteboard.general
         guard let link = Channel.webLink(board.url?.absoluteString ?? board.string) else {
             store.issue = "There’s no link to paste. Copy a web address first, then choose Paste a link."
@@ -734,7 +675,8 @@ extension Conversation {
                         suggestedRepo: suggestedRepo, correction: correction)
                 case .plan:
                     Link("Using ChatGPT plan · Manage usage", destination: PlanPause.usage)
-                        .font(.subheadline).frame(minHeight: 44)
+                        .font(.subheadline).multilineTextAlignment(.center).lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true).frame(minHeight: 44)
                 case nil:
                     EmptyView()
                 }

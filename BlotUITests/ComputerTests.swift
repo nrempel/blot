@@ -23,6 +23,7 @@ extension BlotUITests {
         XCTAssertTrue(draft.waitForExistence(timeout: 12))
         saveTestComputerKey(in: app)
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
         app.buttons["use-computer"].tap()
         let prompt = app.descendants(matching: .any).matching(identifier: "computer-prompt").firstMatch
         XCTAssertTrue(prompt.waitForExistence(timeout: 5))
@@ -105,6 +106,7 @@ extension BlotUITests {
         draft.tap()
         draft.typeText("Find the opening hours")
         app.buttons["Connections and context"].tap()
+        app.buttons["More"].tap()
         app.buttons["use-computer"].tap()
         let begin = app.buttons["computer-start"]
         XCTAssertTrue(begin.waitForExistence(timeout: 10))

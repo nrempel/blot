@@ -27,7 +27,7 @@ final class BlotUITests: XCTestCase {
         let add = app.buttons["composer-add"]
         XCTAssertTrue(add.waitForExistence(timeout: 15))
         add.tap()
-        XCTAssertTrue(app.buttons["Attach from Files"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["Public GitHub"].exists)
         app.buttons["More"].tap()
         XCTAssertTrue(app.buttons["Earlier answer"].waitForExistence(timeout: 8))
@@ -123,7 +123,7 @@ final class BlotUITests: XCTestCase {
         ready.tap()
 
         app.buttons["composer-add"].tap()
-        let attach = app.buttons["Attach from Files"]
+        let attach = app.buttons["Files"]
         XCTAssertTrue(attach.waitForExistence(timeout: 8))
         screenshot("add")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()

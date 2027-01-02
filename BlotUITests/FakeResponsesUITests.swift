@@ -472,11 +472,17 @@ final class FakeResponsesUITests: XCTestCase {
         let transcript = app.scrollViews["conversation-transcript"]
         let composer = draft(app)
         func isVisible() -> Bool {
-            starter.isHittable && starter.frame.midY < composer.frame.minY
+            starter.isHittable && starter.frame.minY >= transcript.frame.minY
+                && starter.frame.maxY < composer.frame.minY - 16
         }
         for _ in 0..<6 where !isVisible() {
-            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
-            let end = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            let visibleHeight = min(transcript.frame.maxY, composer.frame.minY - 16) - transcript.frame.minY
+            let top = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            let upper = top.withOffset(CGVector(dx: 0, dy: visibleHeight * 0.25))
+            let lower = top.withOffset(CGVector(dx: 0, dy: visibleHeight * 0.75))
+            let scrollBack = starter.frame.minY < transcript.frame.minY
+            let start = scrollBack ? upper : lower
+            let end = scrollBack ? lower : upper
             start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
         }
         XCTAssertTrue(isVisible(), "Could not reveal \(starter)")
