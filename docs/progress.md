@@ -3039,3 +3039,9 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 6. Draft menu hides New channel from draft: `menu-before-after.png`; `Blot/Composer.swift` lines 130 and 160.
 
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
+
+## Household approval in the personal tour
+
+**Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
+
+Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.

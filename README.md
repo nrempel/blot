@@ -12,7 +12,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/ink-dark.jpg">
-  <img src="docs/screenshots/ink.jpg" alt="Blot on iPhone: a Lisbon trip conversation with a worker checking a tram route, a museum answer with sources, and a bike-share renewal waiting in Needs you.">
+  <img src="docs/screenshots/ink.jpg" alt="Blot on iPhone: a Lisbon trip conversation, a museum answer with sources, and a Family calendar question in Needs you.">
 </picture>
 
 ## What it does for you
@@ -32,7 +32,7 @@ Give Blot its own hosted computer and browser for web errands, [keep a read-only
   <tr>
     <td width="33%"><a href="docs/screenshots/brief.jpg"><img src="docs/screenshots/brief.jpg" alt="Home channel role and renewal receipt beside the Needs you list."></a><br>Keep track of what’s due</td>
     <td width="33%"><a href="docs/screenshots/thread.jpg"><img src="docs/screenshots/thread.jpg" alt="Dark-mode Lisbon trip conversation with a running worker and an expanded answer with sources."></a><br>Keep talking while work runs</td>
-    <td width="33%"><a href="docs/screenshots/review.jpg"><img src="docs/screenshots/review.jpg" alt="The Add sheet for including context beside Blot’s Settings page."></a><br>Choose what to share</td>
+    <td width="33%"><a href="docs/screenshots/review.jpg"><img src="docs/screenshots/review.jpg" alt="Fictional Family calendar approval and demo receipt."></a><br>Review before adding</td>
   </tr>
 </table>
 
