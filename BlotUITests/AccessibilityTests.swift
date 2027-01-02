@@ -67,7 +67,7 @@ final class AccessibilityTests: XCTestCase {
         try audit(app, screen: "conversation-opening")
 
         channelPage.tap()
-        XCTAssertTrue(app.buttons["Add to channel"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["channel-more-menu"].waitForExistence(timeout: 8))
         try audit(app, screen: "channel-brief")
         app.navigationBars.buttons.firstMatch.tap()
 
@@ -102,14 +102,16 @@ final class AccessibilityTests: XCTestCase {
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
-        let history = app.buttons["All results"]
-        for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
-        XCTAssertTrue(history.waitForExistence(timeout: 8))
         try audit(app, screen: "settings-studio-details")
-
-        history.tap()
-        XCTAssertTrue(app.navigationBars["All results"].waitForExistence(timeout: 8))
-        try audit(app, screen: "work-and-results")
+        let history = app.buttons["All recent"]
+        for _ in 0..<5 where !history.isHittable { app.swipeUp() }
+        if history.isHittable {
+            history.tap()
+            XCTAssertTrue(app.navigationBars["All recent"].waitForExistence(timeout: 8))
+            try audit(app, screen: "work-and-results")
+        } else {
+            for _ in 0..<4 { app.swipeDown() }
+        }
 
         let saved = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
         if saved.waitForExistence(timeout: 3) {

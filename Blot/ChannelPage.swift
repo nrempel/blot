@@ -1,26 +1,32 @@
 import SwiftUI
+import UserNotifications
 
 struct ChannelPage: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var returningToConversation = false
-    @State private var composerNotice: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
-    @EnvironmentObject private var github: GitHubConnections
     let reminderItem: UUID?
     let close: () -> Void
     let open: (UUID) -> Void
     let reuse: (Revisit) -> Void
     let editFollowUp: (BriefItem) -> Void
     let reviewSource: () -> Void
-    @State private var newEntry: BriefItem?
+
+    @State private var returningToConversation = false
+    @State private var composerNotice: String?
+    @State private var purpose: String?
+    @State private var fact = ""
     @State private var addingPreference = false
-    @State private var reference: ReferencePage?
-    @State private var options = false
+    @State private var page: Page?
     @State private var confirmation: ChannelAction?
     @State private var rename = false
     @State private var newName = ""
     @State private var issue: String?
+    @State private var settingAlerts = false
+    @State private var changingReminder = false
+    @State private var reminders: [ChannelReminder] = []
+    @State private var savedReminders: [UUID: SavedReminder] = [:]
 
     private enum ChannelAction: String {
         case archive = "Archive channel"
@@ -28,37 +34,43 @@ struct ChannelPage: View {
         case delete = "Delete channel"
     }
 
-    private enum ReferencePage: Hashable {
-        case calendar, reuseBrief
-    }
+    private enum Page: Hashable { case alerts, context, reminders, shortcuts, allUpcoming }
 
-    private enum RoutineRow: Identifiable {
-        case followUp(BriefItem)
+    private enum Upcoming: Identifiable {
+        case followUp(BriefItem, ChannelReminder?)
+        case reminder(ChannelReminder)
         case docs(DocsWatch)
-        case returnCheck(String, ReturnCheck?)
+        case check(String, ReturnCheck, Date)
 
-        var id: String {
+        var id: UUID {
             switch self {
-            case .followUp(let item): "follow-up-" + item.id.uuidString
-            case .docs(let watch): "docs-" + watch.id.uuidString
-            case .returnCheck: "return-check"
+            case .followUp(let item, _): item.id
+            case .reminder(let row): row.id
+            case .docs(let watch): watch.id
+            case .check(_, let check, _): check.id
             }
         }
 
-        var next: Date {
+        var date: Date {
             switch self {
-            case .followUp(let item): item.due ?? .distantFuture
-            case .docs(let watch): watch.pending == nil ? watch.next : .distantFuture
-            case .returnCheck(_, let check): check?.next ?? .distantFuture
+            case .followUp(let item, let alert): alert?.schedule.date ?? item.due ?? .distantFuture
+            case .reminder(let row): row.schedule.date
+            case .docs(let watch): watch.next
+            case .check(_, _, let date): date
             }
         }
     }
 
     private var channel: Channel { store.channel }
     private var home: Bool { channel.id == store.state.channels.first?.id }
+    private var editable: Bool { !store.locked && !store.identityMismatch && channel.archived != true }
+    private var canFill: Bool {
+        store.canChangeDraft && channel.draft.isEmpty && channel.carriesOnlyText
+    }
 
     var body: some View {
         let entries = ChannelPageEntries(channel)
+        let rows = upcoming(entries.followUps)
         ScrollViewReader { reader in
             List {
                 #if DEBUG
@@ -70,20 +82,20 @@ struct ChannelPage: View {
                         }
                     }
                 #endif
-                role(entries.roles)
-                lookingAfter(entries)
+                header(entries.roles.first)
+                problem
+                if channel.turns.isEmpty, rows.isEmpty, (channel.routines ?? []).isEmpty,
+                    entries.notes.isEmpty, channel.preference.isEmpty
+                {
+                    starters
+                }
+                shortcuts
+                comingUp(rows, completed: entries.completed)
                 #if DEBUG
                     if store.personalTour { RoutineReceiptsSection(channel: channel.id) }
                 #endif
-                remembers(entries.notes)
-                canUse
-                LivingDocumentRows()
                 ChannelResultRows(latestOnly: true, reuse: reuse, open: open, close: close)
-                HandoffEntry(done: close)
-                Section {
-                    DisclosureGroup("Channel options", isExpanded: $options) { channelOptions }
-                }
-                if let issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
+                remembers(entries.notes)
             }
             .onChange(of: reminderItem, initial: true) { _, id in
                 if let id { reader.scrollTo(id, anchor: .center) }
@@ -98,221 +110,561 @@ struct ChannelPage: View {
             // Presenting the draft notice during the pop can strand the user on this page.
             if let composerNotice, store.issue == nil { store.issue = composerNotice }
         }
+        .task(id: page) { await refreshReminders() }
         .toolbar {
-            Menu("Add to channel", systemImage: "plus") {
-                if entries.roles.isEmpty {
-                    Button("About this channel") {
-                        newEntry = BriefItem(kind: .remit, text: "", shared: true)
-                    }
-                }
-                Button("Add note") { newEntry = BriefItem(kind: .fact, text: "") }
-                if channel.preference.isEmpty {
-                    Button("Add writing preference") { addingPreference = true }
-                }
-                if !store.tour && !store.sourceTour {
-                    Button("From Calendar") { reference = .calendar }
-                    Button("Reuse a brief") { reference = .reuseBrief }
-                }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                alertsMenu
+                moreMenu
             }
         }
-        .navigationDestination(item: $reference) { page in
-            switch page {
-            case .calendar: CalendarImport(channelID: channel.id)
-            case .reuseBrief:
-                ReuseBrief(channelID: channel.id, owner: store.state.owner, close: close)
-                    .deferReminderNavigation(while: true)
+        .navigationDestination(item: $page) { destination in
+            switch destination {
+            case .alerts: ProactiveUpdatesSettings(channelID: channel.id)
+            case .context: context
+            case .reminders: reminderManager
+            case .shortcuts: routineManager
+            case .allUpcoming:
+                List {
+                    problem
+                    ForEach(upcoming(ChannelPageEntries(channel).followUps)) { upcomingRow($0) }
+                    NavigationLink("Manage reminders") { reminderManager }
+                }.navigationTitle("Reminders").navigationBarTitleDisplayMode(.inline)
             }
         }
         .deferReminderNavigation(
-            while: reference == .reuseBrief || newEntry != nil || rename || confirmation != nil
+            while: purpose != nil || !fact.isEmpty || rename || confirmation != nil
+                || settingAlerts || changingReminder
         )
-    }
-
-    @ViewBuilder private func role(_ items: [BriefItem]) -> some View {
-        if !items.isEmpty || newEntry?.kind == .remit {
-            Section("About this channel") {
-                ForEach(items) { item in
-                    ChannelNoteRow(channel: channel.id, item: item, open: open)
-                }
-                if let newEntry, newEntry.kind == .remit { entryEditor(newEntry) }
-            }
+        .alert("Rename channel", isPresented: $rename) {
+            TextField("Name", text: $newName)
+            Button("Save") {
+                store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                store.save()
+            }.disabled(!store.state.availableName(newName, excluding: channel.id))
+            Button("Cancel", role: .cancel) {}
         }
-        if items.isEmpty, newEntry?.kind != .remit, channel.turns.isEmpty {
-            Button {
-                newEntry = BriefItem(kind: .remit, text: "", shared: true)
-            } label: {
-                Text("Tell Blot a little more about what you’d like it to look after.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityIdentifier("describe-channel")
+        .confirmationDialog(
+            confirmation?.rawValue ?? "",
+            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
+            titleVisibility: .visible, presenting: confirmation
+        ) { action in
+            Button(action.rawValue, role: .destructive) { perform(action) }
+        } message: { action in
+            Text(confirmationMessage(action))
         }
     }
 
-    private func entryEditor(_ item: BriefItem) -> some View {
-        ChannelNoteRow(channel: channel.id, item: item, isNew: true, open: open) { newEntry = nil }
-            .id(item.id)
+    @ViewBuilder private var problem: some View {
+        if let issue {
+            Text(issue).font(.subheadline).foregroundStyle(.secondary)
+                .accessibilityIdentifier("channel-page-issue")
+        }
     }
 
-    @ViewBuilder private func lookingAfter(_ entries: ChannelPageEntries) -> some View {
-        let rows = routines(entries.followUps)
-        if !rows.isEmpty || !entries.completed.isEmpty || !store.sourceTour {
-            Section("Coming up") {
-                ForEach(rows) { row in
-                    switch row {
-                    case .followUp(let item):
-                        ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
-                            .id(item.id)
-                    case .docs(let watch):
-                        NavigationLink {
-                            DocsWatchDetails(id: watch.id, close: close)
+    private func header(_ item: BriefItem?) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: home ? "bubble.left.and.text.bubble.right" : "folder")
+                    .font(.title2).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(channel.name).font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                if purpose != nil {
+                    TextField(
+                        "What should Blot look after?",
+                        text: Binding(get: { purpose ?? "" }, set: { purpose = $0 }), axis: .vertical
+                    ).lineLimit(1...4).accessibilityIdentifier("channel-purpose")
+                    controls {
+                        Button {
+                            var updated = item ?? BriefItem(kind: .remit, text: "", shared: true)
+                            updated.text = trimmed(purpose ?? "")
+                            if saveEntry(updated, replacing: item) { purpose = nil }
                         } label: {
-                            routineLabel(
-                                "OpenAI Docs check", next: row.next, last: watch.attempted,
-                                receipt: watch.notice
-                                    ?? (watch.outcome == .matched ? "Text matches" : "Saved for comparison"))
-                        }
-                    case .returnCheck(let repo, let check):
-                        NavigationLink {
-                            ReturnCheckSettings(channel: channel.id, repo: repo)
+                            actionTitle("Save")
+                        }.disabled(!valid(purpose ?? ""))
+                        Button(role: .cancel) {
+                            purpose = nil
                         } label: {
-                            routineLabel(
-                                "Check when I return", next: row.next, last: check?.attempted,
-                                receipt: check == nil
-                                    ? "Off"
-                                    : channel.commitChecks?.first(where: { $0.repo == repo })?.result.record)
+                            actionTitle("Cancel")
                         }
-                    }
-                }
-                if !entries.completed.isEmpty {
-                    DisclosureGroup("Completed · " + String(entries.completed.count)) {
-                        ForEach(entries.completed) { item in
-                            ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
-                        }
-                    }
-                }
-                if entries.followUps.count > 1 {
-                    NavigationLink {
-                        PlanFollowUps(channelID: channel.id, closeBrief: close)
+                    }.buttonStyle(.borderless)
+                } else {
+                    Button {
+                        purpose = item?.text ?? ""
                     } label: {
-                        Label("Plan together", systemImage: "list.number")
+                        Label(item?.text ?? "Add a purpose…", systemImage: "pencil")
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+                            .multilineTextAlignment(.leading)
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain).foregroundStyle(.secondary).disabled(!editable)
+                    .accessibilityIdentifier("describe-channel").accessibilityHint("Edit channel purpose")
                 }
-                if !store.tour && !store.sourceTour {
-                    NavigationLink("Reminders") { ChannelReminders { returningToConversation = true } }
+            }.padding(.vertical, 8).listRowBackground(Color.clear)
+        }
+    }
+
+    private var starters: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What would you like to do in this channel?").font(.headline)
+                ForEach(
+                    ["Help me plan my week", "Summarize a link or note", "Set a reminder for tomorrow"],
+                    id: \.self
+                ) { prompt in
+                    draftChip(prompt, symbol: "arrow.turn.down.right", prompt: prompt)
                 }
-                if !store.sourceTour {
-                    NavigationLink("Saved requests") {
-                        ChannelRoutines {
-                            composerNotice = store.issue
-                            store.issue = nil
-                            returningToConversation = true
-                        }
-                    }.accessibilityIdentifier("routines")
-                }
+            }.padding(.vertical, 6)
+        }
+    }
+
+    @ViewBuilder private var shortcuts: some View {
+        if let routines = channel.routines, !routines.isEmpty {
+            Section("Shortcuts") {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(routines) { routine in
+                        draftChip(routine.name, symbol: "text.badge.plus", prompt: routine.instructions)
+                    }
+                }.padding(.vertical, 4)
+                NavigationLink("Manage shortcuts") { routineManager }.accessibilityIdentifier("routines")
             }
         }
     }
 
-    private func routines(_ followUps: [BriefItem]) -> [RoutineRow] {
-        var rows = followUps.map(RoutineRow.followUp)
-        if let watch = channel.docsWatch { rows.append(.docs(watch)) }
-        if let repo = channel.repo,
-            channel.onReturn != nil
-                || (github.account(for: channel.id) == nil && channel.nextReview(for: repo, now: .now) != nil)
-        {
-            rows.append(.returnCheck(repo, channel.onReturn))
+    private func draftChip(_ title: String, symbol: String, prompt: String) -> some View {
+        Button {
+            guard canFill else { return }
+            store.draft = prompt
+            close()
+        } label: {
+            Label(title, systemImage: symbol).multilineTextAlignment(.leading)
+                .frame(minHeight: 44).padding(.horizontal, 12)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+                .contentShape(Rectangle())
         }
-        return rows.sorted { lhs, rhs in
-            if lhs.next != rhs.next { return lhs.next < rhs.next }
-            return lhs.id < rhs.id
+        .buttonStyle(.borderless).disabled(!canFill)
+        .accessibilityHint("Fills the composer without sending")
+    }
+
+    private var routineManager: some View {
+        ChannelRoutines {
+            composerNotice = store.issue
+            store.issue = nil
+            returningToConversation = true
         }
     }
 
-    private func routineLabel(_ title: String, next: Date, last: Date?, receipt: String?) -> some View {
+    private var reminderManager: some View {
+        ChannelReminders { returningToConversation = true }
+    }
+
+    private func upcoming(_ followUps: [BriefItem]) -> [Upcoming] {
+        let targets = Set(followUps.map(\.reminderID))
+        var rows = followUps.map { item in
+            Upcoming.followUp(item, reminders.first { $0.id == item.reminderID })
+        }
+        rows += reminders.filter { row in
+            !targets.contains(row.id) && channel.turns.contains { $0.id == row.id }
+        }
+        .map(Upcoming.reminder)
+        if let watch = channel.docsWatch, watch.pending == nil { rows.append(.docs(watch)) }
+        if let repo = channel.repo, let check = channel.onReturn, let date = check.next {
+            rows.append(.check(repo, check, date))
+        }
+        return rows.sorted { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }
+    }
+
+    @ViewBuilder private func comingUp(_ rows: [Upcoming], completed: [BriefItem]) -> some View {
+        let linked = rows.first { $0.id == reminderItem }
+        let visible = linked.map { selected in [selected] + rows.filter { $0.id != selected.id } } ?? rows
+        if !visible.isEmpty {
+            Section("Coming up") {
+                ForEach(visible.prefix(3)) { upcomingRow($0).id($0.id) }
+                if rows.count > 3 {
+                    Button("All reminders") {
+                        page =
+                            rows.allSatisfy { if case .reminder = $0 { true } else { false } }
+                            ? .reminders : .allUpcoming
+                    }
+                }
+            }
+        }
+        if let item = completed.first(where: { $0.id == reminderItem }) {
+            Section("Completed") {
+                ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
+            }
+        }
+    }
+
+    @ViewBuilder private func upcomingRow(_ row: Upcoming) -> some View {
+        switch row {
+        case .followUp(let item, let alert):
+            if row.id == reminderItem {
+                ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
+            } else {
+                reminderRow(item.text, date: row.date, zone: alert?.schedule.zone ?? .current) {
+                    Button {
+                        editFollowUp(item)
+                    } label: {
+                        actionTitle("Edit")
+                    }
+                    .accessibilityLabel("Edit " + item.text)
+                } complete: {
+                    changeFollowUp(item, alert: alert, complete: true)
+                } snooze: {
+                    changeFollowUp(item, alert: alert, complete: false)
+                }
+            }
+        case .reminder(let alert):
+            reminderRow(
+                savedReminders[alert.id]?.what ?? alert.prompt, date: row.date, zone: alert.schedule.zone
+            ) {
+                EmptyView()
+            } complete: {
+                changeReminder(alert, complete: true)
+            } snooze: {
+                changeReminder(alert, complete: false)
+            }
+        case .docs(let watch):
+            NavigationLink {
+                DocsWatchDetails(id: watch.id, close: close)
+            } label: {
+                timing("OpenAI Docs check", date: row.date)
+            }
+        case .check(let repo, _, _):
+            NavigationLink {
+                ReturnCheckSettings(channel: channel.id, repo: repo)
+            } label: {
+                timing("Check when I return", date: row.date)
+            }
+        }
+    }
+
+    private func timing(_ title: String, date: Date, zone: TimeZone = .current) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-            if next != .distantFuture {
-                Text("Next eligible: " + next.formatted(date: .abbreviated, time: .shortened))
-                    .font(.footnote).foregroundStyle(.secondary)
+            Text(title).font(.headline)
+            Text(date, format: .dateTime.weekday().month().day().hour().minute())
+                .environment(\.timeZone, zone).font(.subheadline).foregroundStyle(.secondary)
+        }.frame(minHeight: 44, alignment: .leading)
+    }
+
+    private func reminderRow<Details: View>(
+        _ title: String, date: Date, zone: TimeZone, @ViewBuilder details: () -> Details,
+        complete: @escaping () -> Void, snooze: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            timing(title, date: date, zone: zone).accessibilityElement(children: .combine)
+            controls {
+                Button(action: complete) { actionTitle("Complete") }
+                    .accessibilityLabel("Complete " + title)
+                Button(action: snooze) { actionTitle("Snooze") }
+                    .accessibilityLabel("Snooze " + title).accessibilityHint("Moves it one hour later")
+                details()
+            }.buttonStyle(.borderless).disabled(!editable || changingReminder)
+        }.padding(.vertical, 4)
+    }
+
+    private func actionTitle(_ title: String) -> some View {
+        Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
+            .frame(minWidth: 44, minHeight: 44).padding(.horizontal, 8)
+            .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+    }
+
+    private func controls<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if !typeSize.isAccessibilitySize {
+                HStack(spacing: 8, content: content).fixedSize(horizontal: true, vertical: false)
             }
-            if let receipt { Text(receipt).font(.footnote).foregroundStyle(.secondary) }
-            if let last {
-                Text("Last recorded: " + last.formatted(date: .abbreviated, time: .shortened))
-                    .font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8, content: content)
+        }
+    }
+
+    private func refreshReminders() async {
+        guard !store.tour, !store.sourceTour else { return }
+        let key = SavedReminder.key(for: store)
+        let requests = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        guard !Task.isCancelled, key == SavedReminder.key(for: store) else { return }
+        let saved = SavedReminder.load(key)
+        let pending = requests.compactMap { request -> PendingReminder? in
+            guard let id = ReminderDelegate.reminderID(request.identifier), saved[id] == nil,
+                let schedule = ReminderDelegate.originalSchedule(of: request),
+                let date = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
+            else { return nil }
+            return PendingReminder(
+                id: id,
+                schedule: ReminderSchedule(date: date, frequency: schedule.frequency, zone: schedule.zone))
+        }
+        savedReminders = saved
+        reminders = channel.reminders(
+            pending
+                + saved.map { id, value in
+                    let schedule = value.schedule
+                    return PendingReminder(
+                        id: id,
+                        schedule: ReminderSchedule(
+                            date: schedule.nextDate, frequency: schedule.frequency, zone: schedule.zone))
+                }, now: .now)
+    }
+
+    private func changeFollowUp(_ item: BriefItem, alert: ChannelReminder?, complete: Bool) {
+        var updated = item
+        updated.done = complete
+        if !complete { updated.due = snoozed(item.due ?? .now) }
+        let id = channel.id
+        let key = SavedReminder.key(for: store)
+        guard saveEntry(updated, replacing: item) else { return }
+        SavedReminder.set(nil, id: item.reminderID, key: key)
+        changingReminder = true
+        Task {
+            defer { changingReminder = false }
+            if alert != nil, !complete, channel.id == id,
+                let moved = channel.upcoming.first(where: { $0.id == item.id })
+            {
+                do {
+                    try await store.scheduleDueAlert(
+                        moved, in: id, owner: store.state.owner, authorize: store.authorizeDueAlert,
+                        add: store.addDueAlert, clear: store.clearDueAlert)
+                } catch {
+                    issue = "Snoozed in Blot, but this iPhone couldn’t move the alert."
+                }
+            }
+            await refreshReminders()
+        }
+    }
+
+    private func snoozed(_ date: Date) -> Date {
+        max(date, .now).addingTimeInterval(3600)
+    }
+
+    private func changeReminder(_ row: ChannelReminder, complete: Bool) {
+        guard editable, !changingReminder, channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
+        else { return }
+        let key = SavedReminder.key(for: store)
+        let saved = SavedReminder.load(key)[row.id]
+        if complete {
+            SavedReminder.set(nil, id: row.id, key: key)
+            ReminderDelegate.clear([row.id])
+            reminders.removeAll { $0.id == row.id }
+            issue = nil
+            return
+        }
+        let schedule = ReminderSchedule(
+            date: snoozed(row.schedule.date), frequency: row.schedule.frequency, zone: row.schedule.zone)
+        let updated = SavedReminder(
+            what: saved?.what ?? row.prompt, schedule: schedule, version: saved?.version,
+            proposalID: saved?.proposalID)
+        changingReminder = true
+        Task {
+            defer { changingReminder = false }
+            do {
+                let authorized = try await ReminderDelegate.requestDueAccess()
+                guard key == SavedReminder.key(for: store), editable,
+                    channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
+                else { return }
+                if authorized {
+                    let trigger = UNCalendarNotificationTrigger(
+                        dateMatching: schedule.components, repeats: schedule.frequency != .once)
+                    try await ReminderDelegate.addReminder(row.id, trigger: trigger, version: updated.version)
+                }
+                guard key == SavedReminder.key(for: store),
+                    channel.reminderTarget(row.id, prompt: row.prompt, due: row.due)
+                else { return }
+                if !authorized { ReminderDelegate.clear([row.id]) }
+                SavedReminder.set(updated, id: row.id, key: key)
+                issue = authorized ? nil : "Snoozed in Blot. Notifications are off."
+                await refreshReminders()
+            } catch {
+                issue = "Couldn’t snooze this reminder. Try again."
             }
         }
     }
 
-    @ViewBuilder private func remembers(_ notes: [BriefItem]) -> some View {
-        if !notes.isEmpty || !channel.preference.isEmpty || newEntry?.kind == .fact || addingPreference {
-            Section("Remembers") {
-                ForEach(notes) { item in
-                    ChannelNoteRow(channel: channel.id, item: item, open: open)
-                }
-                if let newEntry, newEntry.kind == .fact { entryEditor(newEntry) }
-                if !channel.preference.isEmpty || addingPreference {
-                    WritingPreferenceRow(open: open, adding: $addingPreference)
+    private func trimmed(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func valid(_ value: String) -> Bool {
+        let value = trimmed(value)
+        return !value.isEmpty && value.count <= 600
+    }
+
+    private func saveEntry(_ value: BriefItem?, replacing item: BriefItem?) -> Bool {
+        guard editable, store.reviseBrief(in: channel.id, replacing: item, with: value) else {
+            issue = "Couldn’t save this change. Check the entry and try again."
+            return false
+        }
+        issue = nil
+        return true
+    }
+
+    private func addFact() {
+        guard valid(fact), saveEntry(BriefItem(kind: .fact, text: trimmed(fact)), replacing: nil) else {
+            return
+        }
+        fact = ""
+    }
+
+    private func remembers(_ notes: [BriefItem]) -> some View {
+        Section("What Blot remembers") {
+            ForEach(notes) { item in
+                ChannelNoteRow(channel: channel.id, item: item, open: open)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if editable {
+                            Button("Forget", systemImage: "trash", role: .destructive) {
+                                _ = saveEntry(nil, replacing: item)
+                            }
+                        }
+                    }
+            }
+            if !channel.preference.isEmpty || addingPreference {
+                WritingPreferenceRow(open: open, adding: $addingPreference)
+            }
+            if editable {
+                TextField("Add a fact…", text: $fact)
+                    .frame(minHeight: 44).submitLabel(.done).onSubmit(addFact)
+                    .accessibilityIdentifier("channel-add-fact")
+                if !fact.isEmpty {
+                    Button("Add", action: addFact).disabled(!valid(fact))
                 }
             }
         }
     }
 
-    @ViewBuilder private var canUse: some View {
-        if channel.repo != nil || github.account(for: channel.id) != nil
-            || channel.deviceData != nil || channel.webPages != nil || !channel.files.isEmpty
-        {
-            Section("Can use") {
-                if let repo = channel.repo {
-                    Button(repo, systemImage: "point.3.connected.trianglepath.dotted", action: reviewSource)
-                        .disabled(channel.target != nil || channel.parallelReview == true)
+    private var alertsMenu: some View {
+        let current = store.channelAlerts(for: channel.id)
+        let muted = channel.muteResults == true
+        return Menu {
+            ForEach(ChannelAlerts.allCases, id: \.self) { choice in
+                alertChoice(choice.label, choice, selected: current == choice && !muted)
+            }
+            alertChoice("Muted", .inBlotOnly, selected: muted && !current.isEnabled, mute: true)
+            Button("Quiet hours", systemImage: "moon") { page = .alerts }
+                .accessibilityIdentifier("proactive-updates-link")
+        } label: {
+            Label("Alerts", systemImage: muted ? "bell.slash" : "bell")
+        }
+        .accessibilityIdentifier("channel-alerts-menu")
+        .accessibilityValue(current.label(muted: muted))
+    }
+
+    private func alertChoice(
+        _ title: String, _ choice: ChannelAlerts, selected: Bool, mute: Bool = false
+    ) -> some View {
+        Button {
+            guard !selected else { return }
+            let id = channel.id
+            settingAlerts = true
+            Task {
+                defer { settingAlerts = false }
+                do {
+                    try await store.setChannelAlerts(choice, in: id, muted: mute) {
+                        try await ReminderDelegate.requestDueAccess()
+                    }
+                    issue = nil
+                } catch {
+                    issue = error.localizedDescription
                 }
-                if let account = github.account(for: channel.id) {
-                    Label("GitHub · @" + account.login, systemImage: "person.crop.circle")
+            }
+        } label: {
+            if selected { Label(title, systemImage: "checkmark") } else { Text(title) }
+        }.disabled(!editable || settingAlerts)
+            .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    private var moreMenu: some View {
+        Menu("Channel actions", systemImage: "ellipsis.circle") {
+            if !home {
+                Button("Rename channel", systemImage: "pencil") {
+                    newName = channel.name
+                    rename = true
                 }
-                if channel.deviceData != nil {
-                    NavigationLink("Calendar and Reminders") {
-                        List { DeviceDataSettings() }
-                            .navigationTitle("Calendar and Reminders").navigationBarTitleDisplayMode(.inline)
+                if channel.archived == true {
+                    Button("Restore to recent", systemImage: "archivebox") {
+                        store.channel.archived = false
+                        store.save()
+                    }
+                } else {
+                    Button(channel.pinned ? "Unpin channel" : "Pin channel", systemImage: "pin") {
+                        store.channel.pinned.toggle()
+                        store.save()
+                    }
+                    Button("Archive channel", systemImage: "archivebox") { confirmation = .archive }
+                }
+            }
+            if !channel.turns.isEmpty && !store.tour && !store.sourceTour {
+                ShareLink(
+                    "Share transcript",
+                    item: channel.turns.map { turn in
+                        turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
+                    }.joined(separator: "\n\n"))
+            }
+            Menu("More", systemImage: "ellipsis") {
+                Button("Context & memory", systemImage: "text.book.closed") { page = .context }
+                Button("Reminders", systemImage: "bell") { page = .reminders }
+                Button("Manage shortcuts", systemImage: "bookmark") { page = .shortcuts }
+                    .accessibilityIdentifier("manage-shortcuts")
+                Button("Clear channel", systemImage: "eraser", role: .destructive) { confirmation = .clear }
+                if !home {
+                    Button("Delete channel", systemImage: "trash", role: .destructive) {
+                        confirmation = .delete
                     }
                 }
-                if channel.webPages != nil {
-                    Button(channel.webPages == true ? "Turn off public web pages" : "Allow public web pages")
-                    {
-                        store.allowWebPages(channel.webPages != true)
-                    }.accessibilityIdentifier("web-pages-toggle")
-                    Text(
-                        "Read-only. No cookies, sign-in or forms. Page text goes to OpenAI as evidence."
-                    ).font(.footnote).foregroundStyle(.secondary)
+            }
+        }.accessibilityIdentifier("channel-more-menu")
+    }
+
+    private var context: some View {
+        let entries = ChannelPageEntries(channel)
+        return List {
+            memory
+            if !entries.roles.isEmpty {
+                Section("Purpose") {
+                    ForEach(entries.roles) { item in
+                        ChannelNoteRow(channel: channel.id, item: item, open: open)
+                    }
+                }
+            }
+            LivingDocumentRows()
+            HandoffEntry(done: close)
+            Section {
+                if entries.followUps.count > 1 {
+                    NavigationLink("Plan together") {
+                        PlanFollowUps(channelID: channel.id, closeBrief: close)
+                    }
+                }
+                ForEach(entries.followUps + entries.completed) { item in
+                    ChannelFollowUpRow(item: item, open: open, close: close, edit: editFollowUp)
+                }
+                if let watch = channel.docsWatch {
+                    NavigationLink("OpenAI Docs check") { DocsWatchDetails(id: watch.id, close: close) }
+                }
+                if let repo = channel.repo {
+                    NavigationLink("Check when I return") {
+                        ReturnCheckSettings(channel: channel.id, repo: repo)
+                    }
+                }
+            }
+            Section {
+                if channel.webPages == true {
+                    Button("Turn off public web pages") { store.allowWebPages(false) }
+                        .accessibilityIdentifier("web-pages-toggle")
+                }
+                if addingPreference {
+                    WritingPreferenceRow(open: open, adding: $addingPreference)
+                } else if channel.preference.isEmpty {
+                    Button("Add writing preference") { addingPreference = true }
                 }
                 if !channel.files.isEmpty {
-                    NavigationLink {
-                        WorkHistory(reuse: reuse, open: open, close: close)
-                    } label: {
-                        Label("Find files in results", systemImage: "doc")
+                    NavigationLink("Find files") { WorkHistory(reuse: reuse, open: open, close: close) }
+                }
+                if !store.tour && !store.sourceTour {
+                    NavigationLink("From Calendar") { CalendarImport(channelID: channel.id) }
+                    NavigationLink("Reuse a brief") {
+                        ReuseBrief(channelID: channel.id, owner: store.state.owner, close: close)
+                            .deferReminderNavigation(while: true)
                     }
                 }
             }
-        }
-    }
-
-    @ViewBuilder private var channelOptions: some View {
-        NavigationLink {
-            ProactiveUpdatesSettings(channelID: channel.id)
-        } label: {
-            LabeledContent(
-                "Alerts",
-                value: store.channelAlerts(for: channel.id).label(muted: channel.muteResults == true))
-        }
-        .accessibilityIdentifier("proactive-updates-link")
-        if !store.tour || github.fictional {
-            NavigationLink("Connections") { ConnectionDirectory() }
-                .accessibilityIdentifier("channel-connections")
-        }
-        NavigationLink("Memory") {
-            List { memory }.navigationTitle("Memory").navigationBarTitleDisplayMode(.inline)
-        }
-        NavigationLink("Manage") { manage }
+        }.navigationTitle("Context & memory").navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private var memory: some View {
@@ -338,57 +690,6 @@ struct ChannelPage: View {
             )
         } footer: {
             Text("Nothing is sent until you select an answer and send a message.")
-        }
-    }
-
-    private var manage: some View {
-        List {
-            if !home {
-                Button("Rename channel") {
-                    newName = channel.name
-                    rename = true
-                }
-                if channel.archived == true {
-                    Button("Restore to recent") {
-                        store.channel.archived = false
-                        store.save()
-                    }
-                } else {
-                    Button(channel.pinned ? "Unpin channel" : "Pin channel") {
-                        store.channel.pinned.toggle()
-                        store.save()
-                    }
-                    Button("Archive channel") { confirmation = .archive }
-                }
-            }
-            if !channel.turns.isEmpty && !store.tour && !store.sourceTour {
-                ShareLink(
-                    "Share transcript",
-                    item: channel.turns.map { turn in
-                        turn.prompt + "\n" + turn.workers.map(\.answer).joined(separator: "\n")
-                    }.joined(separator: "\n\n"))
-            }
-            Button("Clear channel", role: .destructive) { confirmation = .clear }
-            if !home { Button("Delete channel", role: .destructive) { confirmation = .delete } }
-            if let issue { Text(issue).font(.footnote).foregroundStyle(.secondary) }
-        }
-        .navigationTitle("Manage").navigationBarTitleDisplayMode(.inline)
-        .alert("Rename channel", isPresented: $rename) {
-            TextField("Name", text: $newName)
-            Button("Save") {
-                store.channel.name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-                store.save()
-            }.disabled(!store.state.availableName(newName, excluding: channel.id))
-            Button("Cancel", role: .cancel) {}
-        }
-        .confirmationDialog(
-            confirmation?.rawValue ?? "",
-            isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
-            titleVisibility: .visible, presenting: confirmation
-        ) { action in
-            Button(action.rawValue, role: .destructive) { perform(action) }
-        } message: { action in
-            Text(confirmationMessage(action))
         }
     }
 
@@ -427,7 +728,7 @@ struct ChannelPage: View {
             channel.snapshotJob != nil && channel.snapshotProgress?.preview == nil
             ? " The browser on your computer can still run. Stop it first or keep the job ID." : ""
         return
-            "Stop local work and erase this channel’s messages, drafts, saved workers, saved requests, evidence, notes and preferences? Data already sent to other services remains."
+            "Stop work on this iPhone and erase this channel’s messages, drafts, saved workers, shortcuts, evidence, notes and preferences? Data already sent to other services remains."
             + sync.erasureNote + browserWarning
     }
 }

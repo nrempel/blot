@@ -1,6 +1,59 @@
 import XCTest
 
+extension XCTestCase {
+    @MainActor func openChannelContext(in app: XCUIApplication) {
+        let actions = app.buttons["channel-more-menu"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 8))
+        actions.tap()
+        app.buttons["More"].tap()
+        app.buttons["Context & memory"].tap()
+        XCTAssertTrue(app.navigationBars["Context & memory"].waitForExistence(timeout: 8))
+    }
+}
+
 extension BlotUITests {
+    @MainActor func testChannelStarterOnlyFillsDraft() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+        let starter = app.buttons["Help me plan my week"]
+        for _ in 0..<4 where !starter.isHittable { app.swipeUp() }
+        keep("channel-empty", after: starter)
+        XCTAssertFalse(app.buttons["All reminders"].exists)
+        XCTAssertFalse(app.buttons["All recent"].exists)
+        starter.tap()
+        let draft = app.descendants(matching: .any)["draft"].firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "Help me plan my week")
+    }
+
+    @MainActor func testChannelFactCanBeAddedAndForgotten() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let details = app.buttons["details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 12))
+        details.tap()
+        let add = app.textFields["channel-add-fact"]
+        for _ in 0..<5 where !add.isHittable { app.swipeUp() }
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        add.typeText("I like taking the train")
+        app.buttons["Add"].tap()
+        let fact = app.buttons["I like taking the train"]
+        XCTAssertTrue(fact.waitForExistence(timeout: 8))
+        fact.swipeLeft()
+        app.buttons["Forget"].tap()
+        XCTAssertTrue(fact.waitForNonExistence(timeout: 8))
+    }
+
     @MainActor func testEmptyRemindersStartsDraft() {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -9,6 +62,8 @@ extension BlotUITests {
         app.launch()
         XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
         app.buttons["details"].tap()
+        app.buttons["channel-more-menu"].tap()
+        app.buttons["More"].tap()
         app.buttons["Reminders"].tap()
         let add = app.buttons["new-reminder"]
         XCTAssertTrue(add.waitForExistence(timeout: 8))
@@ -29,9 +84,17 @@ extension BlotUITests {
         let helper = app.buttons["describe-channel"]
         XCTAssertTrue(helper.waitForExistence(timeout: 8))
         helper.tap()
-        XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Save"].exists)
-        XCTAssertFalse(helper.exists)
+        let purpose = app.descendants(matching: .any)["channel-purpose"].firstMatch
+        XCTAssertTrue(purpose.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Save"].isEnabled)
+        purpose.tap()
+        purpose.typeText("Keep track of my reading")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(helper.waitForExistence(timeout: 8))
+        XCTAssertEqual(helper.label, "Keep track of my reading")
+        helper.tap()
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(helper.waitForExistence(timeout: 8))
     }
 
     @MainActor func testPrivateRoleSurvivesChannelCreation() {
@@ -57,8 +120,8 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
-        XCTAssertTrue(app.staticTexts["About this channel"].waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons["describe-channel"].exists)
+        XCTAssertTrue(app.buttons["describe-channel"].waitForExistence(timeout: 8))
+        openChannelContext(in: app)
         XCTAssertTrue(
             app.staticTexts["Sent to OpenAI with your messages in this channel."]
                 .waitForExistence(timeout: 8))
@@ -74,6 +137,7 @@ extension BlotUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 12))
         XCTAssertEqual(saved.label, "Track each sighting.")
         app.buttons["details"].tap()
+        openChannelContext(in: app)
         XCTAssertTrue(app.staticTexts["Private · Not sent with your messages."].waitForExistence(timeout: 8))
     }
 
@@ -125,7 +189,9 @@ extension BlotUITests {
         let details = app.buttons["details"]
         XCTAssertTrue(details.waitForExistence(timeout: 12))
         details.tap()
+        openChannelContext(in: app)
         let prepare = app.buttons["prepare"]
+        for _ in 0..<5 where !prepare.isHittable { app.swipeUp() }
         capture("07-finance", after: prepare)
         prepare.tap()
         let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
@@ -133,6 +199,7 @@ extension BlotUITests {
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         app.buttons["channels"].tap()
         let design = app.buttons["channel-Design"]
+        app.revealInReview(design)
         capture("13-channels", after: design)
         if !design.isHittable || design.frame.maxY > app.frame.maxY - 100 { app.swipeUp() }
         design.tap()
@@ -142,7 +209,9 @@ extension BlotUITests {
         XCTAssertEqual(role.label, "Keep our visual direction consistent across the app.")
         XCTAssertFalse((draft.value as? String)?.contains("studio lease") == true)
         details.tap()
-        let complete = app.buttons["Complete"]
+        let complete = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Complete "))
+            .firstMatch
+        for _ in 0..<4 where !complete.isHittable { app.swipeUp() }
         XCTAssertTrue(complete.waitForExistence(timeout: 8))
         complete.tap()
         XCTAssertTrue(complete.waitForNonExistence(timeout: 8))
@@ -160,6 +229,7 @@ extension BlotUITests {
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["channels"].tap()
         let finance = app.buttons["channel-Finance"]
+        app.revealInReview(finance)
         XCTAssertTrue(finance.waitForExistence(timeout: 8))
         for _ in 0..<4 where !finance.isHittable { app.swipeUp() }
         finance.tap()
@@ -167,11 +237,8 @@ extension BlotUITests {
         XCTAssertTrue((draft.value as? String)?.contains("studio lease") == true)
         XCTAssertTrue(details.waitForExistence(timeout: 8))
         details.tap()
-        let history = app.buttons["All results"].firstMatch
-        for _ in 0..<5 where !(history.exists && history.isHittable) { app.swipeUp() }
-        XCTAssertTrue(history.waitForExistence(timeout: 8))
-        history.tap()
         let answer = app.descendants(matching: .any).matching(identifier: "saved-answer").firstMatch
+        for _ in 0..<5 where !answer.isHittable { app.swipeUp() }
         XCTAssertTrue(answer.waitForExistence(timeout: 8))
         answer.tap()
         capture("10-version", after: app.descendants(matching: .any)["result-answer"].firstMatch)
