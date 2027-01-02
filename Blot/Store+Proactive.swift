@@ -7,19 +7,22 @@ extension Store {
     ) async throws {
         let gone = Problem("This channel changed. Go back and open Alerts again.")
         let refused = Problem("Couldn't save. Try again.")
-        func open() -> Bool {
-            state.channels.contains { $0.id == channelID && $0.archived != true }
+        func openChannel() -> Channel? {
+            state.channels.first { $0.id == channelID && $0.archived != true }
         }
-        guard open() else { throw gone }
+        guard let original = openChannel() else { throw gone }
         guard !locked, !identityMismatch, !away, !Task.isCancelled else { throw refused }
         let previous = channelAlerts(for: channelID)
         let owner = state.owner
-        if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled {
-            guard try await authorize() else {
+        if !tour, !sourceTour, updated.isEnabled, !previous.isEnabled || original.muteResults == true {
+            guard let allowed = try? await authorize() else { throw refused }
+            guard allowed else {
                 throw Problem("Allow notifications for Blot in Settings to receive alerts.")
             }
         }
-        guard owner == state.owner, open() else { throw gone }
+        guard owner == state.owner, let current = openChannel(),
+            current.alerts == original.alerts, current.muteResults == original.muteResults
+        else { throw gone }
         guard !Task.isCancelled, setChannelAlerts(updated, for: channelID, muted: muted) else {
             throw refused
         }

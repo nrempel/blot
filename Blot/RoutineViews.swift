@@ -2,6 +2,7 @@
     import SwiftUI
 
     struct ChannelRoutines: View {
+        @Environment(\.dismiss) private var dismiss
         @EnvironmentObject private var store: Store
         @State private var editing: SavedRoutine?
         @State private var creating = false
@@ -93,6 +94,7 @@
                 // Sent, or waiting in the composer: either way the conversation shows it.
                 problem = nil
                 close()
+                dismiss()
             }
         }
     }
@@ -154,7 +156,7 @@
                         }
                     }
                 }
-                .navigationTitle(routine == nil ? "New saved request" : "Saved request")
+                .navigationTitle(routine == nil ? "New request" : "Saved request")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

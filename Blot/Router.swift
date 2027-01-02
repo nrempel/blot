@@ -9,8 +9,6 @@ enum Route: Hashable {
     case worker(WorkerRoute)
     case docs(UUID)
     case channelPage(UUID, item: UUID?)
-    case reminders(UUID)
-    case savedRequests(UUID)
     case channelResults(UUID)
 
     var worker: WorkerRoute? {

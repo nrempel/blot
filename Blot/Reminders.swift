@@ -395,6 +395,7 @@ struct ReminderSheet: View {
 }
 
 struct ChannelReminders: View {
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var store: Store
     @Environment(\.scenePhase) private var phase
     @State private var editing: ChannelReminder?
@@ -487,6 +488,7 @@ struct ChannelReminders: View {
         guard canCompose else { return }
         store.draft = "Remind me "
         close()
+        dismiss()
     }
 
     private func reminder(_ row: ChannelReminder) -> some View {

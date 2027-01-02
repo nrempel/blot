@@ -2,6 +2,34 @@ import XCTest
 
 /// UI tests for routines and alerts. See the ownership table in docs/design.md.
 extension BlotUITests {
+    @MainActor func testSavedRequestEditsFromMenuAndRunsFromRow() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
+        app.buttons["details"].tap()
+        app.buttons["routines"].tap()
+        XCTAssertTrue(app.navigationBars["Saved requests"].waitForExistence(timeout: 8))
+        app.buttons["New saved request"].tap()
+        let name = app.textFields["routine-name"]
+        name.tap()
+        name.typeText("My week")
+        let request = app.descendants(matching: .any).matching(identifier: "routine-instructions").firstMatch
+        request.tap()
+        request.typeText("What is on this week?")
+        app.buttons["Save"].tap()
+        app.buttons["Edit My week"].tap()
+        XCTAssertTrue(app.navigationBars["Saved request"].waitForExistence(timeout: 8))
+        app.buttons["Cancel"].tap()
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'My week'")).firstMatch.tap()
+        // With no account, the request waits in the composer rather than being sent.
+        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
+        XCTAssertTrue(draft.waitForExistence(timeout: 8))
+        XCTAssertEqual(draft.value as? String, "What is on this week?")
+    }
+
     @MainActor func testProactiveUpdatesSettings() {
         continueAfterFailure = false
         let app = XCUIApplication()

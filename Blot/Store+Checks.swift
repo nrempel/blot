@@ -999,7 +999,7 @@ extension Store {
             guard pending(), state.selected != destination || away || (background && Self.systemBackground)
             else { return }
             guard allowed else {
-                issue = "Change alerts are unavailable. Check notification settings for Blot."
+                issue = "Alerts are unavailable. Check notification settings for Blot."
                 return
             }
             do {

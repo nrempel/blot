@@ -423,6 +423,16 @@ enum ProactiveChecks {
         assert(promptCount == 1)
         assert(store.channel.alerts == nil)
 
+        do {
+            try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
+                throw CocoaError(.userCancelled)
+            }
+            assertionFailure("Expected a permission request error")
+        } catch {
+            assert(error.localizedDescription == "Couldn't save. Try again.")
+        }
+        assert(store.channel.alerts == nil)
+
         // First enable requests permission once
         try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
             promptCount += 1
@@ -447,6 +457,19 @@ enum ProactiveChecks {
         }
         let reloaded = Store(localFolder: dir, localArchive: archive)
         assert(reloaded.channel.alerts == .whenSomethingChanges)
+
+        // Older builds could mute a channel without clearing its saved level.
+        store.channel.muteResults = true
+        do {
+            try await store.setChannelAlerts(.whenItNeedsMe, in: channelID) {
+                store.channel.alerts = .inBlotOnly
+                return true
+            }
+            assertionFailure("A change during authorization must not be overwritten")
+        } catch {
+            assert(error.localizedDescription == "This channel changed. Go back and open Alerts again.")
+        }
+        assert(store.channel.muteResults == true && store.channel.alerts == .inBlotOnly)
 
         // Turning alerts back to `.inBlotOnly` does NOT request permission and cancels
         // pending OS requests for the active owner without touching another account's requests

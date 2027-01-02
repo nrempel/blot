@@ -111,10 +111,6 @@ struct Conversation: View {
                 .navigationDestination(for: Route.self) { route in
                     switch route {
                     case .docs(let id): DocsWatchDetails(id: id)
-                    case .reminders(let id):
-                        if id == channel.id { ChannelReminders(close: closeChannelPage) }
-                    case .savedRequests(let id):
-                        if id == channel.id { ChannelRoutines(close: closeChannelPage) }
                     case .channelResults(let id):
                         if id == channel.id {
                             WorkHistory(reuse: reuseResult, open: openResult, close: closeChannelPage)

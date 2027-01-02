@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ChannelPage: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var returningToConversation = false
     @EnvironmentObject private var sync: SyncController
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var github: GitHubConnections
@@ -88,6 +90,10 @@ struct ChannelPage: View {
             }
         }
         .navigationTitle(channel.name).navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            // Popping both pages at once can reveal the sidebar in a compact split view.
+            if returningToConversation { dismiss() }
+        }
         .toolbar {
             Menu("Add to channel", systemImage: "plus") {
                 if entries.roles.isEmpty {
@@ -150,10 +156,7 @@ struct ChannelPage: View {
 
     @ViewBuilder private func lookingAfter(_ entries: ChannelPageEntries) -> some View {
         let rows = routines(entries.followUps)
-        let showReminders =
-            !store.tour && !store.sourceTour
-            && (!channel.turns.isEmpty || !entries.followUps.isEmpty)
-        if !rows.isEmpty || !entries.completed.isEmpty || showReminders || !store.sourceTour {
+        if !rows.isEmpty || !entries.completed.isEmpty || !store.sourceTour {
             Section("Coming up") {
                 ForEach(rows) { row in
                     switch row {
@@ -195,12 +198,13 @@ struct ChannelPage: View {
                         Label("Plan together", systemImage: "list.number")
                     }
                 }
-                if showReminders {
-                    NavigationLink("Reminders", value: Route.reminders(channel.id))
+                if !store.tour && !store.sourceTour {
+                    NavigationLink("Reminders") { ChannelReminders { returningToConversation = true } }
                 }
                 if !store.sourceTour {
-                    NavigationLink("Saved requests", value: Route.savedRequests(channel.id))
-                        .accessibilityIdentifier("routines")
+                    NavigationLink("Saved requests") {
+                        ChannelRoutines { returningToConversation = true }
+                    }.accessibilityIdentifier("routines")
                 }
             }
         }

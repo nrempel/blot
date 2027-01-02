@@ -47,7 +47,9 @@ You can also start writing in **General**. If the thought grows into an ongoing 
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
 
-Tap the channel title to open its page. **About this channel** shows what Blot should look after and whether it goes to OpenAI. **Coming up** shows follow-ups, checks and saved requests. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items. Expand **Channel options** for alerts, recent messages, answer sharing and the channel connection.
+Tap the channel title to open its page. In an empty channel, tap **Tell Blot a little more…** to describe what it should look after. **About this channel** shows that description and whether it goes to OpenAI. **Coming up** shows follow-ups, checks, reminders and saved requests. **Remembers** holds decisions, notes and the writing preference. **Can use** shows available connections and sources. **Results** shows the latest three items.
+
+Expand **Channel options** for **Alerts**, **Connections**, **Memory** (recent messages and answer sharing) and **Manage** (rename, pin, share the transcript, archive, clear or delete). Archiving moves the channel to **Archive** in the sidebar. Scheduled reminders continue. You can restore the channel from **Manage**.
 
 Tap a role or note to edit it in place. The entry’s menu contains **Use in replies** and **Forget**. Entries you previously kept private stay private. In **Coming up**, tap a follow-up to edit its schedule, or expand **Completed** to find past follow-ups. Copies in drafts, past messages and specialist instructions remain separate.
 
@@ -160,7 +162,7 @@ To get one private notification while working in another channel, expand a runni
 
 Keep Blot open. Tap the alert to open the worker thread, then use Back to see the whole assignment. If you already retried the task, the alert opens the original assignment. Choose **Cancel result alert** to withdraw the request before delivery.
 
-**Alerts.** Tap a channel title and open **Channel options → Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), **When something changes** (Needs you items plus finished results), or **Muted** (no notifications, and finished results stay out of Needs you). If a choice can’t be saved, Blot says “Couldn’t save. Try again.” and keeps the earlier choice and your quiet hours. Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
+**Alerts.** Tap a channel title and open **Channel options → Alerts** to pick one setting for that channel: **In Blot only** (default, no notifications), **When it needs me** (decisions, blockers, and due reminders or routines), **When something changes** (Needs you items plus finished results), or **Muted** (no channel notifications, and finished results stay out of Needs you). If a choice can’t be saved, Blot says “Couldn't save. Try again.” and keeps the earlier choice and your quiet hours. Blot asks for notification permission only when you first turn on alerts. Alert text stays fixed and private with no message content, channel names, or secrets, respects iPhone Focus, and tapping an alert opens the exact channel and item.
 
 Use **Quiet hours** to set a shared quiet window. Reminders and scheduled alerts that fall inside move to the end of the window. Some repeating reminders resume when you reopen Blot.
 
@@ -417,7 +419,7 @@ This is optional, unverified against OpenAI, and needs the API key from [Use a c
 2. On that card choose **Do this every…**, or **+ → Repeat a computer task…**. Pick a time and **Every day**, **Weekdays** or **Weekly**. Times are in your iPhone’s time zone. The sheet shows the limit and what happens. Press **Start**.
 3. The job appears under the conversation with one status word, its schedule and the next run.
 
-Its finished runs also appear under **Recent runs** in **Coming up → Saved requests**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
+Its finished runs also appear under **Recent runs** in **Coming up → Reminders**. Starting a job turns on alerts for changes in a channel where you haven’t chosen an alert setting; a setting you chose is left alone.
 
 OpenAI starts each run, whether or not Blot is open. Blot finds out when you open it, when you choose **Check now**, or when iOS grants a background refresh. Alerts can be late for that reason.
 
@@ -473,7 +475,7 @@ For a due follow-up, choose **… → Prepare** to open an editable draft in its
 - In the channel page, choose **+ → From Calendar** to review titles, start times and available end times from the next seven days in one calendar. Blot saves local copies and leaves Calendar unchanged.
 - Tap **Prepare** to draft a question about one follow-up. The brief groups open items under **Overdue**, **Next 24 hours** and **Later**.
 - For a short plan, open **Plan together**. When several items are overdue or due within 24 hours, tap **Select due follow-ups**. Adjust individual choices, then choose **Prepare draft**. Blot copies the selected text and dates into an editable draft, including private items you selected. Check it before sending.
-- Expand a completed request to set a one-time, daily or weekly reminder. Open **Reminders** under the channel title to check the next alert, change its time or remove it.
+- Expand a completed request to set a one-time, daily or weekly reminder. Open **Coming up → Reminders** under the channel title to check the next alert, change its time or remove it. With an empty composer, tap **+** there to start a draft with “Remind me ”. Nothing is sent or scheduled yet.
 
 **Revisit a result.** After one worker finishes, type “Do this every day” or “Do this every Friday” in the channel and tap the bell that replaces Send. Blot suggests 9 AM in your current time zone. Read the instructions, including corrections, and expand **Last answer** to check the sample. Choose **Once**, **Daily** or **Weekly** and check the next alert before confirming. Under **Routine**, the proposal lists the source, scope, destination, next run, what will interrupt you and what still needs a tap. Blot can’t run model work while you’re away, so the only option is **Remind me to run this**. A repeating reminder arrives even if nothing changed. It won’t run a worker. Closing leaves your message in place. An updated reminder replaces the existing one for that request. The bell keeps the version you reviewed, including corrections through that answer. Later edits to the thread won’t change those instructions.
 
