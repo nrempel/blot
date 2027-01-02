@@ -2968,6 +2968,12 @@ Compared Settings, Advanced, custom setup, Linear setup, pre-browser consent and
 
 The signed XCUITests passed on iOS 26.5 and 27.0. They checked the shared setup sheet before and after saving a test key against the local server, then removed the key. Portable tests, project checks and strict lint passed. No live provider sign-in, new grant, hosted task, physical device or VoiceOver check.
 
+## What adding a custom server enables
+
+**Simulator-only.** **Add a server** now explains that connecting lets you see the server’s read-only tools. The sheet identifies unreviewed servers and the chat limitation. Only a saved API key brings up the separate approval for computer tasks.
+
+Compared both key states on an iPhone SE (3rd generation), iOS 26.5, in light mode at default size and dark mode at the largest accessibility size. The saved-key state used a fixture. At the largest size, **Next** could lose focus when the account name was offscreen. Keeping both fields in one row at their full height fixed that and kept the optional label readable. Verified typing, **Done** and scrolling to **Continue** without pressing it. No live discovery, sign-in, grant, physical device or spoken VoiceOver check.
+
 ## Readable server setup fields
 
 **Simulator-only.** Reproduced the small, dim placeholders on iPhone 17 Simulators running iOS 26.5 and 27.0. Compared **Add a server** and a fictional **Linear** setup before and after in light mode at default size and dark mode at the largest accessibility size. Both labels stay visible as you type. The examples scale with text size and the example URL wraps in full.
@@ -3084,6 +3090,8 @@ No new bugs. Still present, with this revision’s evidence under `.build/pass7/
 Still unverified: everything listed under the earlier passes, plus notification delivery for computer tasks, a real token refresh, and archive write faults in the running app.
 
 ## Conversation product pass — Simulator-only
+
+**Second Send and answer actions · Simulator-only.** On iPhone SE (3rd generation, iOS 26.5), the original reply now finishes even when the next answer arrives first. The controlled server required both questions and the available reply text. Both completed answers survived relaunch. Checked the two-line draft with the keyboard up, explicit Stop with draft recovery, targeted steering, two parallel workers and usage-limit recovery without replay. All five More commands fit above the keyboard and the arrow beside the menu opens the thread. On iPhone 17, checked the conversation and menus in light, dark and the largest accessibility text, where menus scroll. Checked excluding an unfinished exchange in Memory. Physical iPhone and live plan streaming remain unverified.
 
 On the iPhone 17 Simulator, checked the single Channels button, General and new-channel starters, answer menu and More, Working and Stopped rows, lost-access choices and Settings after switching channels. Reviewed fictional tour and local test-server screens in light mode, dark mode and at the largest accessibility text size. Long menus and transcripts can require scrolling at that size.
 

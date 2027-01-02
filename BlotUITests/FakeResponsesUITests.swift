@@ -235,6 +235,9 @@ final class FakeResponsesUITests: XCTestCase {
         try await fixture("streamed-answer", action: "__release/finish")
         let menu = app.buttons["answer-menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 12))
+        let open = app.buttons["open-answer"]
+        XCTAssertTrue(open.isHittable)
+        capture("answer-standalone", in: app)
         menu.tap()
         let more = app.buttons["More"]
         XCTAssertTrue(more.waitForExistence(timeout: 5))
@@ -244,8 +247,15 @@ final class FakeResponsesUITests: XCTestCase {
         capture("answer-actions", in: app)
         more.tap()
         XCTAssertTrue(app.buttons["move-conversation"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Edit a copy"].exists)
+        for command in ["keep-updated", "Make a follow-up", "Edit a copy", "Delete"] {
+            XCTAssertTrue(app.buttons[command].exists, command)
+        }
+        XCTAssertEqual(
+            app.buttons.matching(NSPredicate(format: "label == %@", "Open on its own page")).count, 1)
         capture("more-actions", in: app)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.13)).tap()
+        open.tap()
+        XCTAssertTrue(app.buttons["How this was made"].waitForExistence(timeout: 8))
         try await fixture("streamed-answer", action: "__reset")
     }
 
@@ -310,6 +320,33 @@ final class FakeResponsesUITests: XCTestCase {
         capture("steer-worker", in: app)
     }
 
+    @MainActor func testRecentContextWhileWriting() async throws {
+        try await fixture("second-message", action: "__reset")
+        let app = try launch("second-message")
+        send("Describe the tide table", in: app)
+        XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).waitForExistence(timeout: 8))
+        app.buttons["details"].firstMatch.tap()
+        tap(app.buttons["Channel options"], in: app)
+        tap(app.buttons["Memory"], in: app)
+        let context = app.buttons["Review recent context"]
+        XCTAssertTrue(context.waitForExistence(timeout: 5))
+        capture("channel-memory", in: app)
+        context.tap()
+        XCTAssertTrue(app.navigationBars["Recent context"].waitForExistence(timeout: 5))
+        let exchange = app.switches["Describe the tide table"].firstMatch
+        tap(app.buttons["Review exchange"], in: app)
+        let partial = labelled("First answer started.", in: app.staticTexts)
+        if !partial.exists || !partial.isHittable { app.swipeUp() }
+        XCTAssertTrue(partial.exists)
+        capture("recent-context", in: app)
+        if !exchange.exists || !exchange.isHittable { app.swipeDown(velocity: .slow) }
+        XCTAssertTrue(exchange.exists)
+        let control = exchange.switches.firstMatch
+        tap(control.exists ? control : exchange, in: app)
+        XCTAssertEqual(exchange.value as? String, "0")
+        try await fixture("second-message", action: "__release/finish")
+    }
+
     @MainActor func testSecondMessageSendsWhileAnswerIsWritten() async throws {
         try await fixture("second-message", action: "__reset")
         let app = try launch("second-message")
@@ -319,6 +356,7 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertTrue(app.buttons["working-stop"].exists)
 
         type("Also keep it to one line", in: draft(app))
+        XCTAssertEqual(draft(app).value as? String, "Also keep it to one line")
         let key = app.buttons["send"]
         XCTAssertTrue(key.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["composer-stop"].exists)
@@ -328,20 +366,24 @@ final class FakeResponsesUITests: XCTestCase {
         let answer = labelled("Second answer used both messages.", in: app.staticTexts)
         XCTAssertTrue(answer.waitForExistence(timeout: 12))
         XCTAssertEqual(draft(app).value as? String, "")
+        XCTAssertTrue(app.buttons["working-stop"].exists)
+        XCTAssertFalse(status(", Stopped,", in: app).exists)
         capture("second-message", in: app)
-
-        // A relaunch shows what was saved: one copy of each message, the partial
-        // first answer and a second answer that was given both.
+        // Finish the first stream only after the second answer has arrived.
+        try await fixture("second-message", action: "__release/finish")
+        let first = labelled("First answer was not stopped.", in: app.staticTexts)
+        XCTAssertTrue(first.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["working-stop"].waitForNonExistence(timeout: 8))
         app.terminate()
         app.launch()
         XCTAssertTrue(answer.waitForExistence(timeout: 12))
         XCTAssertTrue(labelled("First answer started.", in: app.staticTexts).exists)
-        XCTAssertFalse(labelled("First answer was not stopped.", in: app.staticTexts).exists)
+        XCTAssertTrue(first.exists)
         for prompt in ["Describe the tide table", "Also keep it to one line"] {
             let sent = app.staticTexts.matching(NSPredicate(format: "label == %@", prompt))
             XCTAssertEqual(sent.count, 1, prompt)
         }
-        XCTAssertTrue(status(", Stopped,", in: app).exists)
+        XCTAssertFalse(status(", Stopped,", in: app).exists)
         XCTAssertFalse(app.buttons["working-stop"].exists)
         XCTAssertEqual(draft(app).value as? String, "")
         capture("second-message-restored", in: app)

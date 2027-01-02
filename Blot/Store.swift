@@ -2006,22 +2006,13 @@ final class Store: ObservableObject {
                 return
             }
         }
-        // Commit the partial answer and new message together. Don't interrupt
-        // parallel work, targeted replies or a request with reviewed context.
-        let interrupted = review == nil && channel.target == nil ? channel.answerToInterrupt : nil
-        if let interrupted {
-            let index = channel.turns.count - 1
-            next.turns[index].workers[0].phase = .stopped
-            next.turns[index].workers[0].note = interrupted.stoppedNotice
-            next.turns[index].workers[0].updated = .now
-            next.turns[index].workers[0].voiceInterruptedContext = true
-        }
         #if os(iOS)
             if !tour { next.suggestFollowUp(now: .now, detect: BriefItem.dates) }
         #endif
         dispatch(
             assignment.workers, in: next, draftScope: scope,
-            allowSecondTool: review != nil && choices.allowSecondTool, interrupting: interrupted?.id)
+            allowSecondTool: review != nil && choices.allowSecondTool,
+            includeWriting: review == nil && channel.target == nil)
     }
 
     /// Update or clear the current channel's writing preference from channel details.
@@ -2164,7 +2155,7 @@ final class Store: ObservableObject {
 
     func dispatch(
         _ workers: [Worker], in next: Channel, review: ReplyReview? = nil, draftScope: Channel? = nil,
-        allowSecondTool: Bool = false, interrupting: UUID? = nil
+        allowSecondTool: Bool = false, includeWriting: Bool = false
     ) {
         let before = channel
         var committed = next
@@ -2182,7 +2173,6 @@ final class Store: ObservableObject {
             channel = before
             return
         }
-        if let interrupting { cancelReceiving([interrupting]) }
         cancelFileSelection()
         #if targetEnvironment(simulator)
             if ProcessInfo.processInfo.arguments.contains("--verify-session"), workers.count == 1,
@@ -2197,7 +2187,7 @@ final class Store: ObservableObject {
         for worker in workers {
             run(
                 worker, in: next, review: review, draftScope: draftScope,
-                allowSecondTool: allowSecondTool, userInitiated: true)
+                allowSecondTool: allowSecondTool, userInitiated: true, includeWriting: includeWriting)
         }
     }
 
@@ -2205,14 +2195,16 @@ final class Store: ObservableObject {
     /// so the first request can ask inline. Permission is read from the
     /// live channel before the fetch and again before the text is used.
     private func pageOpener(
-        for worker: Worker, in channel: Channel, input: [[String: String]], check: @escaping () throws -> Void
+        for worker: Worker, in channel: Channel, input: [[String: String]], history: [Worker],
+        check: @escaping () throws -> Void
     ) -> (@MainActor (String, Date) async throws -> PageOutcome)? {
         guard channel.webPages != false else { return nil }
         // Only addresses the person wrote or attached. Retrieved evidence
         // such as GitHub titles is written by other people.
         // Text left out of this request does not count either.
         let written = Set(
-            channel.context(for: worker, includingEvidence: false).filter { $0["role"] == "user" }
+            channel.context(for: worker, includingEvidence: false, history: history)
+                .filter { $0["role"] == "user" }
                 .compactMap { $0["content"] } + [worker.passage?.modelContent].compactMap { $0 })
         let texts = input.filter { $0["role"] == "user" }.compactMap { $0["content"] }.filter(
             written.contains)
@@ -2282,7 +2274,7 @@ final class Store: ObservableObject {
 
     private func run(
         _ worker: Worker, in next: Channel, review: ReplyReview?, draftScope: Channel? = nil,
-        allowSecondTool: Bool = false, userInitiated: Bool = false
+        allowSecondTool: Bool = false, userInitiated: Bool = false, includeWriting: Bool = false
     ) {
         jobs[worker.id]?.cancel()
         failures[worker.id] = nil
@@ -2302,6 +2294,9 @@ final class Store: ObservableObject {
         // when the sheet opened may be included in the reviewed request.
         let scope = (review?.snapshot ?? draftScope ?? next).requestScope(for: worker)
         let requestWorker = review?.planned ?? worker
+        // Freeze the prompt and any text already visible when Send was tapped.
+        // A reviewed request uses only the history shown in its preview.
+        let history = scope.automaticHistory(for: requestWorker, includeWriting: includeWriting)
         #if targetEnvironment(simulator)
             let otherDrafts: [DraftToSave] =
                 ProcessInfo.processInfo.arguments.contains("--verify-session")
@@ -2330,7 +2325,9 @@ final class Store: ObservableObject {
                 try review?.validate(in: state)
                 let input =
                     worker.isWebSearch
-                    ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
+                    ? []
+                    : try state.input(
+                        for: requestWorker, in: scope, reselected: review?.excerpts ?? [], history: history)
                 let characters = input.reduce(scope.preference.count) { $0 + ($1["content"]?.count ?? 0) }
                 let complex =
                     requestWorker.role != nil || allowSecondTool || worker.isWebSearch
@@ -2360,7 +2357,7 @@ final class Store: ObservableObject {
                     if let review {
                         try review.validate(in: self.state)
                     } else if !worker.isWebSearch {
-                        try self.state.checkContext(for: worker, from: scope)
+                        try self.state.checkContext(for: worker, from: scope, history: history)
                     }
                 }
                 let beforeOpen: @MainActor @Sendable (Bool) throws -> Void = {
@@ -2506,7 +2503,7 @@ final class Store: ObservableObject {
                             return calculation
                         },
                         openPage: self.pageOpener(
-                            for: worker, in: next, input: input, check: { try check() }),
+                            for: worker, in: next, input: input, history: history, check: { try check() }),
                         readData: { requested, date in
                             let query = try checks?.scoped(requested, now: checkDate) ?? requested
                             try Task.checkCancellation()

@@ -326,7 +326,9 @@ struct ChannelPage: View {
                 NavigationLink("Review recent context") { ContextReview() }
             }
         } footer: {
-            Text("Up to six earlier requests and their completed answers can go to OpenAI.")
+            Text(
+                "Up to six earlier requests and their answers can go to OpenAI, including what Blot has written so far."
+            )
         }
         Section {
             Toggle(
@@ -499,7 +501,9 @@ private struct WritingPreferenceRow: View {
 private struct ContextReview: View {
     @EnvironmentObject private var store: Store
     private var window: [Turn] {
-        store.channel.contextWindow().filter { $0.workers.contains(where: \.isConversationContext) }
+        store.channel.contextWindow().filter {
+            !store.channel.contextWorkers(in: $0, includeWriting: true).isEmpty
+        }
     }
 
     var body: some View {
@@ -513,7 +517,7 @@ private struct ContextReview: View {
                 )
             }.font(.subheadline).foregroundStyle(.secondary)
             if window.isEmpty {
-                Text("No finished answers in the last six requests.").foregroundStyle(.secondary)
+                Text("No available exchanges in the last six requests.").foregroundStyle(.secondary)
             }
             ForEach(window.reversed()) { turn in
                 Section {
@@ -524,7 +528,7 @@ private struct ContextReview: View {
                     ) {
                         Text(turn.prompt).lineLimit(3)
                     }
-                    ForEach(turn.workers.filter(\.isConversationContext)) { worker in
+                    ForEach(store.channel.contextWorkers(in: turn, includeWriting: true)) { worker in
                         DisclosureGroup(turn.workers.count == 1 ? "Review exchange" : worker.title) {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text(worker.contextRequest).textSelection(.enabled)
