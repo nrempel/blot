@@ -316,7 +316,7 @@ struct ChannelPage: View {
         if !store.tour || github.fictional {
             NavigationLink("Connection") { connections }
         }
-        if !store.testServerMode, let identity = store.accountStatus.identity {
+        if !store.tour, !store.testServerMode, let identity = store.accountStatus.identity {
             LabeledContent("ChatGPT", value: identity)
             if case .planOff = store.accountStatus {
                 Text("Signed in · Plan usage off").foregroundStyle(.secondary)
@@ -379,7 +379,8 @@ struct ChannelPage: View {
     private func perform(_ action: ChannelAction) {
         switch action {
         case .signOut:
-            guard !store.loading, store.accountStatus.identity != nil else { return }
+            guard !store.tour, !store.testServerMode, !store.loading, store.accountStatus.identity != nil
+            else { return }
             store.disconnect()
             close()
         case .archive:
