@@ -4,9 +4,144 @@ import Foundation
     import FoundationNetworking
 #endif
 
+enum ConsentProposal: Equatable {
+    case chatGPTPlan(includesWebSearch: Bool)
+    case github(channelName: String?, reconnecting: String?)
+    case webSearch(account: String, model: String, query: String)
+
+    var title: String {
+        switch self {
+        case .chatGPTPlan: "Use your ChatGPT plan?"
+        case .github(_, let login): login == nil ? "Connect GitHub" : "Reconnect GitHub"
+        case .webSearch: "Search the web?"
+        }
+    }
+
+    var whatIsSent: String {
+        switch self {
+        case .chatGPTPlan(let includesWebSearch):
+            let chat =
+                "When you send a message: your message, recent channel exchanges, writing preferences, shared brief entries and selected evidence. Signing in doesn’t send your draft."
+            return includesWebSearch
+                ? chat + " If you choose web search, only the search question is sent from your workspace."
+                : chat
+        case .github(let channel, let login):
+            let binding =
+                channel.map { " Access is used in \($0) only." }
+                ?? " Choose which channels can use this account."
+            let account =
+                login.map { " Approve with @\($0); a different account won’t replace it." }
+                ?? " Choose your account on GitHub."
+            return
+                "Blot requests read-only access to repository metadata, commits and pull requests in repositories you allow. Only evidence you select and send is shared with OpenAI; never your GitHub token."
+                + account + binding
+        case .webSearch(_, _, let query):
+            return "Only this question from your workspace:\n\n" + query
+        }
+    }
+
+    var toWhom: String {
+        switch self {
+        case .chatGPTPlan(let includesWebSearch):
+            return includesWebSearch
+                ? "OpenAI. Search queries may also go to its search providers." : "OpenAI."
+        case .github:
+            return "GitHub for approval and reads. OpenAI receives only the evidence you send."
+        case .webSearch(let account, let model, _):
+            return "OpenAI (\(account) · \(model)). Search queries may also go to its search providers."
+        }
+    }
+
+    var whoPays: String {
+        switch self {
+        case .chatGPTPlan, .webSearch: "Your eligible ChatGPT plan. No separate API charges."
+        case .github:
+            "Connecting doesn’t use your ChatGPT plan. Sending evidence to OpenAI uses your eligible plan."
+        }
+    }
+
+    var primaryAction: String {
+        if case .chatGPTPlan = self { return "Continue with ChatGPT" }
+        return "Continue"
+    }
+
+    var cancelAction: String { "Not now" }
+}
+
+struct AccountNotice: Equatable {
+    enum Kind: Equatable {
+        case keychainLocked, ineligible, limit, access, unavailable, renewalDelayed, modelCheck, planOff
+    }
+
+    let kind: Kind
+    let message: String
+    var actionTitle: String? = nil
+    var retryAfter: Date? = nil
+    var includesResetTime: Bool { kind == .limit && retryAfter != nil }
+
+    static let keychainIssue = "Couldn’t open Keychain. Unlock this iPhone and try again."
+
+    static func isKeychainIssue(_ message: String?) -> Bool {
+        switch message {
+        case keychainIssue, "Unlock Keychain and try again.", "Unlock Keychain to view accounts.",
+            "Couldn’t save credentials to Keychain.":
+            true
+        default: false
+        }
+    }
+}
+
 extension Store {
     var canSwitch: Bool { !locked && !tour && !testingDrafts && !testServerMode && !loading }
     var historyAvailable: Bool { !locked }
+
+    var accountNotice: AccountNotice? { accountNotice(at: .now) }
+
+    func accountNotice(at now: Date) -> AccountNotice? {
+        if accountStatus == .signedOut, AccountNotice.isKeychainIssue(issue) {
+            return .init(
+                kind: .keychainLocked, message: "Unlock Keychain to check your account.",
+                actionTitle: "Try again")
+        }
+        if case .planOff = accountStatus {
+            return .init(
+                kind: .planOff, message: "ChatGPT plan access is off.", actionTitle: accountStatus.action)
+        }
+        guard label != nil, !identityMismatch else { return nil }
+        if let deadline = renewalDeadline, deadline > now {
+            return .init(kind: .renewalDelayed, message: "Session renewal delayed.", retryAfter: deadline)
+        }
+        let wait = state.planRetryAfter.flatMap { $0 > now ? $0 : nil }
+        switch state.requestPause {
+        case .ineligible:
+            return .init(
+                kind: .ineligible, message: "This workspace isn’t eligible.", actionTitle: "Check access")
+        case .limit:
+            return .init(
+                kind: .limit, message: "Usage limit reached.",
+                actionTitle: wait == nil ? "Resume" : "Manage usage",
+                retryAfter: wait)
+        case .access:
+            return .init(kind: .access, message: "ChatGPT access paused.", actionTitle: "Check access")
+        case .unavailable:
+            return .init(kind: .unavailable, message: "ChatGPT plan unavailable.", actionTitle: "Resume")
+        case nil: break
+        }
+        if modelCheckIssue != nil {
+            return .init(kind: .modelCheck, message: "Couldn’t check models.", actionTitle: "Reload models")
+        }
+        return nil
+    }
+
+    func retryKeychain(
+        loadModels: @escaping (Account) async throws -> [Model] = {
+            try await Inference(account: $0).catalog()
+        }
+    ) async {
+        guard accountStatus == .signedOut, !loading else { return }
+        issue = nil
+        await loadAccount(loadModels: loadModels)
+    }
 
     func retire() -> Bool {
         dueAlertSession = UUID()
@@ -80,7 +215,10 @@ extension Store {
             loading = false
             models = []
             accountStatus = .signedOut
-            issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
+            let message = (error as? Problem)?.message
+            issue =
+                AccountNotice.isKeychainIssue(message)
+                ? AccountNotice.keychainIssue : message ?? AccountNotice.keychainIssue
         }
     }
 

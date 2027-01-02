@@ -13,7 +13,6 @@ struct Channels: View {
     let now: Date
     let openChannel: (UUID) -> Void
     let openAttention: (AttentionItem.Target) -> Void
-    let showAccounts: () -> Void
 
     var body: some View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,7 +97,7 @@ struct Channels: View {
         }
         .navigationDestination(for: Destination.self) { destination in
             switch destination {
-            case .settings: SidebarSettings(showAccounts: showAccounts)
+            case .settings: SettingsView()
             case .savedWorkers: SavedWorkers(open: openAttention)
             case .newChannel:
                 NewChannel {
@@ -181,58 +180,6 @@ struct Channels: View {
                 nil
             }
         return [local, remote].compactMap { $0 }.max()
-    }
-}
-
-private struct SidebarSettings: View {
-    @EnvironmentObject private var store: Store
-    let showAccounts: () -> Void
-
-    var body: some View {
-        List {
-            Button("ChatGPT accounts", systemImage: "person.crop.circle", action: showAccounts)
-            if !store.models.isEmpty { PlanModelMenu() }
-            NavigationLink {
-                ConnectionList()
-            } label: {
-                Label("Connections", systemImage: "link")
-            }
-            if store.label != nil {
-                Link(destination: PlanPause.usage) {
-                    Label("Manage usage", systemImage: "arrow.up.right")
-                }
-            }
-            if let computers = store.computers {
-                KeepGoingSettingsSection(computers: computers)
-            }
-        }
-        .navigationTitle("Settings")
-    }
-}
-
-private struct KeepGoingSettingsSection: View {
-    @EnvironmentObject private var store: Store
-    @ObservedObject var computers: ComputerCenter
-
-    var body: some View {
-        if computers.connected {
-            Section {
-                Toggle(
-                    "Always keep going",
-                    isOn: Binding(
-                        get: { store.state.keepGoingAutomatically },
-                        set: { store.setAlwaysKeepGoing($0) }
-                    )
-                )
-                .accessibilityIdentifier("always-keep-going")
-            } header: {
-                Text("OpenAI API key")
-            } footer: {
-                Text(
-                    "When iOS is about to stop a task you left running, finish it on OpenAI with your API key. Billed to your key, capped per run."
-                )
-            }
-        }
     }
 }
 

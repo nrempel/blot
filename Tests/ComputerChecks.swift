@@ -1221,9 +1221,9 @@ private func checkComputerLiveFindings() async {
         switch (sent.method, sent.path) {
         case ("POST", "/v1/agents/sessions"):
             // Simulate user tapping Stop on the original worker while session creation is in flight.
-            Task { @MainActor in store.stop(stopWorker) }
+            DispatchQueue.main.sync { MainActor.assumeIsolated { store.stop(stopWorker) } }
             return json(["id": "asess_stop_inflight", "status": "in_progress"])
-        case ("POST", "/v1/agents/sessions/asess_stop_inflight/cancel"):
+        case ("POST", "/v1/agents/sessions/asess_stop_inflight/events"):
             stoppedRemote = true
             return json(["id": "asess_stop_inflight", "status": "cancelled"])
         case ("DELETE", "/v1/agents/sessions/asess_stop_inflight"):
