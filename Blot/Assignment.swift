@@ -91,6 +91,7 @@ struct Assignment: View {
             if let worker = turn.ordinaryAnswer {
                 answer(worker)
                 actionsMenu
+                LivingDocumentLinks(turn: turn)
             } else {
                 taskCard
             }
