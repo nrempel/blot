@@ -147,19 +147,20 @@ final class FakeResponsesUITests: XCTestCase {
         XCTAssertLessThanOrEqual(button.frame.maxY, draft(app).frame.minY)
     }
 
+    @MainActor private func revealLatest(in app: XCUIApplication) {
+        if app.keyboards.firstMatch.exists {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+            start.press(
+                forDuration: 0.05,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        }
+        let jump = app.buttons["jump-latest"]
+        if jump.exists && jump.isHittable { jump.tap() }
+    }
+
     @MainActor func testCombinedDeviceReads() async throws {
         try await fixture("device-coverage", action: "__reset")
         let app = try launch("device-coverage", extra: ["--device-data-tour"])
-        func revealLatest() {
-            if app.keyboards.firstMatch.exists {
-                let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-                start.press(
-                    forDuration: 0.05,
-                    thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
-            }
-            let jump = app.buttons["jump-latest"]
-            if jump.exists && jump.isHittable { jump.tap() }
-        }
         func allow(_ id: String) {
             let choose = app.buttons["device-data-choose"].firstMatch
             assertAboveComposer(choose, in: app)
@@ -179,13 +180,13 @@ final class FakeResponsesUITests: XCTestCase {
         allow("field")
         let partial = status("Needs you, Calendar checked · Reminders not checked", in: app)
         XCTAssertTrue(partial.waitForExistence(timeout: 12))
-        revealLatest()
         let retry = app.buttons["check-reminders"]
+        assertAboveComposer(retry, in: app)
         XCTAssertEqual(retry.label, "Check Reminders")
         XCTAssertFalse(app.buttons["check-calendar"].exists)
         XCTAssertFalse(labelled("Track for ", in: app.buttons).exists)
         capture("device-partial", in: app)
-        tap(retry, in: app)
+        retry.tap()
         allow("errands")
         let complete = status("Ready, Calendar checked · Reminders checked", in: app)
         XCTAssertTrue(complete.waitForExistence(timeout: 12))
@@ -220,7 +221,7 @@ final class FakeResponsesUITests: XCTestCase {
             capture("device-retry-earlier", in: app)
         }
         send("Show my calendar and reminders for September 22, 2026.", in: app)
-        revealLatest()
+        revealLatest(in: app)
         let answer = app.staticTexts["Harbour shorebird survey and Return library books."]
         for _ in 0..<4 where !answer.exists { transcript.swipeDown(velocity: .slow) }
         XCTAssertTrue(answer.waitForExistence(timeout: 12))
@@ -472,10 +473,12 @@ final class FakeResponsesUITests: XCTestCase {
         capture("retry-action", in: app)
         retry.tap()
         XCTAssertTrue(app.navigationBars["Review retry"].waitForExistence(timeout: 8))
-        XCTAssertTrue(app.buttons["Read partial answer"].exists)
         let confirm = app.buttons["Retry this task"]
         XCTAssertTrue(confirm.exists)
         capture("review-retry", in: app)
+        app.revealInReview(app.buttons["Read partial answer"])
+        app.revealInReview(labelled("OpenAI receives the reviewed messages", in: app.staticTexts))
+        capture("retry-bottom", in: app)
         confirm.tap()
         XCTAssertTrue(app.staticTexts["The reviewed retry completed."].waitForExistence(timeout: 12))
     }

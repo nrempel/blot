@@ -3148,3 +3148,9 @@ The [second live review](research/product-pass-live-r2-2027-01-02.md) found a pa
 **Simulator only.** Compared a fictional local museum answer on an iPhone 17 before (`3f4635c`) and after (changes on `8f7d50d`) at default and largest accessibility text. Results previously needed scrolling at the largest size. The sentence and **Opening hours · museum.example.org ↗** now fit together in light and dark mode. A temporary local handler caught a tap and received the exact receipt URL. Live browsing and physical iPhone behavior remain unverified.
 
 `scripts/test.sh`, strict Swift formatting checks and the Simulator build for testing passed. Regression tests cover the separate preference line, inline and untrusted addresses, distinct queries, duplicate and failed reads, and saved evidence. A two-page check verifies that numbered references match each claim to its source even when the answer cites the pages in reverse order.
+
+## 2027-01-02 · ChatGPT consent and retry contrast
+
+**Simulator-only.** On an iPhone SE (3rd generation, iOS 26.5), the light **What is sent** heading rose from 3.29:1 to 8.18:1. The billing note and retry scope rose from 4.00:1 to 8.59:1. Across 12 sampled headings, notes, footers and values, minimum contrast was 8.18:1 in light and 7.67:1 in dark. With Increase Contrast on, the minimums were 15.08:1 and 10.11:1 respectively. Ratios use the WCAG relative luminance of solid text and adjacent backgrounds in default-size Simulator captures.
+
+The sign-in accessibility audit now reads the recipient in context as “Recipient: OpenAI.” The audit and interrupted-response retry through a fictional local server passed in all four configurations. Physical devices and VoiceOver audio remain unverified.

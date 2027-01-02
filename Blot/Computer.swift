@@ -693,13 +693,9 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
         return source + " · your OpenAI account"
     }
 
-    var webResult: Bool {
-        testServer != true && (taskKind == .computer || !steps.isEmpty)
-    }
-
+    // Browser activity belongs in the receipt. It cannot establish what informed the answer.
     var answerLabel: String {
-        let title = state == .ready ? "Answer" : "Partial result"
-        return webResult ? title + " · from the web" : title
+        state == .ready ? "Answer" : "Partial result"
     }
 
     init(
