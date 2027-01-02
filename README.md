@@ -19,7 +19,7 @@
 
 - **Give each responsibility a place.** Trip plans, the family calendar, email follow-ups, renewals and errands can each have their own channel, role and history.
 - **Hand off a task and keep talking.** Ask about something else, send one worker a correction, or stop the work without losing your draft.
-- **Hear about what matters.** Use routines, alerts and quiet hours to decide what Blot checks and when it should interrupt you. Pending decisions land in **Needs you**.
+- **Hear about what matters.** Use routines, alerts and quiet hours to decide what Blot checks and when it should interrupt you. If Blot can’t check for changes, it asks before setting a recurring reminder instead. Pending decisions land in **Needs you**.
 - **See where an answer came from.** Open the source links and see what Blot found, what it missed, and what it couldn’t check.
 - **Stay in charge of consequential actions.** Blot brings decisions back to you and asks for approval before acting on your behalf.
 - **Keep your workspace on your iPhone.** History and drafts stay on-device by default. Requests go directly to the providers you use. There’s no Blot server.
