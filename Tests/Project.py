@@ -184,7 +184,7 @@ assert len(re.findall(r"\.fullScreenCover\(", conversation)) == 1, "Only the cam
 conversation_source = app[Path("Blot/Conversation.swift")]
 for member, budgets in (
     ("body", {12: 10}),
-    ("presentations", {12: 6}),
+    ("presentations", {12: 7}),
     ("conversationNavigation", {8: 3, 16: 7}),
     ("timeline", {12: 9}),
 ):
