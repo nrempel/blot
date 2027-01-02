@@ -75,7 +75,7 @@ struct ReplyReview: Identifiable {
     let message: String
     let account: String
     let owner: UUID?
-    let model: String
+    let model: ModelReview
     private(set) var snapshot: Channel
     private(set) var planned: Worker
     private(set) var answerVersion: UUID?
@@ -163,7 +163,7 @@ struct DraftReview: Identifiable {
     let snapshot: Channel
     let account: String
     let owner: UUID?
-    let model: String
+    let model: ModelReview
     let excerpts: [ResultSummary]
 
     var history: [Worker] {
@@ -186,7 +186,7 @@ struct SearchConsent: Identifiable {
     let draft: ChannelDraft
     let account: String
     let owner: UUID?
-    let model: String
+    let model: ModelReview
 }
 
 struct PreferenceReview: Identifiable, Equatable {
@@ -204,6 +204,7 @@ struct PreferenceReview: Identifiable, Equatable {
     // requires reviewing the actual text and the destination channel.
     var suggestsStyle: Bool {
         guard correction.count <= 400, !correction.contains("?"),
+            WritingPreference.action(in: correction) == nil,
             !correction.contains("://"), !correction.contains("@")
         else { return false }
         let lines = correction.lowercased().split { ".!;\n".contains($0) }
@@ -266,7 +267,15 @@ final class Store: ObservableObject {
     @Published var accountStatus = AccountStatus.signedOut
     var label: String? { accountStatus.planLabel }
     @Published var models = [Model]()
-    @Published var model = ""
+    #if !os(iOS)
+        var model: String {
+            get { availableModel(in: channel)?.slug ?? "" }
+            set {
+                models =
+                    newValue.isEmpty ? [] : [Model(slug: newValue, displayName: newValue, visibility: "list")]
+            }
+        }
+    #endif
     @Published private(set) var modelCheckIssue: Problem?
     var checkingModels: Bool { loading && catalogTask != nil }
     var planReady: Bool { canRequest && !models.isEmpty && !tour && !sourceTour && !testServerMode }
@@ -535,6 +544,12 @@ final class Store: ObservableObject {
         do {
             let loaded = try disk.loadRecovering(allowNew: !recovering, lazyThreshold: 64)
             state = loaded.workspace
+            if let preferred = state.preferredModel {
+                for index in state.channels.indices where state.channels[index].selectedModel == nil {
+                    state.channels[index].selectedModel = preferred
+                }
+                state.preferredModel = nil
+            }
             recoveryReport = loaded.recovery
             if let report = loaded.recovery, report.droppedPages > 0 || report.salvagedLegacy {
                 issue = "Recovered your workspace after a storage error. A backup of the bad file was kept."
@@ -546,7 +561,7 @@ final class Store: ObservableObject {
         #if DEBUG && targetEnvironment(simulator)
             if !testServerMode && StreamFixture.enabled {
                 accountStatus = .enabled("Synthetic stream test")
-                model = "Synthetic model"
+                models = [Model(slug: "synthetic-model", displayName: "Synthetic model", visibility: "list")]
             }
         #endif
     }
@@ -840,6 +855,13 @@ final class Store: ObservableObject {
             !channel.includeSource, channel.parallelReview != true, channel.preparedFollowUps == nil,
             let latest = channel.turns.last, let sample = revisit(latest.id)
         else { return nil }
+        return RecurringRevisit(sample: sample, draft: channel.draft)
+    }
+
+    /// The fictional tour shows the routine proposal without scheduling anything.
+    var tourRoutine: RecurringRevisit? {
+        guard tour, let latest = channel.turns.last else { return nil }
+        let sample = Revisit(owner: state.owner, channel: channel.id, name: channel.name, turn: latest)
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
@@ -1893,7 +1915,6 @@ final class Store: ObservableObject {
             loading = false
             if label == nil {
                 models = []
-                model = ""
             } else if afterSignIn && state.requestPause == .access && !state.waitingToResume {
                 // A fresh grant is not evidence that the selected workspace
                 // accepts requests. Only a successful catalog read lifts this pause.
@@ -1905,7 +1926,6 @@ final class Store: ObservableObject {
             }
         } catch {
             loading = false
-            model = ""
             models = []
             accountStatus = .signedOut
             issue = (error as? Problem)?.message ?? "Couldn’t open Keychain. Unlock and reopen Blot."
@@ -1933,25 +1953,36 @@ final class Store: ObservableObject {
             return
         }
         state = next
-        if model.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
+        if models.isEmpty { loadCatalog(checkingAccess: false, loadModels: loadModels) }
     }
 
     var needsModelChoice: Bool {
-        !loading && !identityMismatch && !suspended && label != nil && model.isEmpty && !models.isEmpty
+        !loading && !identityMismatch && !suspended && label != nil && !models.isEmpty
+            && availableModel(in: channel) == nil
     }
 
-    func chooseModel(_ slug: String) {
+    private func availableModel(in channel: Channel) -> Model? {
+        guard let slug = channel.selectedModel else { return models.first }
+        return models.first { $0.slug == slug }
+    }
+
+    private func reviewModel(in channel: Channel) -> ModelReview {
+        ModelReview(selected: channel.selectedModel, catalog: channel.selectedModel == nil ? models : [])
+    }
+
+    func chooseModel(_ slug: String?) {
         guard !locked, !loading, !identityMismatch, !suspended, label != nil,
-            !slug.isEmpty, models.contains(where: { $0.slug == slug && $0.visibility == "list" })
+            !models.isEmpty,
+            slug == nil || models.contains(where: { $0.slug == slug && $0.visibility == "list" })
         else { return }
         var next = state
-        next.preferredModel = slug
+        guard let index = next.channels.firstIndex(where: { $0.id == channel.id }) else { return }
+        next.channels[index].selectedModel = slug
         guard checkpointState(next) else {
             scheduleSave()
             return
         }
         state = next
-        model = slug
     }
 
     func discover(
@@ -1983,7 +2014,6 @@ final class Store: ObservableObject {
         cancelCatalog()
         // A previous list cannot establish availability for a new grant.
         models = []
-        model = ""
         let reviewedPause = state.requestPause
         loading = true
         catalogTask = Task {
@@ -2019,11 +2049,6 @@ final class Store: ObservableObject {
                 }
                 if !suspended, label != nil, !identityMismatch {
                     models = list
-                    if let preferred = state.preferredModel {
-                        model = list.first(where: { $0.slug == preferred })?.slug ?? ""
-                    } else {
-                        model = first.slug
-                    }
                     #if targetEnvironment(simulator) || !os(iOS)
                         recordCatalogMilestone(.modelsLoaded)
                         // A restored session or a later retry cannot prove a fresh connection.
@@ -2070,14 +2095,12 @@ final class Store: ObservableObject {
         case .catalog:
             // Keep the saved choice for a later valid catalog. The last list
             // no longer establishes eligibility for a new request.
-            model = ""
             models = []
         case .pause(let reason):
             if let date = failure.planRetryAfter, date > (state.planRetryAfter ?? .distantPast) {
                 state.planRetryAfter = date
             }
             if reason == .access || reason == .ineligible {
-                model = ""
                 models = []
             }
             if reason == .ineligible {
@@ -2091,7 +2114,6 @@ final class Store: ObservableObject {
             save()
         case .login, .consent:
             waitForRenewal(until: nil)
-            model = ""
             models = []
             if failure.recovery == .consent, let identity = accountStatus.identity {
                 accountStatus = .planOff(identity)
@@ -2126,7 +2148,6 @@ final class Store: ObservableObject {
         }
         cancelCatalog()
         models = []
-        model = ""
         #if DEBUG
             if testServerMode {
                 accountStatus = .signedOut
@@ -3705,9 +3726,14 @@ final class Store: ObservableObject {
     }
 
     var canRequest: Bool {
+        canRequest(in: channel)
+    }
+
+    private func canRequest(in channel: Channel) -> Bool {
         !away
             && ((tour && !suspended)
-                || (!suspended && renewalDeadline == nil && !identityMismatch && !loading && !model.isEmpty
+                || (!suspended && renewalDeadline == nil && !identityMismatch && !loading
+                    && availableModel(in: channel) != nil
                     && label != nil))
     }
 
@@ -3716,7 +3742,9 @@ final class Store: ObservableObject {
         if tour { return nil }
         if label == nil || identityMismatch || locked { return .signedOut }
         if suspended || renewalDeadline != nil { return .planPaused }
-        if model.isEmpty || loading { return .unavailable("Choose an available ChatGPT model first.") }
+        if availableModel(in: channel) == nil || loading {
+            return .unavailable("Choose an available ChatGPT model first.")
+        }
         return nil
     }
 
@@ -3774,7 +3802,7 @@ final class Store: ObservableObject {
                 route: route, original: current, retry: false,
                 excerpts: current.references.compactMap { state.reviewed($0, in: channel.id) },
                 message: channel.reply(to: current.id),
-                account: label, owner: state.owner, model: model,
+                account: label, owner: state.owner, model: reviewModel(in: channel),
                 snapshot: (directionScope ?? channel).requestScope(for: planned), planned: planned)
         } else {
             dispatchRevision(current.id, directionScope: directionScope)
@@ -3797,7 +3825,7 @@ final class Store: ObservableObject {
         else { return }
         pendingReview = ReplyReview(
             route: route, original: worker, retry: false, excerpts: [],
-            message: message, account: label, owner: state.owner, model: model,
+            message: message, account: label, owner: state.owner, model: reviewModel(in: channel),
             snapshot: channel.requestScope(for: planned), planned: planned, continuing: true)
     }
 
@@ -3822,14 +3850,14 @@ final class Store: ObservableObject {
         pendingReview = ReplyReview(
             route: route, original: worker, retry: true, excerpts: excerpts,
             message: worker.contextRequest, account: label, owner: state.owner,
-            model: model, snapshot: channel.requestScope(for: planned), planned: planned)
+            model: reviewModel(in: channel), snapshot: channel.requestScope(for: planned), planned: planned)
     }
 
     func dismissReview() { pendingReview = nil }
 
     func refreshReplyAnswer(_ id: UUID) {
         guard let review = pendingReview, review.id == id, canRequest, label == review.account,
-            state.owner == review.owner, model == review.model,
+            state.owner == review.owner, reviewModel(in: channel) == review.model,
             let refreshed = review.refreshingAnswer(in: channel)
         else { return }
         pendingReview = refreshed
@@ -3855,7 +3883,7 @@ final class Store: ObservableObject {
             return
         }
         guard canRequest, label == review.account, state.owner == review.owner,
-            model == review.model, channel.name == review.channel,
+            reviewModel(in: channel) == review.model, channel.name == review.channel,
             let current = review.route.resolve(in: channel),
             current.generation == source.generation, current.instructions == source.instructions,
             current.answer.utf8.starts(with: pendingReview.capturedAnswer.utf8),
@@ -3922,7 +3950,7 @@ final class Store: ObservableObject {
         let snapshot = channel.passage?.timeOnlyPlan == true ? channel.withoutAutomaticContext : channel
         draftReview = DraftReview(
             snapshot: snapshot, account: label, owner: state.owner,
-            model: model, excerpts: sources)
+            model: reviewModel(in: channel), excerpts: sources)
     }
 
     func dismissDraftReview() { draftReview = nil }
@@ -3931,7 +3959,7 @@ final class Store: ObservableObject {
         guard let review = draftReview, review.id == id else { return }
         draftReview = nil
         guard canReviewDraft, review.matches(channel), label == review.account,
-            state.owner == review.owner, model == review.model
+            state.owner == review.owner, reviewModel(in: channel) == review.model
         else {
             issue = "The draft or account changed. Review it again. Nothing was sent."
             return
@@ -3954,7 +3982,8 @@ final class Store: ObservableObject {
         guard searchEnabled, canReviewDraft, direction == nil, let draft = channel.movableDraft,
             let label, channel.preparedFollowUps == nil
         else { return nil }
-        return SearchConsent(draft: draft, account: label, owner: state.owner, model: model)
+        return SearchConsent(
+            draft: draft, account: label, owner: state.owner, model: reviewModel(in: channel))
     }
 
     func search(_ consent: SearchConsent) {
@@ -3986,7 +4015,8 @@ final class Store: ObservableObject {
         guard canDirectDraft, let draft = channel.movableDraft, let label, preserveBeforeReview()
         else { return }
         let review = DraftReview(
-            snapshot: channel, account: label, owner: state.owner, model: model, excerpts: [])
+            snapshot: channel, account: label, owner: state.owner, model: reviewModel(in: channel),
+            excerpts: [])
         direction = DraftDirection(
             draft: draft, review: review, options: channel.runningTasks, questions: questions)
     }
@@ -4013,7 +4043,7 @@ final class Store: ObservableObject {
         guard canReviewDraft, choice.draft == channel.movableDraft, choice.review.owner == state.owner,
             choice.review.matches(channel),
             choice.review.snapshot.preparedFollowUps == channel.preparedFollowUps,
-            choice.review.account == label, choice.review.model == model
+            choice.review.account == label, choice.review.model == reviewModel(in: channel)
         else {
             issue = "The draft or account changed. Check your message again. Nothing was sent."
             return nil
@@ -4171,7 +4201,7 @@ final class Store: ObservableObject {
     }
 
     func preferenceReview(_ route: WorkerRoute) -> PreferenceReview? {
-        guard !locked, !tour, !sourceTour, !identityMismatch, state.selected == route.channel,
+        guard !locked, !sourceTour, !identityMismatch, state.selected == route.channel,
             channel.archived != true, let worker = route.resolve(in: channel),
             !worker.isolatesContext, worker.phase == .finished, !worker.answer.isEmpty,
             let correction = worker.latestCorrection,
@@ -4191,6 +4221,7 @@ final class Store: ObservableObject {
             let current = preferenceReview(review.route),
             let index = state.channels.firstIndex(where: { $0.id == review.route.channel })
         else { throw Problem("Check the correction and reopen the channel.") }
+        if !undo, WritingPreference.action(in: value) != nil { throw Problem(WritingPreference.rejected) }
         let expected = PreferenceReview(
             route: review.route, generation: review.generation, owner: review.owner,
             identity: review.identity, name: review.name, correction: review.correction,
@@ -4201,6 +4232,27 @@ final class Store: ObservableObject {
         var next = state
         next.channels[index].setPreference(
             undo ? review.previous : value, from: undo ? review.source : review.route.turn)
+        guard checkpointState(next) else {
+            scheduleSave()
+            throw Problem("Couldn’t save the preference. Check available storage.")
+        }
+        state = next
+    }
+
+    /// Update or clear the current channel's writing preference from channel details.
+    /// Applies the same action-request guard as `changePreference(_:text:undo:)`.
+    func setChannelPreference(_ text: String) throws {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !locked, !away, !sourceTour, !identityMismatch,
+            value.isEmpty || channel.archived != true,
+            let index = state.channels.firstIndex(where: { $0.id == state.selected })
+        else { throw Problem("Reopen the channel to update its writing preference.") }
+        if !value.isEmpty, WritingPreference.action(in: value) != nil {
+            throw Problem(WritingPreference.rejected)
+        }
+        guard value != channel.preference else { return }
+        var next = state
+        next.channels[index].setPreference(value)
         guard checkpointState(next) else {
             scheduleSave()
             throw Problem("Couldn’t save the preference. Check available storage.")
@@ -4262,13 +4314,15 @@ final class Store: ObservableObject {
     }
 
     func specialistRequest(_ profile: Specialist, in home: SpecialistHome) -> SpecialistRequest? {
-        guard !locked, !tour, !sourceTour, canRequest, !readingFile, fileSelection == nil,
+        guard !locked, !tour, !sourceTour, !readingFile, fileSelection == nil,
             pendingReview == nil, draftReview == nil, direction == nil, let label,
-            let original = home.resolve(in: state), original.specialists?.contains(profile) == true,
+            let original = home.resolve(in: state), canRequest(in: original),
+            original.specialists?.contains(profile) == true,
             let draft = original.specialistDrafts?[profile.id],
             !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
-        return SpecialistRequest(home: home, profile: profile, message: draft, account: label, model: model)
+        return SpecialistRequest(
+            home: home, profile: profile, message: draft, account: label, model: reviewModel(in: original))
     }
 
     func startSpecialist(_ request: SpecialistRequest) throws -> WorkerRoute {
@@ -4281,7 +4335,6 @@ final class Store: ObservableObject {
         }
         ensureChannelLoaded(home.channel)
         var worker = Worker(title: profile.name, specialist: profile, instructions: [request.message])
-        worker.requestModel = model
         worker.requestWithheld = true
         let turn = Turn(prompt: request.message, omitFromContext: true, workers: [worker])
         var next = state
@@ -4309,7 +4362,6 @@ final class Store: ObservableObject {
             for i in committed.turns.indices {
                 for j in committed.turns[i].workers.indices
                 where generations.contains(committed.turns[i].workers[j].generation) {
-                    committed.turns[i].workers[j].requestModel = model
                     committed.turns[i].workers[j].requestWithheld = true
                 }
             }
@@ -4331,12 +4383,15 @@ final class Store: ObservableObject {
         #endif
         cancelAttemptOptions(for: Set(workers.map(\.id)))
         for worker in workers {
-            run(worker, in: draftScope ?? next, review: review, allowSecondTool: allowSecondTool)
+            run(
+                worker, in: next, review: review, draftScope: draftScope, allowSecondTool: allowSecondTool)
         }
     }
 
-    private func run(_ worker: Worker, in next: Channel, review: ReplyReview?, allowSecondTool: Bool = false)
-    {
+    private func run(
+        _ worker: Worker, in next: Channel, review: ReplyReview?, draftScope: Channel? = nil,
+        allowSecondTool: Bool = false
+    ) {
         jobs[worker.id]?.cancel()
         failures[worker.id] = nil
         #if DEBUG
@@ -4349,10 +4404,10 @@ final class Store: ObservableObject {
                 return
             }
         #endif
-        let selectedModel = model
+        let catalog = models
         // Keep late output in local revision history. Only the text available
         // when the sheet opened may be included in the reviewed request.
-        let scope = (review?.snapshot ?? next).requestScope(for: worker)
+        let scope = (review?.snapshot ?? draftScope ?? next).requestScope(for: worker)
         let requestWorker = review?.planned ?? worker
         #if targetEnvironment(simulator)
             let otherDrafts: [DraftToSave] =
@@ -4382,6 +4437,17 @@ final class Store: ObservableObject {
                 let input =
                     worker.isWebSearch
                     ? [] : try state.input(for: requestWorker, in: scope, reselected: review?.excerpts ?? [])
+                let characters = input.reduce(scope.preference.count) { $0 + ($1["content"]?.count ?? 0) }
+                let complex =
+                    requestWorker.role != nil || allowSecondTool || worker.isWebSearch
+                    || requestWorker.repo != nil
+                    || !requestWorker.evidence.isEmpty || requestWorker.instructions.count > 1
+                guard
+                    let choice = AutoModelPolicy.choose(
+                        from: catalog, selected: next.selectedModel, characters: characters,
+                        isComplex: complex)
+                else { throw Problem("No eligible model is selected for this channel.", recovery: .catalog) }
+                let selectedModel = choice.model.slug
                 #if DEBUG
                     change {
                         $0.note = self.testServerMode ? "Waiting for test server" : "Waiting for ChatGPT"
@@ -4402,7 +4468,8 @@ final class Store: ObservableObject {
                         try self.state.checkContext(for: worker, from: scope)
                     }
                 }
-                let beforeOpen: @MainActor @Sendable () throws -> Void = { [weak self] in
+                let beforeOpen: @MainActor @Sendable (Bool) throws -> Void = {
+                    [weak self] effortUnsupported in
                     guard let self else { throw CancellationError() }
                     try Task.checkCancellation()
                     try check()
@@ -4424,6 +4491,10 @@ final class Store: ObservableObject {
                                     current.readings?[index].followUpWithheld = nil
                                 } else {
                                     current.requestWithheld = nil
+                                    current.requestModel = choice.model.displayName
+                                    current.requestEffort = effortUnsupported ? nil : choice.effort
+                                    current.effortUnsupported = effortUnsupported ? true : nil
+                                    current.autoModelFallback = choice.fellBackToDefault ? true : nil
                                 }
                             })
                     else { throw CancellationError() }
@@ -4443,17 +4514,18 @@ final class Store: ObservableObject {
                     if let testServer {
                         inference = Inference(
                             testServer: testServer, check: check, allowSecondTool: allowSecondTool,
+                            effort: choice.effort,
                             beforeOpen: beforeOpen)
                     } else {
                         guard !testServerMode else { throw Problem.invalid }
                         inference = Inference(
                             account: CheckedGrant(account: plan, check: check),
-                            allowSecondTool: allowSecondTool, beforeOpen: beforeOpen)
+                            allowSecondTool: allowSecondTool, effort: choice.effort, beforeOpen: beforeOpen)
                     }
                 #else
                     inference = Inference(
                         account: CheckedGrant(account: plan, check: check),
-                        allowSecondTool: allowSecondTool, beforeOpen: beforeOpen)
+                        allowSecondTool: allowSecondTool, effort: choice.effort, beforeOpen: beforeOpen)
                 #endif
                 inference.mayRetryStream = { [weak self] in self?.away == false }
                 if worker.isWebSearch {
@@ -4750,6 +4822,32 @@ final class Store: ObservableObject {
                             ResultSummary(origin: source, turn: turn, worker: worker, local: false).link)
                     }
                 }
+                return plan
+            }
+            if ProcessInfo.processInfo.arguments.contains("--routine-tour") {
+                let ask = "What changed in Studio this week?"
+                let worker = Worker(
+                    title: "Weekly changes",
+                    instructions: [ask, "Only show changes customers can see. Put the screenshots first."],
+                    phase: .finished,
+                    answer: "Screenshots: the new checkout sheet and the calmer empty state.\n\n"
+                        + "• Checkout confirms the plan before payment.\n• Empty channels suggest a first question."
+                )
+                var routine = Channel(name: "Studio")
+                routine.turns = [Turn(prompt: ask, workers: [worker])]
+                routine.draft = "Do this every Friday. Only bother me if something changed."
+                let now = Date.now
+                let week = DateInterval(start: now.addingTimeInterval(-14 * 86_400), duration: 7 * 86_400)
+                routine.commitChecks = [
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: DateInterval(start: week.end, end: now),
+                        result: .failed, date: now),
+                    CommitCheck(
+                        id: UUID(), repo: "example/studio", window: week, result: .unchanged, date: week.end),
+                ]
+                var plan = Workspace()
+                plan.channels.append(routine)
+                plan.open(routine.id)
                 return plan
             }
             if ProcessInfo.processInfo.arguments.contains("--brief-tour") {

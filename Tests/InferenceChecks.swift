@@ -30,7 +30,9 @@ struct InferenceChecks {
     }
 
     @MainActor static func run() async throws {
-        let service = Inference(account: GrantFixture())
+        checkAutoModel()
+        try await checkEffortRejection()
+        let service = Inference(account: GrantFixture(), effort: .low)
         let models = try await service.catalog { request in
             assert(request.url?.absoluteString == "https://api.openai.com/v1/models")
             assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-1")
@@ -93,6 +95,7 @@ struct InferenceChecks {
                 assert(request.value(forHTTPHeaderField: "Authorization") == "Bearer fictional-\(requests+1)")
                 let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
                 assert(body["model"] as? String == "chosen")
+                assert((body["reasoning"] as? [String: String])?["effort"] == "low")
                 assert(body["stream"] as? Bool == true && body["store"] as? Bool == false)
                 assert(body["background"] == nil && body["previous_response_id"] == nil)
                 let tools = body["tools"] as! [[String: Any]]
@@ -308,6 +311,117 @@ struct InferenceChecks {
 }
 
 extension InferenceChecks {
+    static let reasoningDenial =
+        #"{"error":{"code":"subscription_sharing_unsupported_capability","param":"reasoning.effort"}}"#
+
+    @MainActor static func checkEffortRejection() async throws {
+        let service = Inference(account: GrantFixture(), effort: .low)
+        let tool =
+            #"data: {"type":"response.completed","response":{"output":[{"type":"function_call","namespace":"blot","name":"utc_now","arguments":"{}","call_id":"clock"}]}}"#
+        for (responses, requests, readings) in [
+            ([(400, reasoningDenial), (400, reasoningDenial)], 2, 0),
+            ([(400, #"{"error":{"param":"tools"}}"#)], 1, 0),
+            (
+                [(400, #"{"error":{"param":"tools","message":"Tools are unavailable with 'reasoning'."}}"#)],
+                1, 0
+            ),
+            ([(400, #"{"error":{"message":"This model requires reasoning to use tools."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Tools are unavailable with 'reasoning'."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Unexpected conflict with reasoning.effort."}}"#)], 1, 0),
+            ([(400, #"{"error":{"message":"Unsupported parameter: reasoning_config."}}"#)], 1, 0),
+            (
+                [
+                    (400, #"{"error":{"message":"Parameter 'reasoning.effort' is not supported."}}"#),
+                    (400, reasoningDenial),
+                ], 2, 0
+            ),
+            (
+                [
+                    (400, #"{"error":{"message":"The 'reasoning.effort' parameter is not supported."}}"#),
+                    (400, reasoningDenial),
+                ], 2, 0
+            ),
+            ([(200, tool), (400, reasoningDenial)], 2, 1),
+        ] {
+            var opened = 0
+            var performed = 0
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                        let response = responses[opened]
+                        opened += 1
+                        assert((body["reasoning"] != nil) == (opened == 1 || readings == 1))
+                        return feed(request, [response.1], status: response.0)
+                    },
+                    performTool: { _, _ in
+                        performed += 1
+                        return nil
+                    }, deliver: { _ in fatalError("Unexpected text") })
+                fatalError("Accepted a rejected request")
+            } catch let problem as Problem {
+                assert(problem.diagnostic?.status == 400 && opened == requests && performed == readings)
+            }
+        }
+        var requests = 0
+        _ = try await service.lookup(model: "Fixture", question: "Check") { request in
+            requests += 1
+            let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+            assert((body["reasoning"] != nil) == (requests == 1))
+            return requests == 1
+                ? feed(
+                    request, [#"{"error":{"message":"Unsupported parameter: 'reasoning'."}}"#], status: 400)
+                : feed(request, [webEvent])
+        }
+        assert(requests == 2)
+        print(
+            "Reasoning rejection by parameter or message retries once, not for other errors or after a tool")
+    }
+
+    static func checkAutoModel() {
+        let first = Model(slug: "gpt-x", displayName: "GPT-x", visibility: "list")
+        let fast = Model(slug: "gpt-x-mini", displayName: "GPT-x mini", visibility: "list")
+        let catalog = [first, fast]
+        for (characters, complex, model, effort) in [
+            (0, false, fast, ReasoningEffort.low),
+            (1_999, false, fast, .low),
+            (2_000, false, first, .medium),
+            (7_999, false, first, .medium),
+            (8_000, false, first, .high),
+            (35, true, first, .high),
+        ] {
+            let choice = AutoModelPolicy.choose(
+                from: catalog, selected: nil, characters: characters, isComplex: complex)
+            assert(
+                choice?.model.slug == model.slug && choice?.effort == effort
+                    && choice?.fellBackToDefault == false)
+        }
+        let quickFallback = AutoModelPolicy.choose(
+            from: [first], selected: nil, characters: 30, isComplex: false)
+        let complexFallback = AutoModelPolicy.choose(
+            from: [fast], selected: nil, characters: 30, isComplex: true)
+        assert(quickFallback?.model.slug == first.slug && quickFallback?.fellBackToDefault == true)
+        assert(complexFallback?.model.slug == fast.slug && complexFallback?.fellBackToDefault == true)
+        let manual = AutoModelPolicy.choose(
+            from: catalog, selected: fast.slug, characters: 30, isComplex: true)
+        assert(manual?.model.slug == fast.slug && manual?.effort == nil && manual?.fellBackToDefault == false)
+        assert(AutoModelPolicy.choose(from: [], selected: nil, characters: 0, isComplex: false) == nil)
+        assert(
+            AutoModelPolicy.choose(from: catalog, selected: "missing", characters: 0, isComplex: false) == nil
+        )
+        assert(ModelReceipt.text(model: nil, effort: nil, fallback: nil, answered: false) == nil)
+        assert(
+            ModelReceipt.text(model: "GPT-x", effort: .low, fallback: nil, answered: true)
+                == "Answered with GPT-x · low effort")
+        assert(
+            ModelReceipt.text(
+                model: quickFallback?.model.displayName, effort: quickFallback?.effort,
+                fallback: quickFallback?.fellBackToDefault, answered: true)
+                == "Answered with GPT-x · low effort (Auto used the discovered default)")
+        print("Auto policy thresholds, tier fallback, manual choice and receipt text passed")
+    }
+
     @MainActor private static func checkStreamRecovery(call: String, delta: String, done: String) async throws
     {
         let lost = Problem.StreamInterruption.lost.problem
@@ -478,6 +592,32 @@ extension InferenceChecks {
         let more = #"data: {"type":"response.output_text.delta","delta":" two"}"#
         let failure =
             #"data: {"type":"response.failed","response":{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}}"#
+        for retryAfter in [nil, "120"] as [String?] {
+            let before = Date()
+            do {
+                try await service.stream(
+                    model: "Fixture", input: [], preference: "",
+                    open: { request in
+                        let (lines, _, close) = feed(
+                            request, [#"{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}"#])
+                        let response = HTTPURLResponse(
+                            url: request.url!, statusCode: 429, httpVersion: nil,
+                            headerFields: retryAfter.map { ["Retry-After": $0] })!
+                        return (lines, response, close)
+                    }, deliver: { _ in fatalError("Limit response returned text") })
+                fatalError("Limit response did not pause requests")
+            } catch let problem as Problem {
+                assert(problem.recovery == .pause(.limit))
+                assert(problem.diagnostic?.code == "subscription_sharing_usage_limit_exceeded")
+                if retryAfter == nil {
+                    assert(problem.planRetryAfter == nil)
+                } else {
+                    assert(
+                        (before.addingTimeInterval(120)...Date().addingTimeInterval(120))
+                            .contains(problem.planRetryAfter!))
+                }
+            }
+        }
         for (status, events, recovery, expected, deny) in [
             (401, ["{\"detail\":\"private"], Problem.Recovery.pause(.access), "", false),
             (403, [], .none, "", false),
@@ -569,10 +709,12 @@ extension InferenceChecks {
                 _ = try WebAnswer(completion: webEvent.replacingOccurrences(of: needle, with: replacement))
             }
         }
-        let service = Inference(account: GrantFixture())
+        let service = Inference(account: GrantFixture(), effort: .high)
         do {
             _ = try await service.lookup(model: "Current", question: "Check") { request in
-                feed(
+                let body = try JSONSerialization.jsonObject(with: request.httpBody!) as! [String: Any]
+                assert((body["reasoning"] as? [String: String])?["effort"] == "high")
+                return feed(
                     request,
                     [
                         #"data: {"type":"response.created","response":{"id":"original"}}"#,
@@ -684,7 +826,7 @@ extension InferenceChecks {
 // Test executable only. Exercise the production request builder without credentials.
 extension Inference {
     func lookup(model: String, question: String) async throws -> WebAnswer {
-        try await Inference(account: GrantFixture(), beforeOpen: beforeOpen).lookup(
+        try await Inference(account: GrantFixture(), effort: effort, beforeOpen: beforeOpen).lookup(
             model: model, question: question
         ) { request in
             let data = request.httpBody!

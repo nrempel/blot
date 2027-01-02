@@ -214,7 +214,7 @@ struct ReminderSheet: View {
                             "The reminder keeps these instructions even if you revise the answer later. Open it to choose fresh sources. Nothing runs automatically."
                         )
                         .font(.subheadline).foregroundStyle(.secondary)
-                    } else if version != nil {
+                    } else if version != nil, !previewOnly {
                         Text(
                             "This version is unavailable. Check the original request or remove the reminder.")
                     } else {
@@ -224,6 +224,9 @@ struct ReminderSheet: View {
                         )
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
+                }
+                if let proposal {
+                    routine(proposal)
                 }
                 Section {
                     Picker("Repeat", selection: $frequency) {
@@ -278,7 +281,7 @@ struct ReminderSheet: View {
                     if previewOnly {
                         Text("Tour preview. Reminders are off.").accessibilityIdentifier("preview-only")
                     } else {
-                        Button(existing == nil ? "Set reminder" : "Update reminder") {
+                        Button(label) {
                             saving = true
                             Task { await schedule() }
                         }.disabled(loading || saving || !canSchedule || trigger.nextTriggerDate() == nil)
@@ -330,6 +333,44 @@ struct ReminderSheet: View {
                 }
             }
         }
+    }
+
+    private var label: String {
+        if existing != nil { return "Update reminder" }
+        return proposal == nil ? "Set reminder" : "Remind me to run this"
+    }
+
+    private func routine(_ proposal: RecurringRevisit) -> some View {
+        let summary = RoutineSummary(
+            channel: channel, repo: proposal.sample.options.first?.repo, draft: proposal.draft,
+            frequency: frequency)
+        return Section {
+            fact("Source", summary.source)
+            fact("Scope", summary.scope)
+            fact("Destination", summary.destination)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Next run").font(.subheadline.weight(.semibold))
+                if let next = trigger.nextTriggerDate() {
+                    Text(RoutineSummary.nextRun(next, in: zone))
+                } else {
+                    Text("Choose a future time.")
+                }
+            }
+            .font(.subheadline).environment(\.timeZone, zone).accessibilityElement(children: .combine)
+            fact("Interrupts you", summary.interruption)
+            fact("Still needs a tap", summary.tap)
+        } header: {
+            Text("Routine")
+        } footer: {
+            Text(RoutineSummary.unattended)
+        }
+    }
+
+    private func fact(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(text).font(.subheadline)
+        }.accessibilityElement(children: .combine)
     }
 
     @MainActor private func schedule() async {
