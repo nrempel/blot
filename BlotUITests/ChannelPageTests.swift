@@ -91,6 +91,8 @@ extension BlotUITests {
         let save = app.descendants(matching: .any).matching(
             NSPredicate(format: "label == %@ OR identifier == %@", "Set draft aside", "set-aside")
         ).firstMatch
+        XCTAssertTrue(app.navigationBars["Add"].waitForExistence(timeout: 8))
+        if !save.exists || !save.isHittable { app.swipeUp() }
         XCTAssertTrue(save.waitForExistence(timeout: 8))
         save.tap()
         XCTAssertTrue(save.waitForNonExistence(timeout: 8))

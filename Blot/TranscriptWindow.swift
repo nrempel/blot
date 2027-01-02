@@ -1,5 +1,30 @@
 import Foundation
 
+struct TranscriptViewport: Equatable {
+    let stream: StreamViewport
+    let hasDecision: Bool
+    let expanded: Bool
+    let endIsVisible: Bool
+
+    func shouldFollow(from previous: Self, following: Bool, scrolling: Bool, voiceOver: Bool) -> Bool {
+        guard !scrolling, !voiceOver, !stream.nearBottom, stream.assignment != nil else { return false }
+        let sameTurn = stream.assignment == previous.stream.assignment
+        // A decision can replace a working card without adding any answer bytes.
+        // Its final height can arrive in a separate layout pass.
+        if hasDecision && (!previous.hasDecision || !sameTurn) {
+            return following || (sameTurn && previous.stream.nearBottom)
+        }
+        // Expanded cards contain independent disclosures that grow as the reader explores them.
+        if hasDecision && !expanded && sameTurn && previous.stream.nearBottom
+            && stream.height > previous.stream.height
+        {
+            return true
+        }
+        if following && stream.running && (!sameTurn || stream.bytes > previous.stream.bytes) { return true }
+        return stream.shouldFollow(from: previous.stream, scrolling: scrolling, voiceOver: voiceOver)
+    }
+}
+
 struct TranscriptWindow: Equatable {
     static let pageSize = 40
 
