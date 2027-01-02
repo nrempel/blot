@@ -1027,7 +1027,10 @@ final class Store: ObservableObject {
             let result = turn.workers.first(where: { $0.generation == worker.generation }),
             [.finished, .partial, .blocked].contains(result.phase)
         else { return nil }
-        return .init(turn: turn.id, attempt: worker.generation, needsReview: result.phase != .finished)
+        let needsReview = result.phase != .finished
+        let alerts = origin.alerts ?? .inBlotOnly
+        guard needsReview ? alerts.alertsForNeedsMe : alerts.alertsForChanges else { return nil }
+        return .init(turn: turn.id, attempt: worker.generation, needsReview: needsReview)
     }
 
     func enterBackground() {

@@ -547,7 +547,7 @@ Ask for a Calendar or Reminders read, then leave before the tool starts. Expect 
 
 #### Optional alert while away
 
-With Blot notifications authorized and the channel unmuted, leave before a task finishes or asks for approval. Expect a generic alert with no channel name, prompt or response text. Tap it and check it opens the matching saved worker. Repeat with notifications denied, with the channel muted, and with lock-screen previews hidden. No alert should bypass the system or channel settings.
+With Blot notifications authorized and the channel unmuted, choose **When something changes** and leave before a task finishes or asks for approval. Expect a generic alert with no channel name, prompt or response text. Tap it and check it opens the matching saved worker. **When it needs me** should only alert for work that needs attention; **In Blot only** should not alert. Repeat with notifications denied, with the channel muted, and with lock-screen previews hidden. No alert should bypass the system or channel settings.
 
 ## Group 7: Private host and paired browser
 

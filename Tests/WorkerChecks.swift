@@ -3064,6 +3064,7 @@ extension WorkerChecks {
         store.accountStatus = .enabled("Fixture")
         store.model = "Current"
         store.continuedBundleID = "org.example.Blot"
+        store.channel.alerts = .whenSomethingChanges
         let wire = StreamWire()
         let partial = #"data: {"type":"response.output_text.delta","delta":"Beginning"}"#
         let done =
@@ -3201,6 +3202,31 @@ extension WorkerChecks {
             let (_, stopping) = try await start("Cancel this after a paragraph")
             store.stop(stopping)
             assert(outcomes == [true, false, false, false, true, false] && !store.hasContinuedWork)
+
+            store.muteResults(false)
+            let levels: [ChannelAlerts?] = [nil, .inBlotOnly, .whenItNeedsMe, .whenSomethingChanges]
+            for (index, level) in levels.enumerated() {
+                store.channel.alerts = level
+                for needsReview in [false, true] {
+                    let prompt = "Alert level \(index), review \(needsReview)"
+                    let (route, worker) = try await start(prompt)
+                    let prior = notices.count
+                    let expected = level == .whenSomethingChanges || (level == .whenItNeedsMe && needsReview)
+                    let completed = outcomes.count + 1
+                    store.enterBackground()
+                    wire.calls[prompt]!.yield(needsReview ? page : done)
+                    try await Responses.waitFor { outcomes.count == completed }
+                    assert(route.resolve(in: store.channel)?.phase == (needsReview ? .blocked : .finished))
+                    assert(notices.count == prior + (expected ? 1 : 0))
+                    if expected {
+                        assert(
+                            notices.last
+                                == .init(
+                                    turn: route.turn, attempt: worker.generation, needsReview: needsReview))
+                    }
+                    store.enterForeground()
+                }
+            }
             for pipe in wire.calls.values { pipe.finish() }
         }
         print(
