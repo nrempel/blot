@@ -166,6 +166,9 @@ struct Details: View {
                 }
             }
         }
+        if !store.sourceTour {
+            Section { NavigationLink("Routines") { ChannelRoutines() }.accessibilityIdentifier("routines") }
+        }
         LivingDocumentRows()
         if !store.channel.turns.isEmpty || !store.channel.upcoming.isEmpty {
             Section {
@@ -287,11 +290,11 @@ struct Details: View {
         let name = store.channel.name
         let count = store.channel.runningCount
         return
-            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
+            "Delete \(name)? This stops \(count) active local tasks and erases local history, drafts, saved workers, routines, brief entries and reminders. Data already sent to other services remains.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var clearTitle: String {
-        "Stop local work and erase this channel’s messages, drafts, saved workers, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
+        "Stop local work and erase this channel’s messages, drafts, saved workers, routines, evidence, brief and preferences? This won’t remove data already sent to services.\(sync.erasureNote)\(browserWarning)"
     }
 
     private var settingsForm: some View {
@@ -315,6 +318,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            if !store.tour { MicrosoftConnection() }
             GitHubAccountsSection()
             SyncSettingsRow()
             localStorage

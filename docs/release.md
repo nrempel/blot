@@ -97,7 +97,36 @@ Questions to prepare for:
 - **Demo access (2.1).** `--tour` exists only in Debug builds, so a reviewer cannot use it. Apple requires a working review account, or its prior approval for a built-in demo mode.
 - **Branding.** Don't suggest that OpenAI sponsors or endorses Blot in the name, icon, screenshots or description.
 
-## TestFlight steps
+## Ship to TestFlight
+
+Run from a clean `main` checkout on a trusted Mac with an Xcode version
+[Apple currently accepts](https://developer.apple.com/news/upcoming-requirements/).
+Keep Xcode Cloud disabled and never provide signing credentials to PR runners.
+Fork maintainers need their own paid Apple Developer team, app and `.share`
+bundle IDs, App Group associated with both IDs, and App Store Connect app record.
+See [Install it yourself](../README.md#install-it-yourself) for the identifiers.
+
+In your local environment, set `DEVELOPMENT_TEAM` to your Apple Team ID and
+`BLOT_BUNDLE_ID` to your app's bundle ID. Supply an App Store Connect **team**
+API key with permission to sign, upload and manage TestFlight: set
+`ASC_API_KEY_ID`, `ASC_ISSUER_ID` and either `ASC_API_KEY_PATH` (path to a
+private `.p8` file) or `ASC_API_KEY_P8_BASE64` via your secret manager.
+Keep the key out of the repository and shell history.
+
+```sh
+scripts/testflight.sh --wait --group Team --notes 'What changed and what to try.'
+```
+
+The script uses automatic signing and a UTC build number. `--group` and
+`--notes` imply `--wait`; omit all three to stop after upload. Use your own
+existing internal beta group name. Add `--no-upload` to archive without
+exporting or calling the TestFlight API; the temporary key and archive are
+removed on exit. `ALLOW_BRANCH=1` permits a deliberate build of another
+revision but still requires a clean tree. Run at most once per UTC minute to
+avoid reusing a build number. If a step fails after upload, check the printed
+build number in App Store Connect before uploading again.
+
+## Manual TestFlight steps
 
 The maintainer runs these steps by hand on a trusted Mac.
 To install from source on your own iPhone without TestFlight, see [Install it yourself](../README.md#install-it-yourself).
