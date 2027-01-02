@@ -104,6 +104,14 @@ struct DeviceCoverage {
 
     struct OutsideDay: Error {}
 
+    func retryQuestion(_ question: String, calendar: Calendar = .current) -> String {
+        guard let dayOffset, let firstRead,
+            let date = calendar.date(byAdding: .day, value: dayOffset, to: firstRead)
+        else { return question }
+        let localDate = DeviceCall.stamp(date, in: calendar.timeZone).prefix(10)
+        return question.replacing(#/\b(today|tomorrow)\b/#.ignoresCase(), with: String(localDate))
+    }
+
     /// Narrow a single-day question, never widen a more specific tool request.
     func scoped(_ query: DeviceDataQuery, now: Date, calendar: Calendar = .current) throws -> DeviceDataQuery
     {

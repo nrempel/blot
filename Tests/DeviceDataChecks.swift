@@ -381,7 +381,10 @@ enum DeviceDataChecks {
         assert(channel.draft == "Unrelated draft" && channel.deviceData?.allowed(.reminders) == nil)
         assert(retry.previous.last == worker.answer && retry.generation != worker.generation)
         let input = channel.context(for: retry)
-        assert(input.compactMap { $0["content"] } == [prompt, "Check only Reminders for that question."])
+        let localDate = String(DeviceCall.stamp(start, in: .current).prefix(10))
+        let dated = prompt.replacingOccurrences(of: "today", with: localDate)
+        assert(input.compactMap { $0["content"] } == [dated, "Check only Reminders for that question."])
+        assert(retry.instructions.first == prompt)
         var restored = try JSONDecoder().decode(Worker.self, from: JSONEncoder().encode(retry))
         assert(DeviceCoverage(restored)?.requested == [.reminders])
         let checks = DeviceCoverage(restored)!

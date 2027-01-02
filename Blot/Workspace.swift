@@ -843,10 +843,11 @@ struct Channel: Codable, Identifiable {
     func context(
         for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false
     ) -> [[String: String]] {
-        if let retry = worker.activeDeviceRetry {
-            return [retry.original, retry.instruction].map {
-                ["role": "user", "content": worker.instructions[$0]]
-            }
+        if let retry = worker.activeDeviceRetry, let coverage = DeviceCoverage(worker) {
+            return [
+                ["role": "user", "content": coverage.retryQuestion(worker.instructions[retry.original])],
+                ["role": "user", "content": worker.instructions[retry.instruction]],
+            ]
         }
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
