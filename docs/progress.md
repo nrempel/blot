@@ -14,6 +14,12 @@ Use the [product milestones](../PRODUCT.md#milestones-and-evidence) as the relea
 
 The chronological engineering log follows. Use [device checks](device-checks.md) for the release walkthrough. Keep all account data and callback URLs out of reports.
 
+## 2027-01-02 · Sign-in at maximum text size
+
+**Simulator only.** On an iPhone SE (3rd generation), iOS 26.5, the new signed-out test reproduced the clipped label on `78c145d` in light and dark mode. At maximum Dynamic Type the button grew from 239.5 to 327 pt wide, and all three lines cleared the rounded corners. The standard-size capsule measured 196.5 × 44 pt.
+
+In each appearance, repeated short scrolls reached the recipient, plan terms and final line about separate browser billing. Both consent actions remained reachable. **Not now** returned to the gate and cancellation survived relaunch. The fixture stopped before browser sign-in. Physical iPhone behavior remains unverified.
+
 ## Personal gallery refresh on 9916d9b
 
 Simulator only. Ran the light and dark personal tours and calendar approval tests on iPhone 17 with fictional data. Checked the conversation controls, sources, Needs you, Home’s Saved requests and the demo receipt at default text size. Physical iPhone and accessibility sizes remain unverified for this refresh.

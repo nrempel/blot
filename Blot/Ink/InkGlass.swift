@@ -43,6 +43,7 @@ struct InkGlassContainer<Content: View>: View {
 }
 
 struct InkPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.inkReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -52,9 +53,16 @@ struct InkPrimaryButtonStyle: ButtonStyle {
             .multilineTextAlignment(.center)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 44, maxWidth: typeSize.isAccessibilitySize ? .infinity : nil, minHeight: 44)
             .foregroundStyle(InkColor.paper)
-            .background(InkColor.primary, in: .capsule)
+            .background {
+                // A tall capsule curves into the first and last lines of a wrapped label.
+                if typeSize.isAccessibilitySize {
+                    RoundedRectangle(cornerRadius: 16).fill(InkColor.primary)
+                } else {
+                    Capsule().fill(InkColor.primary)
+                }
+            }
             .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.55)
             .animation(
                 InkMotion.animation(.quick, reduceMotion: reduceMotion),
