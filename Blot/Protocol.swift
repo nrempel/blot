@@ -1425,7 +1425,8 @@ struct DeviceCall {
     /// of them in the round after a clock reading, so the model can learn the date first.
     init?(
         output: [[String: Any]], round: Int, allowSecond: Bool = false, data: Bool = false,
-        afterClock: Bool = false, pagesLeft: Int = 0, pagesOpened: Int = 0
+        afterClock: Bool = false, remainingData: Set<DeviceDataKind>? = nil,
+        pagesLeft: Int = 0, pagesOpened: Int = 0
     ) throws {
         let calls = output.filter { $0["type"] as? String == "function_call" }
         if calls.isEmpty { return nil }
@@ -1455,7 +1456,13 @@ struct DeviceCall {
             self.id = id
             return
         }
-        guard round == 0 || (round == 1 && allowSecond) || chained else { throw invalid }
+        if let remainingData {
+            guard data, round < 3, !remainingData.isEmpty,
+                (round == 0 && name == "utc_now") || remainingData.contains(where: { $0.tool == name })
+            else { throw invalid }
+        } else {
+            guard round == 0 || (round == 1 && allowSecond) || chained else { throw invalid }
+        }
         switch name {
         case "utc_now" where object.isEmpty: action = .clock
         case "calculate": action = .calculate(object)

@@ -117,6 +117,7 @@ enum DeviceDataChecks {
             ("calendar_events", ["start": a, "end": b, "calendars": Array(repeating: "A", count: 11)]),
             ("reminders", ["include_completed": "yes"]), ("reminders", ["list": 4]),
             ("reminders", ["due_before": "soon"]), ("reminders", ["title": "New"]),
+            ("reminders", ["due_from": "bad"]), ("reminders", ["due_from": b, "due_before": a]),
             ("create_event", ["start": a, "end": b]), ("delete_reminder", [:]),
         ]
         for (name, arguments) in invalid {
@@ -332,6 +333,82 @@ enum DeviceDataChecks {
         let current = try await DeviceDataReader.read(
             open, allowed: ["errands"], from: source, now: start, zone: zone)
         assert(!current.output.contains("Filed"))
+        let dayOnly = try await DeviceDataReader.read(
+            .reminders(
+                list: nil, dueBefore: start + 2 * 86400, includeCompleted: false, dueFrom: start + 86400),
+            allowed: ["errands"], from: source, now: start, zone: zone)
+        assert(dayOnly.receipt.count == 1 && dayOnly.output.contains("Buy stamps"))
+        assert(!dayOnly.output.contains("Pay invoice") && !dayOnly.output.contains("Someday"))
+    }
+
+    private static func coverage() throws {
+        let prompt = "What is on my calendar and reminders today? Check both. One line."
+        for other in [
+            "Check my calendar.", "Which reminders are overdue?", "Explain Calendar and Reminders.",
+            "Check Google Calendar and Reminders.", "Don't read Calendar and Reminders today.",
+        ] {
+            assert(DeviceCoverage(Worker(title: "Calendar and Reminders", instructions: [other])) == nil)
+        }
+        var worker = Worker(title: "Today", instructions: [prompt], phase: .finished, answer: "Nothing due.")
+        assert(worker.deviceGaps == [.calendar, .reminders])
+        assert(Turn(prompt: prompt, workers: [worker]).ordinaryAnswer == nil)
+        let calendar = DeviceDataReceipt(kind: .calendar, containers: ["Work"], count: 1, truncated: false)
+        worker.recordTool(start, data: calendar)
+        worker.completeToolResponse()
+        worker.answer = "Harbour survey. I couldn't check reminders."
+        let status = WorkStatus(worker: worker)
+        assert(status.word == .needsYou && status.fact == "Calendar checked · Reminders not checked")
+        var channel = Channel(name: "Test")
+        channel.deviceData = DeviceDataGrant(calendars: ["work"])
+        let turn = Turn(prompt: prompt, workers: [worker])
+        channel.turns = [turn]
+        channel.draft = "Unrelated draft"
+        assert(channel.checkMissing(.calendar, for: worker, in: turn.id) == nil)
+        let retry = channel.checkMissing(.reminders, for: worker, in: turn.id)!
+        assert(channel.checkMissing(.reminders, for: worker, in: turn.id) == nil)
+        assert(channel.draft == "Unrelated draft" && channel.deviceData?.allowed(.reminders) == nil)
+        assert(retry.previous.last == worker.answer && retry.generation != worker.generation)
+        let input = channel.context(for: retry)
+        assert(input.compactMap { $0["content"] } == [prompt, "Check only Reminders for that question."])
+        var restored = try JSONDecoder().decode(Worker.self, from: JSONEncoder().encode(retry))
+        assert(DeviceCoverage(restored)?.requested == [.reminders])
+        let checks = DeviceCoverage(restored)!
+        let window = Calendar.current.dateInterval(of: .day, for: start)!
+        let scoped = try checks.scoped(
+            .reminders(list: "Errands", dueBefore: nil, includeCompleted: false), now: start + 86400)
+        assert(
+            scoped
+                == .reminders(
+                    list: "Errands", dueBefore: window.end, includeCompleted: false, dueFrom: window.start))
+        let narrow = DeviceDataQuery.events(
+            start: window.start, end: window.start + 3600, capped: false, calendars: ["Work"])
+        let preserved = try checks.scoped(narrow, now: start)
+        assert(preserved == narrow)
+        do {
+            _ = try checks.scoped(
+                .reminders(list: nil, dueBefore: window.start, includeCompleted: false), now: start)
+            fatalError("Allowed a request outside the original day")
+        } catch is DeviceCoverage.OutsideDay {}
+        restored.phase = .partial
+        restored.answer = "No reminders."
+        let empty = DeviceDataReceipt(kind: .reminders, containers: ["Errands"], count: 0, truncated: false)
+        restored.recordTool(start, data: empty)
+        assert(restored.deviceGaps == [.reminders])
+        restored.completeToolResponse()
+        restored.readings?[1].followUpWithheld = true
+        assert(restored.deviceGaps == [.reminders])
+        restored.readings?[1].followUpWithheld = nil
+        assert(restored.deviceGaps.isEmpty && WorkStatus(worker: restored).word == .ready)
+        restored.readings?[1].data = .init(kind: .reminders, containers: [], count: 0, truncated: false)
+        assert(restored.deviceGaps == [.reminders])
+        restored.readings?[1].data = .init(
+            kind: .reminders, containers: ["Errands"], count: 50, truncated: true)
+        assert(WorkStatus(worker: restored).fact == "Calendar checked · Reminders partly checked")
+        restored.instructions.append("Check reminders and calendar tomorrow")
+        assert(restored.deviceGaps == [.calendar, .reminders])
+        restored.recordTool(start, data: empty)
+        restored.completeToolResponse()
+        assert(restored.deviceGaps == [.calendar])
     }
 
     /// The model-facing loop: tools appear only with a gate, the gate runs before
@@ -445,6 +522,62 @@ enum DeviceDataChecks {
             fatalError("Allowed repeated reads")
         } catch is Problem {}
         assert(gated == 1 && requests == 2)
+
+        var combined = service
+        combined.deviceChecks = [.calendar, .reminders]
+        let due = #"{"list":null,"due_from":null,"due_before":null,"include_completed":false}"#
+        for denied in [false, true] {
+            var calls = [DeviceDataKind]()
+            let steps = [
+                completed("utc_now", "{}", id: "clock"), completed("calendar_events", week, id: "events"),
+                completed("reminders", due, id: "due"), done,
+            ]
+            requests = 0
+            try await combined.stream(
+                model: "chosen", input: [], preference: "",
+                open: { request in
+                    defer { requests += 1 }
+                    if requests == 2 { assert(names(request) == ["reminders"]) }
+                    if requests == 3 {
+                        let payload = String(decoding: request.httpBody!, as: UTF8.self)
+                        assert(names(request).isEmpty)
+                        assert(payload.contains("Reminders not checked") == denied)
+                        assert(payload.contains("Buy stamps") != denied)
+                        assert(!payload.contains("Hidden plan"))
+                    }
+                    return InferenceChecks.feed(request, [steps[requests]])
+                },
+                readData: { query, date in
+                    calls.append(query.kind)
+                    if denied && query.kind == .reminders { throw PendingDeviceTool.data(query) }
+                    return try await DeviceDataReader.read(
+                        query, allowed: query.kind == .calendar ? ["work"] : ["errands"], from: source,
+                        now: date)
+                }, deliver: { _ in })
+            assert(requests == 4 && calls == [.calendar, .reminders])
+        }
+
+        for retry in [false, true] {
+            combined.deviceChecks = retry ? [.reminders] : [.calendar, .reminders]
+            requests = 0
+            gated = 0
+            do {
+                try await combined.stream(
+                    model: "chosen", input: [], preference: "",
+                    open: { request in
+                        requests += 1
+                        return InferenceChecks.feed(
+                            request, [completed("calendar_events", week, id: "\(requests)")])
+                    },
+                    readData: { query, date in
+                        gated += 1
+                        return try await DeviceDataReader.read(
+                            query, allowed: ["work"], from: source, now: date)
+                    }, deliver: { _ in })
+                fatalError("Accepted a duplicate or unrequested read")
+            } catch is Problem {}
+            assert(gated == (retry ? 0 : 1))
+        }
     }
 
     private static func grants() throws {
@@ -471,6 +604,7 @@ enum DeviceDataChecks {
     @MainActor static func run() async throws {
         try schema()
         try grants()
+        try coverage()
         try await minimized()
         try await loop()
         print("Calendar and Reminders schema, caps, consent gate, minimization and untrusted labels passed")

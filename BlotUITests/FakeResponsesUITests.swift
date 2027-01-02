@@ -129,6 +129,55 @@ final class FakeResponsesUITests: XCTestCase {
         capture("streamed-answer-settings", in: app)
     }
 
+    @MainActor func testCombinedDeviceReads() async throws {
+        try await fixture("device-coverage", action: "__reset")
+        let app = try launch("device-coverage", extra: ["--device-data-tour"])
+        func allow(_ id: String) {
+            let choose = app.buttons["device-data-choose"].firstMatch
+            XCTAssertTrue(choose.waitForExistence(timeout: 12))
+            tap(choose, in: app)
+            let row = app.switches["device-data-" + id].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 8))
+            let control = row.switches.firstMatch
+            tap(control.exists ? control : row, in: app)
+            app.buttons["device-data-allow"].firstMatch.tap()
+            let confirm = app.buttons["Retry this task"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 8))
+            tap(confirm, in: app)
+        }
+        let question = "Check my calendar and reminders for September 22, 2026."
+        send(question, in: app)
+        allow("field")
+        let partial = status("Needs you, Calendar checked · Reminders not checked", in: app)
+        XCTAssertTrue(partial.waitForExistence(timeout: 12))
+        let retry = app.buttons["check-reminders"]
+        XCTAssertEqual(retry.label, "Check Reminders")
+        XCTAssertFalse(app.buttons["check-calendar"].exists)
+        XCTAssertFalse(labelled("Track for ", in: app.buttons).exists)
+        capture("device-partial", in: app)
+        tap(retry, in: app)
+        allow("errands")
+        let complete = status("Ready, Calendar checked · Reminders checked", in: app)
+        XCTAssertTrue(complete.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Return library books."].exists)
+        XCTAssertFalse(retry.exists)
+        capture("device-retry", in: app)
+        send("Show my calendar and reminders for September 22, 2026.", in: app)
+        let transcript = app.scrollViews["conversation-transcript"]
+        if app.keyboards.firstMatch.exists {
+            let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(
+                forDuration: 0.05,
+                thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.96)))
+        }
+        let jump = app.buttons["jump-latest"]
+        if jump.exists && jump.isHittable { jump.tap() }
+        let answer = app.staticTexts["Harbour shorebird survey and Return library books."]
+        for _ in 0..<4 where !answer.exists { transcript.swipeDown(velocity: .slow) }
+        XCTAssertTrue(answer.waitForExistence(timeout: 12))
+        capture("device-both", in: app)
+    }
+
     @MainActor func testClockToolRoundTrip() throws {
         let app = try launch("clock-tool")
         send("Check the clock", in: app)

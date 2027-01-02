@@ -629,6 +629,9 @@ final class Store: ObservableObject {
             let testID = ProcessInfo.processInfo.environment["BLOT_UI_TEST"].flatMap(UUID.init(uuidString:))
             testServer = FakeResponses(arguments)
             testFolderID = arguments.contains("--fake-responses") ? (testID ?? Self.anonymousTestFolder) : nil
+            if testServer != nil, arguments.contains("--device-data-tour") {
+                deviceData = StaticDeviceData.fictional
+            }
             let personalTour = arguments.contains("--personal-tour")
             if testFolderID == nil && Self.isTourLaunch(arguments) {
                 tour = true
@@ -1822,6 +1825,18 @@ final class Store: ObservableObject {
             snapshot: channel.requestScope(for: planned), planned: planned, continuing: true)
     }
 
+    func checkMissing(_ kind: DeviceDataKind, for worker: Worker, at route: WorkerRoute) {
+        guard !tour, !sourceTour, canRequest, pendingReview == nil, draftReview == nil, direction == nil,
+            route.resolve(in: channel) == worker
+        else { return }
+        var next = channel
+        guard let planned = next.checkMissing(kind, for: worker, in: route.turn) else {
+            issue = "Finish your reply before checking " + kind.name + "."
+            return
+        }
+        dispatch([planned], in: next)
+    }
+
     func reviewRetry(_ worker: Worker, in turn: UUID) {
         let route = WorkerRoute(channel: channel.id, turn: turn, worker: worker.id)
         guard !tour, canRequest, let label, worker.canRetry,
@@ -2345,10 +2360,13 @@ final class Store: ObservableObject {
                     let sent = (held?.readings ?? []).filter {
                         $0.instruction == (held?.instructions.count ?? 0) - 1
                     }
-                    for kind in sent.compactMap({ $0.data?.kind })
-                    where home?.deviceData?.allowed(kind) == nil {
-                        throw Problem(
-                            kind.name + " was turned off for this channel. Blot did not send what it read.")
+                    for kind in sent.compactMap({ $0.data?.kind }) {
+                        guard home?.archived != true, let allowed = home?.deviceData?.allowed(kind),
+                            allowed == next.deviceData?.allowed(kind)
+                        else {
+                            throw Problem(
+                                kind.name + " access changed. Blot stopped before sending more data.")
+                        }
                     }
                     if home?.webPages != true,
                         sent.contains(where: { $0.page != nil && $0.page?.failure == nil })
@@ -2404,6 +2422,9 @@ final class Store: ObservableObject {
                         allowSecondTool: allowSecondTool, effort: choice.effort, beforeOpen: beforeOpen)
                 #endif
                 inference.allowTools = worker.investigation == nil
+                let checks = DeviceCoverage(worker)
+                let checkDate = Date()
+                inference.deviceChecks = checks?.requested
                 inference.mayRetryStream = { [weak self] in self?.away == false }
                 if worker.isWebSearch {
                     #if DEBUG && targetEnvironment(simulator)
@@ -2470,7 +2491,8 @@ final class Store: ObservableObject {
                         },
                         openPage: self.pageOpener(
                             for: worker, in: next, input: input, check: { try check() }),
-                        readData: { query, date in
+                        readData: { requested, date in
+                            let query = try checks?.scoped(requested, now: checkDate) ?? requested
                             try Task.checkCancellation()
                             try check()
                             // Consent is checked here, outside the model, and again after the read.
@@ -2480,7 +2502,8 @@ final class Store: ObservableObject {
                                 else { return nil }
                                 return current.deviceData?.allowed(query.kind)
                             }
-                            guard let chosen = allowed() else { throw PendingDeviceTool.data(query) }
+                            guard let chosen = allowed(), chosen == next.deviceData?.allowed(query.kind)
+                            else { throw PendingDeviceTool.data(query) }
                             guard !self.away else {
                                 throw Problem(
                                     "ChatGPT requested " + query.kind.name
@@ -2537,6 +2560,8 @@ final class Store: ObservableObject {
                             $0.limitedCoverage =
                                 ReadOnlyInvestigation.report(for: $0, metadata: info).isPartial
                             $0.phase = $0.limitedCoverage == true ? .partial : .finished
+                        } else if let checks = DeviceCoverage($0), !checks.missing.isEmpty {
+                            $0.phase = .partial
                         } else {
                             $0.phase =
                                 (worker.limitedCoverage ?? worker.coverage.contains("Partial"))

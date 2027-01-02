@@ -843,6 +843,11 @@ struct Channel: Codable, Identifiable {
     func context(
         for worker: Worker, includingEvidence: Bool = true, quotingGitHubText: Bool = false
     ) -> [[String: String]] {
+        if let retry = worker.activeDeviceRetry {
+            return [retry.original, retry.instruction].map {
+                ["role": "user", "content": worker.instructions[$0]]
+            }
+        }
         var input = [[String: String]]()
         for prior in automaticHistory(for: worker) {
             input.append(["role": "user", "content": prior.contextRequest])
@@ -1180,7 +1185,8 @@ struct Turn: Codable, Identifiable, Equatable {
         guard workers.count == 1, let worker = workers.first, worker.phase == .finished,
             !worker.answer.isEmpty, worker.instructions.count == 1, worker.passage == nil,
             worker.reference == nil, worker.repo == nil, worker.role == nil, worker.specialist == nil,
-            worker.evidence.isEmpty, worker.readings?.isEmpty != false, worker.attempts?.isEmpty != false
+            worker.evidence.isEmpty, worker.readings?.isEmpty != false, worker.attempts?.isEmpty != false,
+            worker.deviceGaps.isEmpty
         else { return nil }
         return worker
     }
@@ -1275,6 +1281,7 @@ struct Worker: Codable, Identifiable, Equatable {
     /// The site ChatGPT asked to open while web pages were off in this channel.
     var pageRequest: String?
     var readings: [ToolReading]?
+    var deviceRetry: DeviceCoverage.Retry?
     /// Which connected account reads ran, never what they returned.
     var connectorReads: [ConnectorReceipt]?
     var attempts: [EarlierAttempt]?
@@ -1284,7 +1291,7 @@ struct Worker: Codable, Identifiable, Equatable {
     // Only the original generation searches. Its isolation lasts through
     // every reply and retry, including those restored from disk.
     var isolatesContext: Bool {
-        webGeneration != nil || specialist != nil || passage?.timeOnlyPlan == true
+        webGeneration != nil || specialist != nil || passage?.timeOnlyPlan == true || activeDeviceRetry != nil
     }
     var retryable: Bool?
     var networkPaused: Bool?

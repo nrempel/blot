@@ -80,7 +80,7 @@ struct Assignment: View {
             if let worker = turn.workers.first(where: { preferenceOffered(for: $0) }) {
                 KeepPreference(route: route(for: worker), expanded: expanded)
             } else if let date = turn.suggestedDate, date > .now, !blocked, !running,
-                turn.omitFromContext != true
+                turn.omitFromContext != true, turn.workers.allSatisfy({ $0.deviceGaps.isEmpty })
             {
                 HStack {
                     Button(
@@ -277,6 +277,10 @@ struct Assignment: View {
             }
             ForEach(expanded ? turn.workers : Array(turn.workers.filter { !$0.answer.isEmpty }.prefix(1))) {
                 worker in
+                if worker.activeDeviceRetry != nil, let earlier = worker.previous.last {
+                    DisclosureGroup("Earlier answer") { Text(earlier).textSelection(.enabled) }
+                        .font(.subheadline)
+                }
                 if !worker.answer.isEmpty {
                     if expanded && turn.workers.count > 1 {
                         Text(worker.title).font(.subheadline.weight(.semibold))
@@ -284,7 +288,7 @@ struct Assignment: View {
                     trackedAnswer(worker) {
                         EvidenceFinding(
                             worker: worker, linked: expanded && !store.tour,
-                            compact: !expanded && worker.phase != .running)
+                            compact: !expanded && worker.phase != .running && worker.deviceGaps.isEmpty)
                     }
                 }
                 if expanded {
@@ -345,6 +349,18 @@ struct Assignment: View {
                     resolveButton(worker)
                 }
             }.buttonStyle(.bordered)
+        } else if let worker = turn.workers.first(where: { !$0.deviceGaps.isEmpty }),
+            !store.tour, !store.sourceTour, store.channel.archived != true
+        {
+            ForEach(worker.deviceGaps, id: \.self) { kind in
+                Button("Check " + kind.name) {
+                    store.checkMissing(kind, for: worker, at: route(for: worker))
+                }
+                .font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                .buttonBorderShape(.roundedRectangle(radius: 14))
+                .buttonStyle(.bordered).controlSize(.large).disabled(!store.canRequest)
+                .accessibilityIdentifier("check-" + kind.rawValue)
+            }
         } else if turn.canWeighAnswers, !store.tour, !store.sourceTour, store.channel.acceptsShare {
             Button("Weigh both answers…", systemImage: "arrow.triangle.merge") {
                 if let current = store.answerPair(turn.id) {

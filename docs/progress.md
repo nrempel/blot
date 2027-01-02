@@ -3062,3 +3062,9 @@ Still unverified: everything listed under the earlier passes, plus notification 
 **Simulator-only.** In the fictional Debug `--personal-tour`, Needs you asks whether to add “Boiler service” to the Family calendar. Tapping the question opens the exact event in Home, with **Add event**, **Edit** and **Decline**. Approval ends in “Event added” with “Demo only. Nothing was created on iCloud.” The bike-share renewal remains in Home’s saved commitments. `--tour` and its developer fixtures are unchanged.
 
 Checked with XCUITest on an iPhone 17 Simulator in light, dark and the largest accessibility text size: Needs you, the Home conversation with the pending card, and the receipt. [review.jpg](screenshots/review.jpg), [brief.jpg](screenshots/brief.jpg) and the [light](screenshots/light.jpg) and [dark](screenshots/dark.jpg) galleries were recaptured. No physical iPhone, real calendar or real account was used.
+
+## Combined Calendar and Reminders checks
+
+**Simulator-only.** The [combined question in the second product pass](research/product-pass-live-r2-2027-01-02.md) could spend its last device check on Calendar after reading the clock. The answer card then treated any text as a complete answer. A direct question about both sources can now read each once. Completed device receipts distinguish zero matches from missing or limited coverage. **Check Reminders** or **Check Calendar** retries the missing part without resending the earlier answer.
+
+On an iPhone 17 Simulator, `testCombinedDeviceReads` used a local test server and fictional records only. It chose Field notes, received a partial answer, checked Reminders through a separate Errands grant, then asked again with both grants. Portable tests cover the read budget, denied access, date bounds, empty and truncated results, saved receipts and retry isolation. No live credentials, physical iPhone or real EventKit stores were tested.

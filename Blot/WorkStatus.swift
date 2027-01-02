@@ -72,9 +72,12 @@ struct WorkStatus: Equatable {
             !worker.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !worker.evidence.isEmpty || verifiedEmpty
         let failed = result && !hasContent
+        let checks = result && worker.keptPartial != true ? DeviceCoverage(worker) : nil
         let fact: String
         if worker.phase == .partial && worker.keptPartial == true {
             fact = "Kept partial work"
+        } else if let checks {
+            fact = checks.summary
         } else if result && hasContent {
             fact = Self.missingCoverageSummary(for: worker) ?? worker.sourceSummary ?? "Finding available"
         } else {
@@ -87,7 +90,7 @@ struct WorkStatus: Equatable {
             phase: phase, fact: fact, lastConfirmed: worker.updated, now: now, hasEvidence: hasContent,
             needsChoice: (!worker.isNetworkPaused && !worker.isPlanPaused
                 && (hasPendingChoice || (worker.phase == .paused && canRecover && worker.canRetry)))
-                || (failed && worker.retryable == true),
+                || (failed && worker.retryable == true) || checks?.missing.isEmpty == false,
             failed: failed, isStopping: isStopping)
     }
 
@@ -120,7 +123,7 @@ struct WorkStatus: Equatable {
                 gaps.append(page.title + ": " + failure)
             }
         }
-        if gaps.isEmpty, worker.phase == .partial {
+        if gaps.isEmpty, worker.phase == .partial, worker.deviceGaps.isEmpty {
             let detail = worker.note.trimmingCharacters(in: .whitespacesAndNewlines)
             gaps.append(detail.isEmpty ? "the full request" : detail)
         }
