@@ -721,11 +721,11 @@ extension ComputerSchedule.Receipt {
 
 extension Routine {
     /// A scheduled job as a routine: OpenAI’s clock is the trigger and its agent the runner.
-    static func migrating(schedule job: ComputerSchedule, channelID: UUID, muted: Bool) -> Self {
+    static func migrating(schedule job: ComputerSchedule, channelID: UUID, alerts: ChannelAlerts) -> Self {
         Self(
             id: job.id, channelID: channelID, title: "Scheduled job",
             paused: job.hold != nil || job.stranded != nil,
-            alerts: muted ? .inBlotOnly : .whenSomethingChanges,
+            alerts: alerts,
             trigger: .remoteSchedule(jobID: job.automation), runner: .openAIAgent(jobID: job.automation),
             receipts: job.receipts.compactMap { $0.routine(job: job.id) })
     }
@@ -854,8 +854,6 @@ extension ComputerCenter {
             store.issue = "Couldn’t save the job, so nothing was sent to OpenAI."
             return nil
         }
-        let permit = services.permit
-        Task { await permit() }
         let id = job.id
         do {
             let saved = try await runner.api.schedule(job)
@@ -879,12 +877,6 @@ extension ComputerCenter {
             return "OpenAI didn’t save the schedule, so no job was created. " + failure.message
         } catch {
             // The job stays saved as sent. Its status says the outcome is unknown.
-        }
-        // The sheet promised alerts for changes. A setting the person chose is left alone.
-        if store.state.channels.first(where: { $0.id == draft.channel })?.alerts == nil,
-            store.channelAlerts(for: draft.channel) == .inBlotOnly
-        {
-            store.setChannelAlerts(.whenSomethingChanges, for: draft.channel)
         }
         scheduling = nil
         return nil

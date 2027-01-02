@@ -394,9 +394,11 @@ private func checkScheduleModel() {
     let agents = Script()
     let keys = Keys()
     let notices = Box([ComputerNotice]())
+    let permissionRequests = Box(0)
     let store = Store(localFolder: root)
     store.computerServices = ComputerCenter.Services(
         keys: keys, transport: agents, files: NoFiles(),
+        permit: { permissionRequests.change { $0 += 1 } },
         notify: { notice in notices.change { $0.append(notice) } },
         pause: { _ in try? await Task.sleep(for: .milliseconds(2)) })
     let computers = store.computers!
@@ -526,6 +528,11 @@ private func checkScheduleModel() {
     demand(creates.value == 1 && job.automation == "auto_1" && !job.unknown, "adopted, not recreated")
     demand(job.status.word == .ready && job.receipts.isEmpty, "scheduled, nothing run yet")
     demand(notices.value.isEmpty, "starting a job alerts nobody")
+    demand(store.state.channels[0].alerts == nil, "uncertain creation preserves an unset preference")
+    demand(
+        store.routines(in: draft.channel).first { $0.id == job.id }?.alerts == .inBlotOnly,
+        "the scheduled routine reflects the channel default")
+    demand(store.setChannelAlerts(.whenSomethingChanges, for: draft.channel), "explicit opt-in")
 
     // Run now, unchanged: a dated receipt, no alert, no card, session deleted.
     answers.value["asess_run1"] = "Same two changes.\nChanged: no"
@@ -606,7 +613,6 @@ private func checkScheduleModel() {
         tap?.computerTask == true && store.state.computerDestination(job.id) == home
             && store.state.reminderDestination(job.id) == .request(channel: home),
         "a job’s alert opens its channel")
-    // Starting the job turned on the channel’s alerts for changes. In Blot only silences them.
     demand(store.channelAlerts(for: home) == .whenSomethingChanges, "alerts follow the channel’s setting")
 
     // Three runs a day, Run now included. The fourth is refused before any request.
@@ -688,7 +694,9 @@ private func checkScheduleModel() {
     repeated.id = UUID()
     relaunched.state.channels[0].computerTasks?.append(repeated)
     again.offer(repeated.id)
+    demand(relaunched.setChannelAlerts(.inBlotOnly, for: home), "mute the channel")
     await again.start(again.scheduling!, time: time)
+    demand(relaunched.state.channels[0].alerts == .inBlotOnly, "confirmed creation preserves mute")
     demand(again.jobs.count == 1 && again.jobs[0].automation == "auto_1", "scheduled again")
     turns.value["asess_unseen"] = "working"
     records.value = [
@@ -719,6 +727,7 @@ private func checkScheduleModel() {
     relaunched.state.channels[0].computerTasks?.append(other)
     again.offer(other.id)
     let pending = again.scheduling!
+    demand(relaunched.setChannelAlerts(.whenItNeedsMe, for: home), "opt in to decisions only")
     let sends = agents.count("POST", "/v1/agents/automations")
     let refusal = await again.start(pending, time: time)
     demand(again.jobs.isEmpty && saved.value.isEmpty, "a refused limit creates no job")
@@ -728,6 +737,8 @@ private func checkScheduleModel() {
     agents.handler.value = script
     demand(await again.start(pending, time: time) == nil, "the same pending can be sent again")
     demand(again.jobs.count == 1 && again.scheduling == nil, "and then it is saved")
+    demand(relaunched.state.channels[0].alerts == .whenItNeedsMe, "retry preserves decisions only")
+    demand(permissionRequests.value == 0, "scheduling never requests notification permission")
 
     // Another device deletes the channel that holds this iPhone’s job.
     let doomed = relaunched.state.channels[0].id
