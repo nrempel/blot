@@ -89,12 +89,60 @@ import Foundation
         try await deletions()
         try await archive()
         try await evolution()
+        try await legacyChannelIcons()
         try await offline()
         try await ownership()
         try await turningOff()
         try await integrity()
         try await boundaries()
         try await convergence()
+    }
+
+    static func legacyChannelIcons() async throws {
+        var first = Workspace()
+        let channel = Channel(name: "Notes")
+        first.channels.append(channel)
+        let (a, b, backend) = try await pair(first)
+        defer {
+            a.remove()
+            b.remove()
+        }
+        let name = SyncRecord.name(.channel, channel.id)
+        let indexA = a.state.channels.firstIndex { $0.id == channel.id }!
+        let indexB = b.state.channels.firstIndex { $0.id == channel.id }!
+        a.state.channels[indexA].icon = "leaf.fill"
+
+        // The rename won from a build that had never received the icon edit.
+        var renamed = await backend.stored.first { $0.name == name }!
+        let base = renamed.stamp
+        var fields = object(renamed)
+        assert(fields["icon"] == nil)
+        fields["name"] = "Garden notes"
+        renamed.payload = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+        renamed.stamp = SyncStamp(time: Int64(a.clock.timeIntervalSince1970 * 1000) + 100_000, device: UUID())
+        let rejected = try await backend.save([SyncChange(record: renamed, base: base)])
+        assert(rejected.isEmpty)
+        await settle(a, b)
+        assert(a.channel("Garden notes")?.icon == "leaf.fill")
+        assert(b.channel("Garden notes")?.icon == "leaf.fill")
+        let stored = await backend.stored.first { $0.name == name }!
+        assert(object(stored)["icon"] as? String == "leaf.fill")
+
+        // Simulate an older device whose cursor and base already cover the stored icon.
+        var legacy = b.session.journal!
+        b.state.channels[indexB].icon = nil
+        let payload = SyncProjection(b.state).items[name]!.payload
+        legacy.entries[name]?.digest = SyncFields.digest(payload)
+        legacy.entries[name]?.extra = Data(#"{"color":"ink","icon":"leaf.fill"}"#.utf8)
+        try JSONEncoder().encode(legacy).write(to: b.file)
+        b.relaunch()
+        let saves = await backend.saves
+        await b.sync()
+        assert(b.channel("Garden notes")?.icon == "leaf.fill")
+        assert(b.session.journal?.entries[name]?.extra == Data(#"{"color":"ink"}"#.utf8))
+        let savesAfterUpgrade = await backend.saves
+        assert(savesAfterUpgrade == saves && b.session.pendingUploads == 0)
+        print("Channel icons survive older-client renames and restore from upgraded journals")
     }
 
     static func boundaries() async throws {
@@ -133,13 +181,17 @@ import Foundation
 
         // A conversation moved to a new channel moves on the other device too.
         let moved = a.state.channels[0].turns.remove(at: 0)
-        var side = Channel(name: "Launch")
+        var side = Channel(name: "Launch", icon: "briefcase.fill")
         side.turns = [moved]
         a.state.channels.append(side)
         await settle(a, b)
         assert(b.state.channels[onB(home)].turns.map(\.id) == [a.state.channels[0].turns[0].id])
         assert(b.state.channels[onB(side.id)].turns.map(\.id) == [moved.id])
         assert(b.state.channels[onB(side.id)].turns[0].workers[0].answer == "Launch plan")
+        assert(b.state.channels[onB(side.id)].icon == "briefcase.fill")
+        b.state.channels[onB(side.id)].icon = "checklist"
+        await settle(a, b)
+        assert(a.channel("Launch")?.icon == "checklist")
         var probe = b.state
         try probe.restore()
 
@@ -509,7 +561,7 @@ import Foundation
                 && !journal.contains("\"account\":\"account\""))
         // Every field a record may carry is declared, so a new one fails here first.
         let declared = SyncFields.keys.values.reduce(0) { $0 + $1.count }
-        assert(declared == 42)
+        assert(declared == 43)
         print("Records carry only declared conversation fields and no credentials, grants or attachments")
     }
 

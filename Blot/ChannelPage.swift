@@ -17,6 +17,7 @@ struct ChannelPage: View {
     @State private var addingPreference = false
     @State private var reference: ReferencePage?
     @State private var options = false
+    @State private var pickingIcon = false
     @State private var confirmation: ChannelAction?
     @State private var rename = false
     @State private var newName = ""
@@ -70,6 +71,7 @@ struct ChannelPage: View {
                         }
                     }
                 #endif
+                if !home { channelIcon }
                 role(entries.roles)
                 lookingAfter(entries)
                 #if DEBUG
@@ -128,6 +130,37 @@ struct ChannelPage: View {
         )
     }
 
+    private var channelIcon: some View {
+        let symbol =
+            ChannelPresets.validatedIcon(channel.icon) ?? ChannelPresets.derive(from: channel.name).icon
+        return Section {
+            Button {
+                pickingIcon.toggle()
+            } label: {
+                HStack(spacing: 12) {
+                    ChannelSymbol(symbol: symbol, size: 44)
+                    Text("Change icon").multilineTextAlignment(.leading)
+                    Spacer(minLength: 4)
+                    Image(systemName: pickingIcon ? "chevron.up" : "chevron.down")
+                        .font(.footnote.weight(.semibold)).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(ChannelIconPicker.name(for: symbol))
+            .accessibilityIdentifier("edit-channel-icon")
+            if pickingIcon {
+                ChannelIconPicker(selected: symbol) { icon in
+                    if store.setChannelIcon(icon, in: channel.id) {
+                        pickingIcon = false
+                    } else {
+                        issue = "Couldn’t change the icon. Try again."
+                    }
+                }
+            }
+        }
+    }
+
     @ViewBuilder private func role(_ items: [BriefItem]) -> some View {
         if !items.isEmpty || newEntry?.kind == .remit {
             Section("About this channel") {
@@ -141,9 +174,8 @@ struct ChannelPage: View {
             Button {
                 newEntry = BriefItem(kind: .remit, text: "", shared: true)
             } label: {
-                Text("Tell Blot a little more about what you’d like it to look after.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                Label("Add a purpose", systemImage: "plus")
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
             }
             .buttonStyle(.plain).accessibilityIdentifier("describe-channel")
         }

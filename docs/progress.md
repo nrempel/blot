@@ -3172,3 +3172,11 @@ The [second live review](research/product-pass-live-r2-2027-01-02.md) found a pa
 **Simulator-only.** On an iPhone SE (3rd generation, iOS 26.5), the light **What is sent** heading rose from 3.29:1 to 8.18:1. The billing note and retry scope rose from 4.00:1 to 8.59:1. Across 12 sampled headings, notes, footers and values, minimum contrast was 8.18:1 in light and 7.67:1 in dark. With Increase Contrast on, the minimums were 15.08:1 and 10.11:1 respectively. Ratios use the WCAG relative luminance of solid text and adjacent backgrounds in default-size Simulator captures.
 
 The sign-in accessibility audit now reads the recipient in context as “Recipient: OpenAI.” The audit and interrupted-response retry through a fictional local server passed in all four configurations. Physical devices and VoiceOver audio remain unverified.
+
+## 2027-01-02 · One-tap channels and starter cards
+
+**Simulator-only.** Compared New channel and the General opening before and after on iPhone 17 in light mode and iPhone SE (3rd generation) in dark mode, including the largest accessibility text size on SE. The description opens with the keyboard, and preset cards scroll above it. At the largest text size, channel and General starters scroll above the composer and fill a draft without sending. The starter screenshots use a fictional local test server.
+
+Checked one-tap creation, Return submission, changing an icon and relaunching. Physical haptics, VoiceOver audio and live account sign-in were not verified.
+
+**Simulator-only follow-up.** The New channel suggestions now scroll horizontally beneath the focused field. Checked that Trip is visible and tappable above the open keyboard on iPhone 17 in light mode and iPhone SE in dark mode at default text size and AX5. At default text size on both phones, checked the live name and icon preview, changing the icon, and Return to create.

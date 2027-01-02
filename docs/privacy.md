@@ -12,7 +12,7 @@ Shortcuts can show channel names for selection. **What Needs Me** returns counts
 
 ## Suggestions on this iPhone
 
-When you ask for a channel name and summary, Blot gives the role text you typed to Apple’s on-device language model (`SystemLanguageModel`). Blot makes no network request for this, does not use Apple’s Private Cloud Compute model and does not send the text to ChatGPT or any other service. The suggestion is treated as untrusted text: Blot trims it, drops anything too long or already used as a channel name, and changes nothing until you tap it.
+Blot uses simple rules on your iPhone to suggest a name and icon as you describe a new channel. No model or network request is involved. Creating a channel saves its purpose; if **Use in replies** is enabled on the channel page, OpenAI receives it with later requests in that channel.
 
 ## Optional simulator web search
 

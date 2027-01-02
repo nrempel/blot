@@ -2,67 +2,163 @@ import SwiftUI
 
 struct NewChannel: View {
     @EnvironmentObject private var store: Store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.inkContrast) private var contrast
     @State private var draft = NewChannelDraft()
     @State private var failed = false
-    @FocusState private var describing: Bool
+    @State private var pickingIcon = false
+    @FocusState private var focus: Field?
     let created: () -> Void
 
+    private enum Field { case description, name }
+
+    private var suggestedName: String { store.state.nextAvailableChannelName(draft.suggestedTitle) }
+    private var title: String {
+        draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? suggestedName : draft.title
+    }
+    private var canCreate: Bool { store.state.availableName(title) && draft.role.count <= 600 }
+
     var body: some View {
-        Form {
-            Section {
-                TextField(
-                    "What should this channel look after?", text: $draft.responsibility, axis: .vertical
-                )
-                .focused($describing)
-                .lineLimit(2...6).accessibilityIdentifier("new-channel-role")
-                if !draft.role.isEmpty {
-                    Toggle("Use in replies", isOn: $draft.useInReplies)
-                }
-            } footer: {
-                if draft.role.count > 600 {
-                    Text("Use 600 characters or fewer. Current length is \(draft.role.count).")
-                } else if !draft.role.isEmpty {
-                    Text(
-                        draft.useInReplies
-                            ? "Sent to OpenAI with your messages in this channel. This grants no access and schedules nothing."
-                            : "Private · Not sent with your messages."
-                    )
-                }
-            }
-            Section {
-                HStack(spacing: 12) {
-                    ChannelSeal(id: draft.id, name: draft.title, size: 40)
-                        .scaleEffect(draft.title.isEmpty ? 0.7 : 1)
-                        .animation(
-                            reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.4),
-                            value: draft.title.isEmpty)
-                    TextField(
-                        "Channel name", text: $draft.name,
-                        prompt: Text(draft.suggestedTitle.isEmpty ? "Channel name" : draft.suggestedTitle)
-                    ).submitLabel(.done)
-                        .accessibilityIdentifier("new-channel-name")
-                }
-                if !draft.title.isEmpty && !store.state.availableName(draft.title) {
-                    Text("A channel already uses this name.").font(.footnote)
-                }
-            }
-            ChannelSuggestionSection(draft: $draft)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                describe
+                presets
+                if !draft.role.isEmpty || !draft.name.isEmpty { preview }
+            }.padding(.vertical, 12)
         }
         .navigationTitle("New channel").navigationBarTitleDisplayMode(.inline)
-        .defaultFocus($describing, true)
+        .defaultFocus($focus, .description)
+        .task { focus = .description }
         .scrollDismissesKeyboard(.interactively)
+        .onSubmit { createDraft() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Create") {
-                    if store.createChannel(draft) { created() } else { failed = true }
-                }.disabled(!store.state.availableName(draft.title) || draft.role.count > 600)
+                Button("Create", action: createDraft).disabled(!canCreate)
             }
         }
         .alert("Couldn’t create this channel", isPresented: $failed) {
             Button("OK") {}
         } message: {
-            Text("Check your account and available storage. Your text is still here.")
+            Text("Your text is still here. Check your account or storage, then try again.")
+        }
+    }
+
+    private var describe: some View {
+        TextField(
+            "Describe it", text: $draft.responsibility,
+            prompt: Text(typeSize.isAccessibilitySize ? "Plan a trip" : "Plan a trip to Japan")
+        )
+        .font(.title3)
+        .focused($focus, equals: .description)
+        .submitLabel(.done)
+        .accessibilityIdentifier("new-channel-role")
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .frame(minHeight: 48)
+        .modifier(ChannelWash(shape: RoundedRectangle(cornerRadius: 16)))
+        .padding(.horizontal, 20)
+    }
+
+    private var preview: some View {
+        let layout =
+            typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return VStack(alignment: .leading, spacing: 8) {
+            layout {
+                Button {
+                    focus = nil
+                    pickingIcon.toggle()
+                } label: {
+                    ChannelSymbol(symbol: draft.resolvedIcon, size: 44)
+                        .overlay(alignment: .bottomTrailing) {
+                            Image(systemName: "pencil")
+                                .font(.system(size: 9, weight: .bold))
+                                .frame(width: 16, height: 16)
+                                .background(InkColor.paper, in: Circle())
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change channel icon")
+                .accessibilityValue(ChannelIconPicker.name(for: draft.resolvedIcon))
+                .accessibilityIdentifier("new-channel-icon")
+
+                TextField(
+                    "Channel name", text: $draft.name,
+                    prompt: Text(suggestedName).foregroundStyle(InkColor.primary)
+                )
+                .focused($focus, equals: .name)
+                .submitLabel(.done)
+                .accessibilityIdentifier("new-channel-name")
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .frame(minHeight: 44)
+                .modifier(ChannelWash(shape: RoundedRectangle(cornerRadius: 14)))
+            }
+            if pickingIcon {
+                ChannelIconPicker(selected: draft.resolvedIcon) { symbol in
+                    draft.icon = symbol
+                    pickingIcon = false
+                }
+            }
+            if draft.role.count > 600 {
+                Text("Use 600 characters or fewer.").font(.footnote)
+            } else if !title.isEmpty && !store.state.availableName(title) {
+                Text("A channel already uses this name.").font(.footnote)
+            }
+        }.padding(.horizontal, 20)
+    }
+
+    private var presets: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            InkGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(ChannelPresets.suggestions.prefix(6)) { preset in
+                        Button {
+                            create(
+                                NewChannelDraft(
+                                    name: store.state.nextAvailableChannelName(preset.name),
+                                    responsibility: preset.purpose, icon: preset.icon))
+                        } label: {
+                            let label = Label(preset.name, systemImage: preset.icon)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(InkColor.primary)
+                                .padding(.horizontal, 14).padding(.vertical, 8)
+                                .frame(minHeight: 44)
+                            Group {
+                                if contrast == .increased {
+                                    label.modifier(ChannelWash(shape: Capsule()))
+                                } else {
+                                    label.inkGlass(in: Capsule())
+                                }
+                            }
+                            .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(preset.name), \(preset.purpose)")
+                        .accessibilityHint("Creates this channel")
+                        .accessibilityIdentifier("channel-preset-\(preset.id)")
+                    }
+                }
+            }
+            .padding(.horizontal, 20).padding(.vertical, 4)
+        }
+        .scrollDismissesKeyboard(.never)
+    }
+
+    private func createDraft() {
+        guard canCreate else { return }
+        var resolved = draft
+        resolved.name = title
+        create(resolved)
+    }
+
+    private func create(_ value: NewChannelDraft) {
+        if store.createChannel(value) {
+            focus = nil
+            created()
+        } else {
+            failed = true
         }
     }
 }

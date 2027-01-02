@@ -10,7 +10,7 @@ Open **Settings → iCloud sync** from the sidebar. The screen lists what syncs,
 
 What syncs:
 
-- Channel names, pins, archive state and whether a channel uses earlier messages
+- Channel names, icons, pins, archive state and whether a channel uses earlier messages
 - Messages: your requests, answers, task notes and source links
 - The unsent draft in each channel and saved drafts
 - Channel briefs, including decisions and follow-ups
