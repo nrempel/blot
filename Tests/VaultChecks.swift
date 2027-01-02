@@ -16,6 +16,7 @@ private final class FakeVaults: @unchecked Sendable {
     var deleteStatus: Int?
     var loseVaultReply = false
     var wrongServer = false
+    var noVaults = false
     var sessions = [[String: Any]]()
 
     private func reply(_ value: Any, _ status: Int = 200) -> AgentsResponse {
@@ -28,6 +29,7 @@ private final class FakeVaults: @unchecked Sendable {
             sent.headers["authorization"] == "Bearer " + vaultKey
                 && sent.headers["openai-beta"] == "agents=v1")
         let parts = sent.path.split(separator: "/").map(String.init)
+        if noVaults, parts.count == 2 { return reply(["error": ["code": "insufficient_permissions"]], 403) }
         switch (sent.method, parts.count) {
         case ("POST", 2) where parts[1] == "vaults":
             made += 1
@@ -254,6 +256,11 @@ private func text(_ value: Any) -> String {
     var empty = link
     empty.tools = []
     check(ComputerConnection.list([off, empty]).isEmpty)
+    // A sign-in OpenAI can’t refresh stops being offered once it has expired.
+    var lapsed = link
+    lapsed.expires = Date(timeIntervalSince1970: 100)
+    check(ComputerConnection.list([lapsed], now: Date(timeIntervalSince1970: 101)).isEmpty)
+    check(ComputerConnection.list([lapsed], now: Date(timeIntervalSince1970: 99)).count == 1)
     check(ComputerConnection.list([link, link]).map(\.name) == ["mcp_example_com", "mcp_example_com_2"])
 
     // A tool no longer read-only here stops reaching jobs. Nothing is ever added.
@@ -314,6 +321,16 @@ private func text(_ value: Any) -> String {
     check(try await access.link(account.id) == nil)
     check(world.revoked.suffix(2) == ["refresh-13", "access-13"])
 
+    // A key that can’t create or list vaults leaves no record to clean up.
+    (spare, spareCallback) = try await signIn()
+    openai.noVaults = true
+    await fails(.permission) {
+        _ = try await access.enable(account.id, attempt: spare, callback: spareCallback, tools: tools)
+    }
+    openai.noVaults = false
+    check(try await access.link(account.id) == nil)
+    check(try await connections.backgrounds().isEmpty)
+
     // OpenAI bound the credential to another server: treated as unknown and removed.
     (spare, spareCallback) = try await signIn()
     openai.wrongServer = true
@@ -359,6 +376,11 @@ private func text(_ value: Any) -> String {
     (spare, spareCallback) = try await signIn()
     link = try await access.enable(account.id, attempt: spare, callback: spareCallback, tools: tools)
     count = agents.sent.count
+    // Deleting a key from another organization leaves this one’s vault and sign-in alone.
+    let foreign = BackgroundAccess(connections: connections, api: api, organization: "org-other")
+    let untouched = await foreign.removeAll()
+    check(untouched == 0 && agents.sent.count == count && openai.vaults.count == 1)
+    check(try await access.link(account.id) == link)
     let keyless = BackgroundAccess(connections: connections, api: nil)
     removal = await keyless.remove(account.id)
     check(removal == .init(deleted: false, revoked: true) && agents.sent.count == count)

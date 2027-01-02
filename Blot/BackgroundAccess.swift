@@ -248,6 +248,13 @@ struct BackgroundAccess: Sendable {
 
     func link(_ account: UUID) async throws -> BackgroundLink? { try await record(account)?.link }
 
+    /// False for a vault made with a key from another OpenAI organization,
+    /// which this key can neither attach nor delete.
+    func owns(_ link: BackgroundLink) -> Bool {
+        guard let theirs = link.organization, let mine = organization else { return true }
+        return theirs == mine
+    }
+
     /// Every record on this iPhone, oldest first. A locked Keychain gives none.
     func links() async -> [BackgroundLink] {
         var found = [BackgroundLink]()
@@ -331,9 +338,19 @@ struct BackgroundAccess: Sendable {
             _ = await connections.release(grant)
             throw error
         }
+        let host = String(fresh.link.host.prefix(120))
         do {
-            let host = String(fresh.link.host.prefix(120))
             fresh.link.vault = try await api.createVault(name: "Blot · " + host, marker: fresh.link.id)
+        } catch let failure as ComputerFailure where failure.definite {
+            // OpenAI refused, so no vault exists and nothing is left to remove.
+            _ = await connections.release(grant)
+            do { try await connections.dropBackground(account) } catch { throw BackgroundFailure.storage }
+            throw Self.explain(failure)
+        } catch {
+            _ = await remove(account)
+            throw Self.explain(error)
+        }
+        do {
             try await save(fresh)
             fresh.link.credential = try await api.createCredential(
                 vault: fresh.link.vault ?? "", name: host, secret: secret)
@@ -353,7 +370,7 @@ struct BackgroundAccess: Sendable {
     @discardableResult func remove(_ account: UUID) async -> Removal {
         guard var record = try? await record(account) else { return Removal(deleted: false, revoked: false) }
         var deleted = false
-        if let api, api.reachesVault {
+        if let api, api.reachesVault, owns(record.link) {
             do {
                 var vaults = [record.link.vault].compactMap { $0 }
                 // The create reply was lost, so look for the marker instead.
@@ -391,8 +408,9 @@ struct BackgroundAccess: Sendable {
     /// Before the API key goes. Returns how many OpenAI may still hold.
     func removeAll() async -> Int {
         var left = 0
-        for account in (try? await connections.backgrounds()) ?? [] {
-            if await !remove(account).deleted { left += 1 }
+        // Another local account’s key made the rest, and they stay with it.
+        for link in await links() where owns(link) {
+            if await !remove(link.account).deleted { left += 1 }
         }
         return left
     }
@@ -434,9 +452,11 @@ struct ComputerConnection: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// At most eight, each with its own label. Unusable links are left out.
-    static func list(_ links: [BackgroundLink]) -> [ComputerConnection] {
+    /// An expired sign-in OpenAI can’t refresh would fail the whole turn.
+    static func list(_ links: [BackgroundLink], now: Date = .now) -> [ComputerConnection] {
         var names = Set<String>()
-        return links.filter(\.usable).prefix(8).compactMap { link in
+        let ready = links.filter { $0.usable && $0.expires.map { $0 > now } != false }
+        return ready.prefix(8).compactMap { link in
             guard let vault = link.vault, let credential = link.credential,
                 AgentsAPI.validSession(vault), AgentsAPI.validSession(credential),
                 ConnectorEntry.safe(link.endpoint)

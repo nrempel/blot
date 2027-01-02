@@ -96,7 +96,7 @@ struct ComputerSetup: Identifiable, Equatable {
     /// each start, so one turned off since is never attached.
     func sources() async -> [ComputerConnection] {
         guard connected, let background = background() else { return [] }
-        return ComputerConnection.list(await background.links())
+        return ComputerConnection.list(await background.links().filter(background.owns))
     }
 
     private func locate(_ id: UUID) -> (channel: Int, task: Int)? {

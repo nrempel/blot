@@ -364,10 +364,10 @@ struct ConnectionDetail: View {
                     Button("Disconnect", role: .destructive) { confirming = true }
                 } footer: {
                     Text(
-                        !grant.revocable
+                        (!grant.revocable
                             ? "Removes the sign-in from this iPhone. This server doesn’t offer a way to revoke it, so also remove Blot in your account settings there."
                             : "Removes the sign-in from this iPhone and asks the server to revoke it.")
-                        + (link == nil ? "" : " The background sign-in is deleted from OpenAI’s vault too.")
+                            + (link == nil ? "" : " The background sign-in is deleted from OpenAI’s vault too."))
                 }
             }
             if checking { ProgressView("Asking the server for its tools…") }
@@ -459,8 +459,9 @@ struct ConnectionDetail: View {
             withheld = connector.withheld
             partial = !connector.discoveryComplete
             problem = nil
-            // A tool no longer listed as read-only here stops reaching jobs too.
-            if !partial, link != nil {
+            // A tool no longer listed as read-only here stops reaching jobs too,
+            // also when the list is cut short. Sign in again to add one back.
+            if link != nil {
                 await access?.narrow(id, to: tools)
                 link = try? await access?.link(id)
             }
