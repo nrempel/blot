@@ -93,7 +93,7 @@ struct ServerDirectory: Equatable {
     /// The one listed server a draft plainly asks about, unless this
     /// channel already reads from it. Matching happens on the phone.
     func offer(for draft: String, bound: [ChannelConnection]) -> ServerListing? {
-        // Words keep inner dots so a host reads as one word. Any other
+        // Words keep inner dots so a host reads as one word. Sentence
         // punctuation ends a phrase, so a hint never spans two sentences.
         var words: [String] = []
         var text = " "
@@ -109,7 +109,7 @@ struct ServerDirectory: Equatable {
                     words.append(plain)
                     text += plain + " "
                 }
-                if plain != word || mark != " " { text += "| " }
+                if plain != word || ",;:!?".contains(mark) { text += "| " }
                 word = ""
             }
         }
