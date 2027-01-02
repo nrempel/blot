@@ -551,6 +551,8 @@ struct ComputerTask: Codable, Identifiable, Equatable, Sendable {
     var files = [ComputerFile]()
     var spent: Int?
     var stopRequested: Bool?
+    /// A stop OpenAI accepted but had not carried out when Blot stopped waiting.
+    var stopUnconfirmed: Bool?
     /// Requests already answered. OpenAI can list one for a moment after the answer arrives.
     var answered: [String]?
     /// The scheduled job this run belongs to, if any.
@@ -1159,6 +1161,14 @@ struct ComputerRunner: Sendable {
 
     /// Retrieve what OpenAI holds and replace local guesses with it.
     @discardableResult func reconcile(_ id: UUID) async -> ComputerTask? {
+        guard let task = await read(id) else { return nil }
+        // A stop that was still unconfirmed owes the session its deletion once the work ends,
+        // whichever read finds that out: the follower, a foreground check or a background refresh.
+        guard task.stopUnconfirmed == true, task.settled, task.remote != .deleted else { return task }
+        return await stop(id)
+    }
+
+    private func read(_ id: UUID) async -> ComputerTask? {
         guard var task = await update(id, { _ in }) else { return nil }
         if task.creationUnknown {
             guard let found = try? await api.find(request: id) else {
@@ -1485,6 +1495,7 @@ struct ComputerRunner: Sendable {
                         : "Stop not confirmed. OpenAI accepted the request but still reports work in progress. It may still run and cost money. Stop again to retry."
             if unsaved > 0 { note += " " + String(unsaved) + " file(s) could not be saved." }
             task.note = note
+            task.stopUnconfirmed = removed || !reached || confirmed ? nil : true
             guard !task.settled else { return }
             if removed || !reached || confirmed {
                 task.state = .stopped

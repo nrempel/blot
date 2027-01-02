@@ -955,6 +955,20 @@ A speaker beside a finished answer opens a foreground player. It uses Apple's [A
 
 The full local suite, strict lint and project checks passed. Tests reject streaming or partial answers, edited text, replacement generations and another channel. [Audio and accessibility checks](device-checks.md#read-aloud) remain manual.
 
+## Dictate into a draft on the iPhone
+
+Read-aloud already existed, so this adds only dictation. It is off until someone reads the explanation and turns it on. Blot then asks only for the microphone. Apple's on-device `DictationTranscriber` has no server fallback, and the microphone button stays hidden for an unsupported language. Words follow the existing draft. Typing, sending, changing destination, leaving the app or playing an answer stops dictation. The voice conversation button is hidden while dictating. Both features share microphone access, language file installation and audio conversion in `Blot/SpeechInput.swift`. While dictating, the status replaces every other line above the composer, including the reply target.
+
+Verified locally:
+
+- `scripts/test.sh`, strict Swift lint on the changed files and the unsigned Simulator build passed. Portable tests cover opt-in, denied access and recovery, late and revised words, draft edits, destination changes before and during listening, interruption and a dictated “send” staying unsent.
+- On an iPhone 17 Simulator (iOS 26.5), the microphone alert appeared only after opting in and was the only alert. Denying it kept the draft. The fictional `--dictation-tour` showed one line above the composer and restored the reply target afterward. It also passed at the largest text size in dark mode. The synthetic voice conversation test still passes with the shared code, but it never opens the microphone. Inspected the screenshots, including the microphone and waveform side by side at the largest text size.
+- In a separate Mac app that had never been granted speech recognition, Apple's transcriber returned the right words from a synthesized audio file. The app did not use Blot's microphone code.
+
+Apple's transcriber did not start in the Simulator: it offered no audio format, with speech recognition authorized or not. Blot showed its error and kept the draft.
+
+Still unverified: all real microphone input on an iPhone, including starting with only the microphone allowed, audio conversion, recognition quality, the language download inside Blot, calls and headset changes, voice conversations through the shared microphone code, switching between the two, read-aloud volume after dictating, and VoiceOver. Use the [dictation device checks](device-checks.md#dictation). No hosted tour.
+
 ## Talk in the current channel
 
 The composer waveform opens a foreground voice conversation using iOS 26 SpeechTranscriber and on-device playback. Transcribed words use the normal streamed ChatGPT plan request and stay with the text reply in that channel. Drafts are untouched. Speech or the Interrupt button stops playback and an in-flight reply, keeping the question and any partial text available to follow-ups when Recent context is enabled. Approvals still require an on-screen tap.
@@ -2267,6 +2281,16 @@ Verified on Linux with Swift 6.1.2: `scripts/test.sh` including the new `Tests/S
 
 Unverified: the Xcode build, Keychain behavior, the share extension and citation links on an iPhone or Simulator. No view changed, so no simulator tour was run. `Blot/GitHubConnection.swift` was read in its open proposal and left unchanged.
 
+## Read-only public page tool
+
+The model can ask Blot to read a public page through a fourth local function, `open_page`. It is off in every channel until the person allows it from an inline prompt the first time the model asks. [docs/security.md](security.md#public-web-pages) lists the controls: supplied addresses only, HTTPS public names, address checks after DNS and after connection, three validated redirects, GET without cookies or credentials, 2 MB, three text types, script and hidden-element removal, the connector untrusted-evidence label, five pages per request, a saved receipt for each call and a checked source link on the answer.
+
+Verified with `scripts/test.sh`, strict swift-format lint and an unsigned iOS Simulator build-for-testing. The new `Tests/WebPageChecks.swift` uses a stub resolver and transport and covers private and reserved addresses, refused addresses, redirects to private destinations, a changed address after lookup, oversized bodies, wrong content types, injected page text staying under the label, hidden Unicode, the call cap and the unanswered and declined channel states.
+
+An independent security review of the first version found three Medium and eight Low issues. Fixed and covered in `Tests/WebPageChecks.swift`: the person's own spelling of the address is requested and recorded, and encoded reserved characters never match plain ones (M1). Unmatched end tags cost constant time, nesting inside a hidden element is capped, the parser checks for cancellation, trailing punctuation trims are capped, and worst-case pages of about 2 MB are timed (M2). A refused login or client-certificate request is a “site asks for a sign-in” failure with a receipt (M3). A network's own NAT64 prefix is found and checked (L2). Turning pages off cancels a fetch in progress, is read before each redirect and leaves a receipt (L3). Receipts list every contacted host (L4). CSS comments, escapes, numeric values, more hiding styles, `popover`, stray end tags, nested script escapes and the other comment endings are handled (L5). Characters Unicode defines as invisible are dropped except where they shape emoji or Arabic and Indic text (L6). Page text sits between two copies of a random mark after the source list (L7). Bare file names are not addresses and one twenty-second limit covers the call (L8). L1 stays a documented residual risk: a name that changes between lookup and connection can get one TLS handshake with a private address.
+
+Unverified: a live page fetch with `URLSession` and `getaddrinfo`, the reported remote address on cellular, VPN or NAT64 networks, the inline prompt and receipts on an iPhone or Simulator, and a real model choosing the tool. No simulator tour was run.
+
 ## Read Calendar and Reminders when asked
 
 The model can call two read-only tools, `calendar_events(start, end, calendars?)` and `reminders(list?, due_before?, include_completed)`. Both are off for every channel. The first request stops on an inline card that names what is read and sent to OpenAI. The person chooses calendars or lists there, which is the only place the iOS prompt can appear, and then confirms the usual retry review. Channel details can change the choice or turn it off. A read covers at most 31 days and 50 items, leaves out notes, guests and links, runs text through `Untrusted.visible`, labels rows as untrusted evidence and leaves a receipt without event text in **Review activity**. One read may follow a clock reading so the model can learn the date first. The clock returns UTC with the phone’s local time, UTC offset and IANA time zone, so day ranges use the local day; a portable check covers 22:30 local, where the UTC day has already changed. A result already read is held if access is turned off before it is sent, day-only reminders are overdue after their day ends, and canceled events are left out. Nothing writes to EventKit.
@@ -2369,6 +2393,18 @@ Fixed:
 Verified: `scripts/test.sh` (all portable suites and 20 Python checks), the unsigned generic iOS Simulator `xcodebuild build-for-testing`, and the new deterministic `BlotUITests/AccessibilityTests.swift` suite (`testAuditMainTourScreens` and `testAuditSignInAndEmptyConversation`) passing with zero hit-region, description, detection, or trait audit failures on the iPhone 17e Simulator (iOS 26.5). Visually verified `--tour` captures at `AX5` + Increase Contrast (light and dark) and default size + Increase Contrast.
 
 Still unverified: physical-device VoiceOver spoken focus order and rotor navigation, system Bold Text on hardware, and live signed-in / real-account states.
+
+## Suggest a channel name on device and start a new task from the Action Button
+
+Added an optional **Suggest a name and shorter role** button to New channel. It uses only Apple's on-device `SystemLanguageModel.default` behind `canImport(FoundationModels)` and an availability check, and is absent otherwise. Output is treated as untrusted: trimmed, length-limited, rejected when it repeats an existing channel name or echoes the role, and applied only on tap. Added a **New Task** App Intent and shortcut that opens the last selected channel with the composer focused, keeps the existing draft and sends nothing; it refuses when that channel is archived or missing. New Task also closes an open voice conversation, which stops the microphone and speech through the sheet's existing teardown; turns already in the channel stay. Other shortcuts still leave voice paused.
+
+The Control Center control is not shipped. A `ControlWidget` needs a WidgetKit extension, and main has none; the only one is in the open Live Activity pull request (#22). The control should be added to that bundle once it lands, reusing `NewTaskIntent`.
+
+Verified on Linux: `scripts/test.sh` and strict `swift format lint` for the changed sources. Portable checks covered no model, model not ready, blank and overlong roles, a thrown error, blank output, cleanup, duplicate and overlong names, echoed summaries, and new-task routing with draft preservation and archived-channel refusal. `Tests/Project.py` checks that Foundation Models is imported in one file with no Private Cloud Compute or networking reference.
+
+Unverified: the Foundation Models code path itself (generation quality, languages, refusals, availability states) on an Apple Intelligence iPhone, the suggestion button's appearance, Dynamic Type, dark mode and VoiceOver, Action Button assignment, the locked-device authentication prompt, composer focus after a cold launch from the intent, and the voice sheet actually closing with audio stopped and the composer focused when New Task runs mid-conversation (only the routing decision and the engine reset are covered by portable checks). The native build and lint are checked by CI on the pull request.
+
+
 
 ## Live Simulator retest of newly merged features (e81c64e)
 

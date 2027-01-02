@@ -285,6 +285,12 @@ Behavior:
 
 Not yet done: background return checks, “Check in channel”, saved “what changed” questions and loading the next commit page remain public-only. They are hidden and refused for a channel bound to an account. A Blot-side MCP client is still the preferred route for broader tools.
 
+## Dictation
+
+Blot uses [SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer) with [DictationTranscriber](https://developer.apple.com/documentation/speech/dictationtranscriber), which runs on the device. [AssetInventory](https://developer.apple.com/documentation/speech/assetinventory) installs the language file. There is no fallback to server recognition, no OpenAI audio service and no account or key. The microphone is hidden when the transcriber doesn’t support the iPhone’s first language.
+
+`Blot/SpeechInput.swift` holds the microphone and language file code that dictation shares with voice conversations. Forks keep `NSMicrophoneUsageDescription` in `Blot/Info.plist`. No entitlement is needed.
+
 ## GitHub writes
 
 Off by default, with no way to turn it on in a release or a fresh clone. `WriteCapability` needs a `WriteAuthorizer`, and no build supplies one. Blot has no GitHub registration, write scope or token, and the public read client cannot produce a write lease. Only the fictional demo (`--tour --write-tour`, Debug builds) installs a stand-in that answers from memory.
@@ -295,7 +301,7 @@ All of this is verified against stubbed HTTP only. Before enabling it, a fork or
 
 ## Spoken answers
 
-Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Blot requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
+Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Playback requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.
 
 Live voice conversations are a separate, opt-in mode. OpenAI’s [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) state: “Audio/video input, the Files upload API, and the transcription API are not supported by this flow.” [Models and inference](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) states: “Use the public Responses API endpoint above for this ChatGPT plan usage flow; do not point it at ChatGPT's `backend-api` endpoints.” That flow does not authorize Realtime API access. Blot uses Apple’s on-device SpeechTranscriber for speech input and sends only normal text requests via Responses; no Realtime endpoint or user API key is used.
 

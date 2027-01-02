@@ -8,7 +8,11 @@ Blot asks for microphone access when you tap **Start voice**. Apple’s on-devic
 
 Blot adds the current workspace’s non-archived channel names, opaque identifiers and a generic “Blot channel” label to a protected local Spotlight index. Channel names are visible to iPhone Search; don’t put sensitive details in a name if you don’t want it to appear there. Blot does not index messages, answers, drafts, briefs, attachments, credentials or account details. Switch off Blot’s search content in iOS Settings if you don’t want channel names in search results.
 
-Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot.
+Shortcuts can show channel names for selection. **What Needs Me** returns counts, not what the items are. **Ask Blot in Channel** hands the text you give Shortcuts to Blot’s composer without contacting a model. Sending still requires you to review and send in Blot. **New Task** only opens the last channel’s composer.
+
+## Suggestions on this iPhone
+
+When you ask for a channel name and summary, Blot gives the role text you typed to Apple’s on-device language model (`SystemLanguageModel`). Blot makes no network request for this, does not use Apple’s Private Cloud Compute model and does not send the text to ChatGPT or any other service. The suggestion is treated as untrusted text: Blot trims it, drops anything too long or already used as a channel name, and changes nothing until you tap it.
 
 ## Optional simulator web search
 
@@ -297,6 +301,12 @@ Only a Debug iPhone launched for [private pairing](../Host/README.md#pair-a-debu
 ## Imported browser snapshots
 
 Opening a supported JSON snapshot copies its reported source URL, capture time, page title, visible text and truncation flag into a local preview in the selected channel. **Later** keeps that copy for review. Unattached previews stay out of messages, including independent reviews. Tap **Attach** to add the preview to the draft, or use the trash button to delete the local preview. A file can be edited, so treat those claims as unverified. Importing does not fetch the URL. Opening the source link contacts that site. Sending includes those text fields in the request to OpenAI. If the snapshot also includes a timestamped browser image, Blot keeps it locally for inspection and omits it from model requests and exported answers. The host job ID, original filename and unrelated JSON fields stay out of that request. As with other attachments, answers may quote the content. Including source links and titles in an exported answer adds the snapshot citation without appending the page body. Deleting the attachment or request does not delete the file in Files or the host’s copy.
+
+## Dictation
+
+Dictation is off until you turn it on. Blot then asks iOS for microphone access only. Apple’s [on-device transcriber](https://developer.apple.com/documentation/speech/dictationtranscriber) turns your voice into text. Blot has no server fallback, saves no audio and doesn’t send audio to Apple or OpenAI. If the language file is missing, iOS downloads it from Apple.
+
+Recognized words become part of your draft and are saved on the iPhone like typed text. They go to OpenAI only when you send the message, or when you include them in later context. Blot stops listening when you leave the app, change the draft or its destination, or play an answer aloud. Turning dictation off in Blot doesn’t change the iOS permission. Manage that in Settings.
 
 ## Read aloud
 
