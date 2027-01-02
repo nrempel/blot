@@ -101,7 +101,7 @@ final class FakeResponsesUITests: XCTestCase {
     @MainActor func testConnectorRowsAskForChatGPTFirst() throws {
         let app = try launch("streamed-answer", extra: ["--google-test-server", "--microsoft-test-server"])
         app.buttons["details"].firstMatch.tap()
-        tap(app.staticTexts["Channel options"], in: app)
+        tap(app.buttons["Channel options"], in: app)
         tap(app.buttons["channel-connections"], in: app)
         for (name, title) in [("google", "Google Calendar"), ("microsoft", "Microsoft 365")] {
             let row = app.buttons["connector-" + name]

@@ -156,7 +156,7 @@ struct CalendarImport: View {
                     Button("Choose calendar") { load(nil) }
                 } footer: {
                     Text(
-                        "You can revoke access in Settings. Delete saved copies separately under Looking after."
+                        "You can revoke access in Settings. Delete saved copies separately under Coming up."
                     )
                 }
             }
