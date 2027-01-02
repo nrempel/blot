@@ -985,6 +985,10 @@ enum OAuthChecks {
         check(bundled.offer(for: "Any new Sentry errors today?", bound: []) == sentry)
         check(bundled.offer(for: "See https://linear.app/acme/issue/ENG-1", bound: [])?.id == "linear")
         check(bundled.offer(for: "Fit a linear model to this", bound: []) == nil)
+        check(bundled.offer(for: "Please check the Linear issue.", bound: [])?.id == "linear")
+        check(bundled.offer(for: "Open www.sentry.io.", bound: []) == sentry)
+        check(bundled.offer(for: "Open https://sentry.io.example.com/a", bound: []) == nil)
+        check(bundled.offer(for: "Open notsentry.io", bound: []) == nil)
         check(bundled.offer(for: "Compare the Linear issue with sentry errors", bound: []) == nil)
         check(
             bundled.offer(for: "", bound: []) == nil

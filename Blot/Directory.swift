@@ -93,13 +93,15 @@ struct ServerDirectory: Equatable {
     /// The one listed server a draft plainly asks about, unless this
     /// channel already reads from it. Matching happens on the phone.
     func offer(for draft: String, bound: [ChannelConnection]) -> ServerListing? {
-        let text =
-            " "
-            + draft.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "." }.joined(separator: " ")
-            + " "
+        // Words keep inner dots so a host reads as one word. Sentence dots go.
+        let words = draft.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "." }
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }.filter { !$0.isEmpty }
+        let text = " " + words.joined(separator: " ") + " "
         let named = listings.filter { listing in
-            listing.hints.contains {
-                text.contains(" " + $0 + " ") || ($0.contains(".") && text.contains($0))
+            listing.hints.contains { hint in
+                hint.contains(".")
+                    ? words.contains { $0 == hint || $0.hasSuffix("." + hint) }
+                    : text.contains(" " + hint + " ")
             }
         }
         guard named.count == 1, let listing = named.first,
