@@ -145,7 +145,7 @@ struct WidgetSnapshot: Codable, Equatable {
             let needsYou = Attention(workspace, at: now).needsYou
             let lead = needsYou.first
             needsYouCount = needsYou.count
-            needsYouHeadline = lead?.displayText.primary
+            needsYouHeadline = lead?.title
             needsYouChannel = lead?.channel
             needsYouLink = lead.map { BlotLink.forTarget($0.id) }?.url ?? BlotLink.needsYou.url
             lastAnswer = Self.latestAnswer(in: workspace)
