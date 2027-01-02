@@ -1,21 +1,84 @@
 import XCTest
 
 extension BlotUITests {
-    @MainActor func testEmptyRemindersStartsDraft() {
+    @MainActor func testRemindersQuickAddAndManage() {
         continueAfterFailure = false
+        let app = openReminders()
+        let field = app.textFields["reminders-quick-add"]
+        let add = app.buttons["reminders-add-button"]
+        let alerts = app.buttons["reminders-alerts-menu"]
+        keep("reminders-after-empty", after: field)
+        XCTAssertFalse(add.isEnabled)
+        XCTAssertTrue(app.buttons["reminders-chip-tonight"].isHittable)
+        XCTAssertTrue(app.buttons.matching(identifier: "reminders-suggestion").firstMatch.isHittable)
+        alerts.tap()
+        keep("reminders-after-alerts", after: app.buttons["Muted"])
+        app.buttons["Muted"].tap()
+
+        field.tap()
+        field.typeText("Call the plumber Friday")
+        XCTAssertTrue(add.isEnabled)
+        field.typeText("\n")
+        let row = app.buttons.matching(identifier: "reminders-row").firstMatch
+        keep("reminders-after-added", after: row)
+        XCTAssertTrue(row.label.contains("Call the plumber"))
+        XCTAssertFalse(row.label.contains("plumber Friday"))
+        row.tap()
+        let edit = app.textFields["reminders-edit-title"]
+        keep("reminders-after-inline-edit", after: edit)
+        edit.tap()
+        edit.typeText(" soon")
+        let save = app.buttons["reminders-edit-save"]
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("soon"))
+        row.press(forDuration: 0.8)
+        app.buttons["Snooze one hour"].tap()
+        XCTAssertTrue(
+            app.staticTexts["Today"].waitForExistence(timeout: 5)
+                || app.staticTexts["Upcoming"].exists)
+        row.swipeRight()
+        app.buttons["Complete"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+
+        app.buttons.matching(identifier: "reminders-suggestion").firstMatch.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 0.8)
+        app.buttons["Delete"].tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor func testRemindersAccessibilitySize() {
+        continueAfterFailure = false
+        let app = openReminders(options: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
+        ])
+        let field = app.textFields["reminders-quick-add"]
+        keep("reminders-after-AX5", after: field)
+        let tonight = app.buttons["reminders-chip-tonight"]
+        XCTAssertTrue(tonight.isHittable)
+        XCTAssertGreaterThanOrEqual(tonight.frame.height, 44)
+        field.tap()
+        field.typeText("Read")
+        let add = app.buttons["reminders-add-button"]
+        XCTAssertTrue(add.isHittable)
+        XCTAssertGreaterThanOrEqual(add.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(add.frame.height, 44)
+        keep("reminders-after-AX5-keyboard", after: add)
+        add.tap()
+        XCTAssertTrue(app.buttons["reminders-row"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor private func openReminders(options: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["BLOT_UI_TEST"] = UUID().uuidString
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + options
         app.launch()
         XCTAssertTrue(app.buttons["details"].waitForExistence(timeout: 12))
         app.buttons["details"].tap()
         app.buttons["Reminders"].tap()
-        let add = app.buttons["new-reminder"]
-        XCTAssertTrue(add.waitForExistence(timeout: 8))
-        add.tap()
-        let draft = app.descendants(matching: .any).matching(identifier: "draft").firstMatch
-        XCTAssertTrue(draft.waitForExistence(timeout: 8))
-        XCTAssertEqual(draft.value as? String, "Remind me ")
+        return app
     }
 
     @MainActor func testEmptyChannelOpensDescriptionEditor() {

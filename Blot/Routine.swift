@@ -5,6 +5,8 @@ struct SavedReminder: Codable {
     let schedule: ReminderSchedule
     let version: String?
     var proposalID: UUID?
+    var createdInReminders: Bool?
+    var snoozedUntil: Date?
 
     @MainActor static func key(for store: Store) -> String {
         "Blot.Reminders.\(store.account.slot.key).\(store.state.owner?.uuidString ?? "local").\(store.channel.id)"
@@ -30,7 +32,12 @@ struct SavedReminder: Codable {
 
 extension ReminderSchedule {
     var nextDate: Date {
-        frequency == .once ? date : occurrence(from: .now, direction: .forward) ?? date
+        nextDate(after: .now)
+    }
+
+    func nextDate(after now: Date) -> Date {
+        guard frequency != .once, date <= now else { return date }
+        return occurrence(from: now, direction: .forward) ?? date
     }
 
     var summary: String {

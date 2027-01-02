@@ -243,7 +243,9 @@ extension Store {
         state = next
         scheduleSuccessor(successor, in: id)
         #if os(iOS)
-            if !tour, let old, old.due != nil, value?.done == true || value?.due != old.due {
+            if !usesFictionalIntentWorkspace, !sourceTour, let old, old.due != nil,
+                value?.done == true || value?.due != old.due
+            {
                 ReminderDelegate.clear([old.reminderID])
             }
         #endif
