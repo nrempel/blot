@@ -144,6 +144,19 @@ Blot can read your Outlook calendar and mail, read-only, straight from your iPho
 
 In Blot, open a channel’s settings and choose **Connect Microsoft account…**, or ask about your Outlook mail or calendar and accept the inline offer. Some work or school tenants require an administrator to approve the app first. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone; Microsoft gives public clients no way to revoke a token, so also remove the app under [My Apps](https://myapps.microsoft.com) (work or school) or [account consent](https://account.live.com/consent/Manage) (personal) to end access there. See [provider notes](docs/providers.md#microsoft-365-calendar-and-mail).
 
+### Optional: Google Calendar
+
+Blot can read your primary Google calendar, read-only, straight from your iPhone. The repository ships no Google OAuth client, so a fresh build shows **Not configured in this build** under **Connections · Google Calendar**. To enable it, create your own. It is free and needs no client secret. **Status: in progress. Real Google sign-in and live reads are not yet verified on a physical iPhone.**
+
+1. In the [Google Cloud console](https://console.cloud.google.com), create a project and enable both the **Google Calendar API** and the **Google Calendar MCP API** (`calendar-json.googleapis.com` and `calendarmcp.googleapis.com`), as Google’s [Calendar MCP setup](https://developers.google.com/workspace/calendar/api/guides/configure-mcp-server) describes.
+2. Under **Google Auth Platform**, configure the consent screen with audience **External**, leave it in **Testing**, and add the Google accounts you will sign in with as **test users**. Under **Data access**, add only the scope `https://www.googleapis.com/auth/calendar.readonly`.
+3. Under **Clients → Create client**, choose application type **iOS** and enter the `BLOT_BUNDLE_ID` from your `Config/Local.xcconfig`. Select **Use this client for an AI-powered agent**, which Google requires for its MCP servers. There is no client secret; Blot signs in with [PKCE](https://developers.google.com/identity/protocols/oauth2/native-app).
+4. Copy the **Client ID** (it ends in `.apps.googleusercontent.com`) into `Config/Local.xcconfig` as `BLOT_GOOGLE_CLIENT_ID = <your ID>` and rebuild. Blot derives the redirect scheme, the reversed client ID, from it. The ID is not a secret, but it is yours, so it stays out of Git.
+
+Testing mode has limits set by Google: at most 100 listed test users, an “unverified app” notice at sign-in, and a sign-in that [expires after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration), after which Blot asks you to reconnect. Lifting them means publishing the consent screen and passing Google’s verification for a sensitive scope.
+
+In Blot, open a channel’s settings and choose **Connect Google account…**, or ask about your Google calendar and accept the inline offer. Sign-ins stay in the iPhone’s Keychain. **Disconnect** erases them from the phone and asks Google to revoke them; if Google can’t be reached, remove Blot under [third-party connections](https://myaccount.google.com/connections). See [provider notes](docs/providers.md#google-calendar).
+
 To update, run `git pull` and rebuild on your iPhone in Xcode. `Config/Local.xcconfig` is ignored by Git, so your settings survive updates. Never commit your Team ID.
 
 ## Contribute

@@ -52,6 +52,13 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Mail and calendar text is attacker-controlled. It passes through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. A message can still try to persuade the model, but the model holds no write tool and cannot reach another account or channel.
 - Sign-in replies are single use and checked for state, PKCE verifier, nonce, audience, issuer and account before anything is saved. Provider error descriptions are never shown or forwarded.
 
+### Google Calendar
+
+- The model can request two read-only calls, and only in a channel the person bound to an account. Google’s server also lists write tools; Blot never forwards Google’s tool list, descriptions or schemas to the model, builds every argument itself from validated dates and a bounded search phrase, and calls only `list_events` or `search_events`, and only while Google lists that tool once and not as writing.
+- The bearer token is sent only to `calendarmcp.googleapis.com` and the refresh token only to Google’s token and revocation endpoints. Tokens never enter evidence, receipts, the workspace archive, errors or model input.
+- Event text is attacker-controlled: anyone can send an invitation. Only named structured fields are kept and Google’s free-text result is dropped. They pass through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. Links are kept only on Google Calendar’s hosts.
+- Sign-in replies are single use and checked for scheme, path, state, PKCE verifier, nonce, audience, issuer, granted scope and account before anything is saved.
+
 ### Permissions outside the model
 
 - Sending, attaching evidence, sharing an answer with another channel, scheduling, calendar import, browser reads and sign-in each need a tap on a control that states the exact content or destination. None is reachable from model output.
@@ -71,6 +78,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - ChatGPT registrations are generic passwords, one per account slot, readable only while unlocked and never migrated to another device (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). They are not synchronized and use the app's own access group. The share extension has no Keychain entitlement in common with the app.
 - Browser status keys use a separate service and can only read job status.
 - Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
+- Google sign-ins are stored the same way under a Google-only service, one item per Google account. Disconnect deletes the item, then asks Google to revoke the refresh token; when that is not confirmed the dialog says so and links to Google’s connections page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging

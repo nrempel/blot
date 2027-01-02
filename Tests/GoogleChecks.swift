@@ -45,7 +45,8 @@ enum GoogleChecks {
         let client = GoogleTestServer.client
         assert(client.scheme == "com.googleusercontent.apps.000000000000-blottestserver")
         assert(client.redirect == "com.googleusercontent.apps.000000000000-blottestserver:/oauth2redirect")
-        assert(GoogleClient.scopes == ["openid", "email", "https://www.googleapis.com/auth/calendar.readonly"])
+        assert(
+            GoogleClient.scopes == ["openid", "email", "https://www.googleapis.com/auth/calendar.readonly"])
 
         let clock = GoogleClock()
         let server = GoogleTestServer()
@@ -92,7 +93,7 @@ enum GoogleChecks {
         assert(home.username == "test.user@example.com" && home.connected)
         await fails(.duplicate) { try await accounts.finish(first, callback: good, owner: owner) }
         let exchange = server.requests.last { $0.url == GoogleClient.token }!
-        let form = String(decoding: exchange.httpBody!, as: UTF8.self)
+        let form = String(decoding: exchange.httpBody!, as: UTF8.self).removingPercentEncoding!
         assert(form.contains("code_verifier=" + first.verifier) && !form.contains("client_secret"))
         let abandoned = try await accounts.begin(owner: owner)
         await accounts.abandon(abandoned)
@@ -273,7 +274,8 @@ enum GoogleChecks {
         assert(ConnectorToolbox.today(Date(timeIntervalSince1970: 1_800_000_000), in: zone) == "2027-01-15")
         assert(
             ConnectorToolbox.today(
-                Date(timeIntervalSince1970: 1_800_000_000 + 6 * 3600), in: TimeZone(identifier: "Asia/Tokyo")!)
+                Date(timeIntervalSince1970: 1_800_000_000 + 16 * 3600),
+                in: TimeZone(identifier: "Asia/Tokyo")!)
                 == "2027-01-16")
 
         // Arguments are Blot’s, checked before anything is sent.
@@ -281,7 +283,8 @@ enum GoogleChecks {
         for bad: [String: Any] in [
             ["start": "2027-01-01"], ["start": "2027-01-02", "end": "2027-01-01"],
             ["start": "2027-01-01", "end": "2027-02-02"], ["start": "2027-02-30", "end": "2027-03-01"],
-            ["start": "2027-01-01T00:00:00Z", "end": "2027-01-02"], ["start": "2027-1-1", "end": "2027-01-02"],
+            ["start": "2027-01-01T00:00:00Z", "end": "2027-01-02"],
+            ["start": "2027-1-1", "end": "2027-01-02"],
             ["start": "2027-01-01", "end": "2027-01-02", "pageToken": "1"],
             ["start": "2027-01-01", "end": "2027-01-02", "calendarId": "other"],
         ] {
@@ -350,7 +353,9 @@ enum GoogleChecks {
         assert(!later.isEmpty && count(server, GoogleClient.token) == exchanges + 1)
         // Every calendar request carries a bearer token and no other credential.
         for request in server.requests where request.url == ConnectorEntry.google.endpoint {
-            assert(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer test-access-token-") == true)
+            assert(
+                request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer test-access-token-")
+                    == true)
             assert(!String(decoding: request.httpBody ?? Data(), as: UTF8.self).contains("test-refresh"))
         }
 
