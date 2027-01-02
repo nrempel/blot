@@ -586,6 +586,7 @@ print("Conversation presentation, blocked priority and generation-safe resolutio
 try await ConnectorChecks.run()
 try await DocsChecks.run()
 try await FakeResponsesChecks.run()
+try await HandoffChecks.run()
 try await HistoryChecks.channelRead()
 try await HistoryChecks.checkChangeAlerts()
 try await HistoryChecks.checkContinuation()

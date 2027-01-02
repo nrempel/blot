@@ -112,7 +112,7 @@ struct WriteReview: View {
     @ViewBuilder private func controls(_ adapter: WriteAdapter) -> some View {
         switch item.phase {
         case .pending:
-            if !desk.available {
+            if !desk.sends(item) {
                 Text("This build can’t send it. Publishing needs a separate connection with write access.")
                     .font(.subheadline).foregroundStyle(.secondary).fixedSize(
                         horizontal: false, vertical: true
@@ -128,7 +128,7 @@ struct WriteReview: View {
                     // The revision on screen is the one approved. A card that is out of date does nothing.
                     run { await desk.approve(item.id, revision: item.revision) }
                 }
-                .buttonStyle(.borderedProminent).disabled(!desk.available || working)
+                .buttonStyle(.borderedProminent).disabled(!desk.sends(item) || working)
                 .accessibilityIdentifier("write-approve")
                 Button("Edit") { editing = true }.buttonStyle(.bordered).disabled(working)
                     .accessibilityIdentifier("write-edit")
@@ -146,7 +146,9 @@ struct WriteReview: View {
             .buttonStyle(.bordered).tint(.primary).disabled(working).font(.subheadline.weight(.medium))
             .accessibilityIdentifier("write-check")
         case .completed:
-            if store.tour, item.receipt != nil {
+            if adapter is WriteTracking {
+                HandoffProgress(item: item)
+            } else if store.tour, item.receipt != nil {
                 // The demo created nothing, so there is nothing real to open.
                 Text("Demo only. Nothing was created on \(item.identity.provider).")
                     .font(.subheadline).foregroundStyle(.secondary)

@@ -1156,6 +1156,7 @@ struct Details: View {
             history
             contextSettings
             connections
+            HandoffEntry()
             localStorage
         }
         .navigationTitle(store.channel.name).navigationBarTitleDisplayMode(.inline)

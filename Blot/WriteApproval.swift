@@ -63,6 +63,8 @@ struct WriteProposal: Codable, Identifiable, Equatable {
     var sealed: Sealed?
     var dispatched: Date?
     var receipt: Receipt?
+    /// What a read-only check last saw of work that continues after the request. See CodingHandoff.swift.
+    var progress: WriteProgress?
     var note: String?
     var created = Date()
     var updated = Date()
@@ -288,12 +290,12 @@ struct WriteProblem: LocalizedError, Equatable {
     /// Long enough for a slow request to land before “not found” counts as an answer.
     static let settling: TimeInterval = 60
 
-    private let capability: WriteCapability?
+    let capability: WriteCapability?
     private let read: () -> Workspace
-    private let change: (UUID, (inout WriteProposal) -> Void) -> Void
+    let change: (UUID, (inout WriteProposal) -> Void) -> Void
     /// Returns false when the change is not on disk.
-    private let persist: () -> Bool
-    private var busy = Set<UUID>()
+    let persist: () -> Bool
+    var busy = Set<UUID>()
     var now: () -> Date = { .now }
 
     init(
@@ -496,18 +498,20 @@ extension Workspace {
 /// Used only behind `WriteCapability` and tested against stubbed HTTP.
 enum GitHubWrite {
     static let all: [WriteAdapter] = [PullRequest(), IssueComment()]
-    static let registry = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+    /// Every adapter Blot can describe. A capability lists the ones it may run.
+    static let registry = Dictionary(
+        uniqueKeysWithValues: (all + [CodingHandoff.CopilotTask()]).map { ($0.id, $0) })
     static let provider = "GitHub"
     private static let api = "https://api.github.com"
     /// Allow for a difference between the phone's clock and GitHub's.
-    private static let skew: TimeInterval = 300
+    static let skew: TimeInterval = 300
     private static let maxPages = 5
 
     private static func clean(_ value: String?) -> String {
         (value ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func repository(_ target: [String: String]) throws -> String {
+    static func repository(_ target: [String: String]) throws -> String {
         let repo = target["repo"] ?? ""
         let parts = repo.split(separator: "/", omittingEmptySubsequences: false)
         let allowed = CharacterSet(
@@ -521,7 +525,7 @@ enum GitHubWrite {
         return repo
     }
 
-    private static func branch(_ value: String?) throws -> String {
+    static func branch(_ value: String?) throws -> String {
         let name = value ?? ""
         let banned = CharacterSet(charactersIn: " ~^:?*[\\").union(.controlCharacters).union(.newlines)
         guard !name.isEmpty, name.utf8.count <= 244, !name.hasPrefix("/"), !name.hasSuffix("/"),
@@ -531,7 +535,7 @@ enum GitHubWrite {
         return name
     }
 
-    private static func prepared(_ url: URL, lease: WriteLease, body: [String: Any]? = nil) throws
+    static func prepared(_ url: URL, lease: WriteLease, body: [String: Any]? = nil) throws
         -> URLRequest
     {
         var request = URLRequest(url: url)
@@ -577,7 +581,7 @@ enum GitHubWrite {
         }
     }
 
-    private static func link(_ url: URL, in repo: String, kinds: [String], fragment: String? = nil) -> Bool {
+    static func link(_ url: URL, in repo: String, kinds: [String], fragment: String? = nil) -> Bool {
         guard url.scheme == "https", url.host == "github.com", url.user == nil, url.port == nil,
             url.query == nil
         else { return false }
@@ -610,7 +614,7 @@ enum GitHubWrite {
         ((row["user"] as? [String: Any])?["login"] as? String)?.caseInsensitiveCompare(login) == .orderedSame
     }
 
-    private static func normalized(_ text: String) -> String {
+    static func normalized(_ text: String) -> String {
         text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -785,6 +789,7 @@ enum GitHubWrite {
         static func tour(_ tour: Bool, arguments: [String] = ProcessInfo.processInfo.arguments)
             -> WriteCapability?
         {
+            if tour, arguments.contains("--handoff-tour") { return CodingHandoff.tour(arguments) }
             guard tour, arguments.contains("--write-tour"), !arguments.contains("--write-off") else {
                 return nil
             }

@@ -185,6 +185,10 @@ Two adapters exist behind that gate: [create a pull request](https://docs.github
 
 All of this is verified against stubbed HTTP only. Before enabling it, a fork or the project needs its own GitHub App or OAuth registration supplied through build configuration, fine-grained repository permissions (pull requests or issues: write), Keychain storage separate from any read grant, and checks for denial, revocation, organization policy, two accounts and upstream disconnect. GitHub’s request and response shapes, rate limits and secondary limits on content creation have not been exercised live.
 
+### Hand off to a coding agent
+
+A third adapter, also off, starts a [Copilot cloud agent task](https://docs.github.com/en/rest/agent-tasks/agent-tasks) through the same approval path. That API is in public preview, accepts only user tokens with the “Agent tasks” permission, and documents the start endpoint for Copilot Business and Enterprise. GitHub bills the person’s Copilot plan. Blot sends `prompt`, `base_ref` and `create_pull_request: true` once, then only reads the task and its pull request while the card is on screen. `WriteCapability` does not include this adapter by default, and the entry point needs an authorizer that also names the acting account. Only `--tour --handoff-tour` in Debug builds installs a stand-in. See the [hand-off research](research/coding-handoff.md) for the comparison with Codex cloud tasks and issue assignment. Verified against stubbed HTTP only.
+
 ## Spoken answers
 
 Blot uses [Natural Language](https://developer.apple.com/documentation/naturallanguage/nllanguagerecognizer) for a language hint and [AVSpeechSynthesizer](https://developer.apple.com/documentation/avfaudio/avspeechsynthesizer/) for user-initiated playback. Blot requests no microphone, transcription, personal voice permission or OpenAI audio service. A missing compatible voice leaves the text available. The Xcode build covers the player. Pronunciation, output routing and interruption recovery still need a real device.

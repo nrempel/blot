@@ -1,4 +1,5 @@
 Blot/Brief.swift
+Blot/CodingHandoff.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
 Blot/ConnectorAuth.swift
