@@ -47,6 +47,13 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Rounds are capped, a call identifier runs once, and a response must keep one identity from creation to completion.
 - GitHub, documentation, browser and web search reads are started by the person from fixed code paths. The model cannot start them.
 
+### Microsoft 365
+
+- The model can request three read-only Graph calls, and only in a channel the person bound to an account. Blot builds every URL itself from validated dates, an opaque message ID and a quoted search phrase. The model never supplies a path, host or header.
+- The bearer token is sent only to `graph.microsoft.com` and the refresh token only to Microsoft’s token endpoint. A next-page link on any other host or path ends the read. Tokens never enter evidence, receipts, the workspace archive, errors or model input; a receipt keeps the tool, coverage and source count.
+- Mail and calendar text is attacker-controlled. It passes through `ConnectorEvidence`: hidden and direction-override characters removed, size capped, labelled untrusted, and returned as a tool result, never as instructions. A message can still try to persuade the model, but the model holds no write tool and cannot reach another account or channel.
+- Sign-in replies are single use and checked for state, PKCE verifier, nonce, audience, issuer and account before anything is saved. Provider error descriptions are never shown or forwarded.
+
 ### Public web pages
 
 `open_page` lets the model ask Blot to read one public page. The iPhone makes the request. Every rule below is enforced in `Blot/WebPage.swift` and `Store.pageOpener`, outside the model.
@@ -83,6 +90,7 @@ Blot assumes injected text will sometimes steer the model. The controls limit wh
 - Browser status keys use a separate service and can only read job status.
 - The optional Agents API key is a generic password under its own service (`com.nrempel.blot.agents-api`), one per account slot, with `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and synchronization off. It is saved only after OpenAI accepts it. It is sent only to `api.openai.com` in the `Authorization` header, over a session with no cache, cookies or redirects. It never appears in a request body, the workspace archive, a task, an export, a notification or model input. Chat requests cannot read it. A locked Keychain is treated as locked, never as a missing key.
 - Signing out of ChatGPT does not remove the Agents API key or stop its tasks. The key belongs to a separate OpenAI API account and has its own control: Delete key, on the Use a computer sheet. The sign-out confirmation says the key stays on this iPhone. Delete it before handing over a phone.
+- Microsoft sign-ins are generic passwords under their own service, one item per Microsoft account, with the same accessibility and synchronization explicitly off. Each is tied to the ChatGPT workspace that connected it. A channel stores only the local identifier of the account it may read. Disconnect deletes the item. Microsoft offers public clients no token revocation, so the disconnect dialog says so and links to Microsoft’s consent page.
 - Credentials never enter workspace archives, the App Group inbox, model input, diagnostics, fixtures or screenshots. Tokens are sent only to their own provider over a session that refuses redirects, cookies and caches.
 
 ### Logging

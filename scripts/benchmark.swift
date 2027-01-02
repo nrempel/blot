@@ -132,7 +132,7 @@ struct Benchmark {
         precondition(store.historyAvailable && store.state.channels.count == channelCount)
         print("Cold launch (Store.init):   \(format(storeInitMS))")
 
-        // Sidebar computation (as Channels.swift evaluates in body)
+        // Sidebar computation (as Sidebar.swift evaluates in body)
         var sidebarSamples: [Double] = []
         let now = Date()
         for _ in 0..<5 {

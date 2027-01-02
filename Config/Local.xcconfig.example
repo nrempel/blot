@@ -9,6 +9,10 @@ BLOT_BUNDLE_ID = com.example.blot
 // entitlement from both targets and disables the Share extension's handoff.
 // BLOT_FREE_TEAM = YES
 
+// Optional. Microsoft 365 / Outlook read-only connector. Paste the Application
+// (client) ID of your own Entra app registration (see README). Not a secret.
+// BLOT_MS_CLIENT_ID = 00000000-0000-0000-0000-000000000000
+
 // Optional: enable read-only private GitHub with your own GitHub App
 // registration (see docs/providers.md). The client ID is public, not a secret.
 // BLOT_GITHUB_CLIENT_ID = Iv23liYourClientID

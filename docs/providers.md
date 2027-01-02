@@ -253,6 +253,30 @@ Verified: `scripts/test.sh` with the stub authorization and resource servers in 
 
 Unverified: registration, sign-in, token exchange, refresh and revocation against any real authorization server, because each needs a personal account. Also the system sign-in sheet, the Keychain store and the screens on an iPhone or Simulator, and the hosted metadata document.
 
+## Microsoft 365 calendar and mail
+
+`Blot/Microsoft.swift` reads Outlook calendar and mail through [Microsoft Graph](https://learn.microsoft.com/en-us/graph/overview) v1.0 directly from the iPhone. It reuses `Connector`, `ToolServer` and `ConnectorEvidence` for permission filtering, argument checks and untrusted output. It is not in the curated directory because no live read on a physical iPhone has been recorded.
+
+**Registration.** Microsoft requires an app registration per client, and Blot commits none. `BLOT_MS_CLIENT_ID` is empty in `Config/Base.xcconfig` and can be set in the ignored `Config/Local.xcconfig`. Empty, malformed or unexpanded values leave the connector showing **Not configured in this build**. The [README](../README.md#optional-microsoft-365--outlook) explains how to register a public client. There is no client secret and no Blot server.
+
+**Sign-in.** [Authorization code with PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow) against the `common` endpoint in a private `ASWebAuthenticationSession`, with the redirect `msauth.<bundle ID>://auth`, S256, a random state and nonce, and `prompt=select_account`. The scopes are `openid profile offline_access User.Read Calendars.Read Mail.Read`, all [delegated and read-only](https://learn.microsoft.com/en-us/graph/permissions-reference). A reply is accepted once, only with the matching state and no unknown or repeated fields. The ID token comes straight from the token endpoint over TLS, which [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) accepts in place of a signature check; Blot still requires the audience, tenant issuer, expiry and nonce to match. The tenant and object ID identify the account. Reconnect must return the same account or nothing changes.
+
+**Tokens.** One Keychain item per account under a Microsoft-only service (see [security](security.md#keychain)). An access token is renewed shortly before it expires or once after a 401, by one shared request per account. A rotated refresh token replaces the old one. `invalid_grant` or `interaction_required` erases the tokens and leaves the account row asking to reconnect. Nothing falls back to another account. Microsoft documents [no revocation endpoint for public clients](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow), so **Disconnect** erases the Keychain item and links to Microsoft’s consent page, where the person removes access upstream.
+
+**Reads.** Three tools are offered to the model, and only in a channel bound to a connected account:
+
+| Tool | Graph request | Fields |
+| --- | --- | --- |
+| `outlook__list_events` | `GET /me/calendarView` (default calendar only), at most 31 days, UTC | subject, start, end, all-day, location, organizer, link |
+| `outlook__search_mail` | `GET /me/messages?$search=` | subject, sender, received time, preview, link, ID |
+| `outlook__read_message` | `GET /me/messages/{id}` as text | the same plus the body |
+
+Each list reads at most two pages of ten and reports **partial** when more remained or a later page failed, distinct from **empty**. A next-page link must stay on `graph.microsoft.com/v1.0`. Source links are kept only on Outlook’s web hosts. One request can make at most three reads. 403 is reported as no access, 429 reports a bounded `Retry-After` and is never retried automatically, and a disconnect or unbinding during a read discards the reply. No other or shared calendars, attachments, shared mailboxes, other users, sending or changes.
+
+**Test server.** A Debug Simulator build launched with `--microsoft-test-server` and a `BLOT_UI_TEST` identifier replaces Microsoft with an in-process stand-in that holds fictional mail, keeps its sign-in in memory and is labelled **Test server · Not Microsoft**. Portable checks use the same stand-in. It proves nothing about a real account.
+
+Unverified: a real registration, Microsoft’s sign-in sheet, consent in a work tenant, Keychain storage and any live Graph read on an iPhone.
+
 ## Private GitHub and MCP
 
 [GitHub’s remote server](https://github.com/github/github-mcp-server/blob/main/docs/remote-server.md) advertises a read-only repository toolset at `https://api.githubcopilot.com/mcp/x/repos/readonly`. A read-only toolset is only one boundary. Blot still needs appropriate service authorization and an account-specific channel binding.
