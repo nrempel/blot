@@ -4,6 +4,7 @@ Use the [standard](design-standard.md) and [experience walkthrough](experience-r
 
 ## Every surface
 
+- [ ] Features appear where and when they're useful. Prefer defaults, suggestions and direct manipulation over forms and descriptive text.
 - [ ] On the smallest supported phone, the last control remains reachable with keyboard up.
 - [ ] Largest accessibility text reflows without clipping essential content or shrinking copy.
 - [ ] In light and dark appearances, measured text contrast reaches 4.5:1.

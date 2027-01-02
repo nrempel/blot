@@ -4,6 +4,8 @@
 
 ## Reduce the surface
 
+**Show, don't explain.** Prefer defaults, suggestions and direct manipulation over forms and descriptive text. Features appear where and when they're useful.
+
 1. **One invitation.** Signed out: ink companion, “What’s on your *mind?*”, **Continue with ChatGPT**. No other controls. After consent and sign-in, open General with the composer and at most three working starters. A starter fills, never sends. Hide them on drafting; retire after the first finished answer. [First launch](design.md#first-launch) · [Onboarding](research/design-research-2027-01-02.md#entry-and-navigation)
 2. **Three places.** Conversation first. Sidebar for attention, channels, search and Settings. Tap the title for the channel page. Push persistent destinations; one temporary sheet for one task, never sheet on sheet. Back restores the draft and reading position. No tabs, setup hub or gesture-only actions. [Plan](design.md) · [Navigation](research/design-research-2027-01-02.md#entry-and-navigation)
 3. **One prominent action.** One command? Show it directly. At most **five** first-level commands **plus one** named group or More; one submenu level, at most five children. Count disabled commands, not separators. Frequent first, destructive last and separate. Long user data belongs in searchable lists. Stricter screen budgets win; never raise [CI ceilings](../Tests/Project.py). [Menus and choice](research/design-research-2027-01-02.md#choice-and-disclosure)
