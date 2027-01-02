@@ -2439,12 +2439,13 @@ final class Store: ObservableObject {
                 let checkDate = Date()
                 inference.deviceChecks = checks?.requested
                 inference.mayRetryStream = { [weak self] in self?.away == false }
+                let provider: any WebSearchProvider = inference
                 if worker.isWebSearch {
                     #if DEBUG && targetEnvironment(simulator)
                         guard testServerMode || !StreamFixture.enabled else { throw Problem.invalid }
                     #endif
                     guard searchEnabled, worker.instructions.count == 1 else { throw Problem.invalid }
-                    let result = try await inference.lookup(
+                    let result = try await provider.lookup(
                         model: selectedModel, question: worker.instructions[0])
                     try Task.checkCancellation()
                     change {
@@ -2460,7 +2461,7 @@ final class Store: ObservableObject {
                     let google = calendar?.joined(gmail) ?? gmail
                     let connectors = outlook?.joined(google) ?? google
                     try Task.checkCancellation()
-                    try await inference.stream(
+                    try await provider.stream(
                         model: selectedModel, input: input,
                         preference: scope.preference,
                         image: requestWorker.passage?.cameraImage, connectors: connectors,

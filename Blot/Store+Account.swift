@@ -154,7 +154,7 @@ extension Store {
 
     func retryKeychain(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard accountStatus == .signedOut, !loading else { return }
@@ -192,7 +192,7 @@ extension Store {
     func loadAccount(
         afterSignIn signedInHere: Bool = false,
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) async {
         guard !locked && !tour && !testingDrafts else { return }
@@ -244,7 +244,7 @@ extension Store {
     /// User initiated only. Loading models cannot verify remaining plan usage.
     func resumePlan(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard suspended, !tour, !state.waitingToResume, renewalDeadline == nil, !loading,
@@ -287,7 +287,7 @@ extension Store {
 
     func discover(
         loadModels: @escaping (Account) async throws -> [Model] = {
-            try await Inference(account: $0).catalog()
+            try await (Inference(account: $0) as any ChatProvider).models()
         }
     ) {
         guard !loading, !away, !locked, !suspended, renewalDeadline == nil, !identityMismatch, label != nil
@@ -321,7 +321,7 @@ extension Store {
                 let list: [Model]
                 #if DEBUG
                     if let testServer {
-                        list = try await Inference(testServer: testServer).catalog()
+                        list = try await (Inference(testServer: testServer) as any ChatProvider).models()
                     } else {
                         guard !testServerMode else { throw Problem.invalid }
                         list = try await loadModels(account)
