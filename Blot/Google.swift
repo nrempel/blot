@@ -300,13 +300,14 @@ actor GoogleAccounts {
     func disconnect(_ id: UUID) async throws -> Bool {
         renewals[id]?.cancel()
         renewals[id] = nil
-        let record = try stored().first { $0.id == id }
+        // Read once, before the erase, so a Keychain fault afterwards cannot strand the grant.
+        let saved = try stored()
         do { try vault.delete(id) } catch { throw GoogleFailure.storage }
         // Already refused by Google: there is nothing left to revoke.
-        guard let record, record.connected else { return true }
+        guard let record = saved.first(where: { $0.id == id }), record.connected else { return true }
         // Revoking ends the whole grant at Google, so it waits until no
         // other workspace on this iPhone still uses the same Google account.
-        let shared = try stored().contains { $0.subject == record.subject && $0.connected }
+        let shared = saved.contains { $0.id != id && $0.subject == record.subject && $0.connected }
         return shared ? true : await revoke(record.refresh)
     }
 
