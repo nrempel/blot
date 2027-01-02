@@ -64,6 +64,8 @@ enum GitHubWriteChecks {
         var delay: UInt64 = 0
         /// GitHub's own clock, sent as the Date header.
         var clock = ISO8601DateFormatter().date(from: "2030-01-01T00:00:00Z")!
+        /// Seconds GitHub's clock advances with each answer.
+        var tick: TimeInterval = 0
 
         static func fields(_ request: URLRequest) -> [String: String] {
             var result = [String: String]()
@@ -100,7 +102,13 @@ enum GitHubWriteChecks {
                 try JSONSerialization.data(withJSONObject: object),
                 HTTPURLResponse(
                     url: request.url!, statusCode: status, httpVersion: nil,
-                    headerFields: ["Date": WriteChecks.Wire.http(lock.withLock { clock })])!
+                    headerFields: [
+                        "Date": WriteChecks.Wire.http(
+                            lock.withLock {
+                                clock += tick
+                                return clock
+                            })
+                    ])!
             )
         }
 
@@ -381,6 +389,10 @@ enum GitHubWriteChecks {
         // The lease carries GitHub's clock from the check, so a lost answer can be placed later.
         world.clock = start.addingTimeInterval(90)
         ok(await access.lease(for: me, destination: repo)?.clock == start.addingTimeInterval(90))
+        // It is the time of the check's last answer, so slow installation reads don't widen the window.
+        world.tick = 7
+        ok(await access.lease(for: me, destination: repo)?.clock == start.addingTimeInterval(90 + 3 * 7))
+        world.tick = 0
         world.clock = start
         ok("\(lease!)".contains("ghu_") == false, "A lease never prints its credential")
         // Every lease asks GitHub again: who this is and whether the repository is still covered.

@@ -161,11 +161,12 @@ struct GitHubWriteSettings: View {
     }
 
     private func disconnect(_ id: UUID) {
-        guard let owner = store.publisher else { return }
+        // Removing access stays possible after ChatGPT sign-out, for the workspace still on screen.
+        guard let owner = store.state.owner else { return }
         Task {
             do {
                 let accepted = try await access.disconnect(id, owner: owner)
-                guard store.publisher == owner else { return }
+                guard store.state.owner == owner else { return }
                 store.state.removeWriteAccess(id)
                 store.save()
                 notice =

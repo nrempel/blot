@@ -192,6 +192,8 @@ actor GitHubWriteAccess {
     private var attempts = [UUID: Attempt]()
     private var refreshing = [UUID: Task<GitHubWriteGrant?, Never>]()
     private var settling: Task<Int, Never>?
+    /// The latest time GitHub has reported on any answer.
+    private var latest: Date?
 
     init(
         config: GitHubWriteConfig, vault: OAuthVault, transport: WriteTransport,
@@ -215,10 +217,9 @@ actor GitHubWriteAccess {
             data.count <= 8_388_608
         else { return nil }
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        return (
-            response.statusCode, object ?? [:],
-            response.value(forHTTPHeaderField: "Date").flatMap(GitHubWrite.httpDate)
-        )
+        let clock = response.value(forHTTPHeaderField: "Date").flatMap(GitHubWrite.httpDate)
+        if let clock { latest = max(latest ?? clock, clock) }
+        return (response.statusCode, object ?? [:], clock)
     }
 
     private func form(_ path: String, _ fields: [(String, String)]) -> URLRequest {
@@ -641,7 +642,9 @@ actor GitHubWriteAccess {
         return WriteLease(
             identity: WriteProposal.Identity(
                 account: grant.id, provider: GitHubWrite.provider, login: grant.login),
-            destinations: [grant.repo], secret: WriteSecret(grant.access), clock: clock)
+            destinations: [grant.repo], secret: WriteSecret(grant.access),
+            // The last answer of the check, not its first: nothing older than the check can match later.
+            clock: clock.map { max($0, latest ?? $0) })
     }
 
     // MARK: Disconnect
