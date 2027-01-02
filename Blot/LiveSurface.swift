@@ -81,17 +81,25 @@ struct WidgetSnapshot: Codable, Equatable {
     let needsYouChannel: String?
     let needsYouLink: URL
     let lastAnswer: LastAnswer?
-    let upcomingFollowUp: UpcomingFollowUp?
+    private let upcomingFollowUp: UpcomingFollowUp?
+    private let upcomingFollowUps: [UpcomingFollowUp]?
     let updatedAt: Date
 
-    func includingDueFollowUp(at date: Date) -> Self {
-        guard let upcomingFollowUp, upcomingFollowUp.activationDate <= date else { return self }
+    var followUps: [UpcomingFollowUp] {
+        upcomingFollowUps ?? upcomingFollowUp.map { [$0] } ?? []
+    }
+
+    func includingDueFollowUps(at date: Date) -> Self {
+        let scheduled = followUps
+        let due = scheduled.prefix { $0.activationDate <= date }
+        guard let first = due.first else { return self }
         return Self(
-            needsYouCount: needsYouCount + 1,
-            needsYouHeadline: needsYouCount == 0 ? upcomingFollowUp.title : needsYouHeadline,
-            needsYouChannel: needsYouCount == 0 ? upcomingFollowUp.channel : needsYouChannel,
-            needsYouLink: needsYouCount == 0 ? upcomingFollowUp.link : needsYouLink,
-            lastAnswer: lastAnswer, upcomingFollowUp: nil, updatedAt: updatedAt)
+            needsYouCount: needsYouCount + due.count,
+            needsYouHeadline: needsYouCount == 0 ? first.title : needsYouHeadline,
+            needsYouChannel: needsYouCount == 0 ? first.channel : needsYouChannel,
+            needsYouLink: needsYouCount == 0 ? first.link : needsYouLink,
+            lastAnswer: lastAnswer, upcomingFollowUp: nil,
+            upcomingFollowUps: Array(scheduled.dropFirst(due.count)), updatedAt: updatedAt)
     }
 }
 
@@ -149,22 +157,23 @@ struct WidgetSnapshot: Codable, Equatable {
             needsYouChannel = lead?.channel
             needsYouLink = lead.map { BlotLink.forTarget($0.id) }?.url ?? BlotLink.needsYou.url
             lastAnswer = Self.latestAnswer(in: workspace)
-            upcomingFollowUp = Self.nextFollowUp(in: workspace, now: now)
+            upcomingFollowUp = nil
+            upcomingFollowUps = Self.scheduledFollowUps(in: workspace, now: now)
             updatedAt = now
         }
 
-        private static func nextFollowUp(in workspace: Workspace, now: Date) -> UpcomingFollowUp? {
-            var earliest: UpcomingFollowUp?
+        private static func scheduledFollowUps(in workspace: Workspace, now: Date) -> [UpcomingFollowUp] {
+            var scheduled = [UpcomingFollowUp]()
             for channel in workspace.channels {
                 for item in channel.brief where !item.done {
                     guard let due = item.due, due > now else { continue }
-                    if let earliest, earliest.activationDate <= due { continue }
-                    earliest = UpcomingFollowUp(
-                        activationDate: due, title: item.text, channel: channel.name,
-                        link: BlotLink.followUp(channel: channel.id, item: item.id).url)
+                    scheduled.append(
+                        UpcomingFollowUp(
+                            activationDate: due, title: item.text, channel: channel.name,
+                            link: BlotLink.followUp(channel: channel.id, item: item.id).url))
                 }
             }
-            return earliest
+            return scheduled.sorted { $0.activationDate < $1.activationDate }
         }
 
         private static func latestAnswer(in workspace: Workspace) -> LastAnswer? {
@@ -231,7 +240,7 @@ extension WidgetSnapshot {
                     channel: SurfacePreview.channel, turn: SurfacePreview.answer,
                     worker: SurfacePreview.worker
                 ).url),
-            upcomingFollowUp: nil, updatedAt: SurfacePreview.date)
+            upcomingFollowUp: nil, upcomingFollowUps: nil, updatedAt: SurfacePreview.date)
     }
 }
 

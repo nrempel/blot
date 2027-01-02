@@ -192,30 +192,37 @@ enum LiveSurfaceChecks {
         let done = BriefItem(
             kind: .commitment, text: "Done", due: now.addingTimeInterval(30), done: true)
         var workspace = Workspace(Channel(name: "Studio"))
-        assert(WidgetSnapshot(workspace: workspace, now: now).upcomingFollowUp == nil)
+        assert(WidgetSnapshot(workspace: workspace, now: now).followUps.isEmpty)
         workspace.channels[0].savedItems = [later, next, done]
         let answer = Worker(
             title: "Notes", instructions: ["Summarize"], updated: now, phase: .finished, answer: "Notes")
         workspace.channels[0].turns = [Turn(date: now, prompt: "Notes", workers: [answer])]
         let snapshot = WidgetSnapshot(workspace: workspace, now: now)
         let link = BlotLink.followUp(channel: workspace.selected, item: next.id).url
-        assert(snapshot.needsYouCount == 0 && snapshot.upcomingFollowUp?.activationDate == activation)
+        assert(
+            snapshot.needsYouCount == 0
+                && snapshot.followUps.map(\.activationDate) == [activation, later.due])
         assert(snapshot.lastAnswer?.excerpt == answer.answer)
-        assert(snapshot.includingDueFollowUp(at: now) == snapshot)
-        assert(snapshot.includingDueFollowUp(at: activation - 1) == snapshot)
-        let activated = snapshot.includingDueFollowUp(at: activation)
+        assert(snapshot.includingDueFollowUps(at: now) == snapshot)
+        assert(snapshot.includingDueFollowUps(at: activation - 1) == snapshot)
+        let activated = snapshot.includingDueFollowUps(at: activation)
         assert(activated.needsYouCount == 1 && activated.needsYouHeadline == next.text)
         assert(activated.needsYouChannel == "Studio" && activated.needsYouLink == link)
-        assert(
-            activated.upcomingFollowUp == nil && activated.includingDueFollowUp(at: activation) == activated)
+        assert(activated.followUps.map(\.activationDate) == [later.due])
+        assert(activated.includingDueFollowUps(at: activation) == activated)
+        let bothActivated = activated.includingDueFollowUps(at: later.due!)
+        assert(bothActivated == snapshot.includingDueFollowUps(at: later.due!))
+        assert(bothActivated.needsYouCount == 2 && bothActivated.needsYouLink == link)
+        assert(bothActivated.followUps.isEmpty)
 
         let due = BriefItem(kind: .commitment, text: "Check the notes", due: now)
         workspace.channels[0].savedItems?.append(due)
         let pending = WidgetSnapshot(workspace: workspace, now: now)
-        let both = pending.includingDueFollowUp(at: activation)
+        let both = pending.includingDueFollowUps(at: activation)
         assert(pending.needsYouCount == 1 && pending.needsYouHeadline == due.text)
         assert(both.needsYouCount == 2 && both.needsYouHeadline == due.text)
         assert(both.needsYouLink == pending.needsYouLink)
+        assert(pending.includingDueFollowUps(at: later.due!).needsYouCount == 3)
     }
 
     private static func checkStorage(_ snapshot: WidgetSnapshot) throws {
