@@ -994,8 +994,6 @@ extension Store {
             let allowed = await checkAlertAuthorization()
             @MainActor func pending() -> Bool {
                 !Task.isCancelled && !identityMismatch && state.owner == owner
-                    && state.channels.first(where: { $0.id == destination })?.publicNotice(owner: owner)
-                        == notice
                     && allowsPublicNotice(notice, in: destination)
             }
             guard pending(), state.selected != destination || away || (background && Self.systemBackground)
@@ -1134,11 +1132,11 @@ extension Store {
         return CheckAlert.forChannel(alerts)
     }
 
-    private func allowsPublicNotice(_ notice: CheckAlert.Notice, in id: UUID) -> Bool {
-        guard !quietHours.isQuiet(at: .now) else { return false }
-        // The original title filter and failure opt-in still gate legacy notices.
-        let kind: ProactiveAlertKind = notice.outcome == .changes ? .changeDetected : .checkFailed
-        return channelAlerts(for: id).allows(kind: kind)
+    func allowsPublicNotice(_ notice: CheckAlert.Notice, in id: UUID, at date: Date = .now) -> Bool {
+        guard !quietHours.isQuiet(at: date), channelAlerts(for: id) != .inBlotOnly,
+            let origin = state.channels.first(where: { $0.id == id })
+        else { return false }
+        return origin.publicNotice(owner: state.owner) == notice
     }
 
     func routines(in channelID: UUID) -> [Routine] {

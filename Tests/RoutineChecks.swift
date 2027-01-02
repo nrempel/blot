@@ -254,6 +254,7 @@ enum RoutineChecks {
         try migrations()
         notifications()
         try reminderRescheduling()
+        deferredReminderStaysScheduledOnReturn()
         try await proposalsAndLinks()
         try await alertPolicyAndRepeatPermission()
         try await receiptSurvivesDenial()
@@ -483,6 +484,36 @@ enum RoutineChecks {
         }
     }
 
+    private static func deferredReminderStaysScheduledOnReturn() {
+        let due = at(23)
+        let delivery = at(7, day: 5)
+        let reminder = BriefItem(kind: .commitment, text: "Follow up", due: due)
+        var channel = Channel(name: "Work")
+        channel.alerts = .whenItNeedsMe
+        channel.savedItems = [reminder]
+        var workspace = Workspace(channel)
+        var scheduler = ProactiveScheduler()
+        let hours = QuietHours(enabled: true)
+        let plan = scheduler.evaluate(
+            workspace: workspace, now: at(21), inBackground: true, quietHours: hours, calendar: clock)
+        assert(plan.schedule.count == 1 && plan.schedule[0].deliverAt == delivery)
+        let notice = plan.schedule[0]
+        let returned = scheduler.evaluate(
+            workspace: workspace, now: at(0, day: 5), quietHours: hours, calendar: clock)
+        assert(returned.schedule.isEmpty && returned.cancel.isEmpty)
+        assert(scheduler.scheduled[notice.identifier] == notice)
+        assert(!scheduler.deliveredKeys.contains(notice.deduplicationKey))
+
+        var elapsed = scheduler
+        _ = elapsed.evaluate(workspace: workspace, now: delivery, quietHours: hours, calendar: clock)
+        assert(elapsed.deliveredKeys.contains(notice.deduplicationKey))
+
+        workspace.channels[0].savedItems?[0].done = true
+        let completed = scheduler.evaluate(
+            workspace: workspace, now: at(0, day: 5), quietHours: hours, calendar: clock)
+        assert(completed.cancel == [notice.identifier])
+    }
+
     private static func result(in store: Store, now: Date) throws -> Turn {
         let repo = "example/project"
         let history = try PublicHistory(repo, until: now.addingTimeInterval(-600))
@@ -595,6 +626,10 @@ enum RoutineChecks {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = Store(localFolder: root)
+        let defaults = UserDefaults.standard
+        let priorHours = defaults.object(forKey: QuietHours.settingsKey)
+        defer { defaults.set(priorHours, forKey: QuietHours.settingsKey) }
+        store.quietHours = QuietHours()
         let id = store.channel.id
         let now = at(12)
         _ = try result(in: store, now: now)
@@ -626,6 +661,19 @@ enum RoutineChecks {
         store.setWorkspaceReturn(true, permission: current, in: id)
         let legacy = CheckAlert("Changed", includeProblems: true, fileUnmatched: true)!
         try await store.setCheckAlert(legacy, permission: store.channel.onReturn!, in: id) { true }
+        store.channel.alerts = .whenItNeedsMe
+        store.channel.repositoryCheck?.alertID = legacy.id
+        let matching = CheckAlert.Notice(check: check.id, rule: legacy.id, outcome: .changes)
+        assert(store.allowsPublicNotice(matching, in: id, at: now))
+        assert(!store.allowsPublicNotice(matching, in: UUID(), at: now))
+        assert(
+            !store.allowsPublicNotice(
+                .init(check: check.id, rule: UUID(), outcome: .changes), in: id, at: now))
+        store.channel.repositoryCheck?.rows = []
+        assert(!store.allowsPublicNotice(matching, in: id, at: now))
+        store.channel.repositoryCheck?.rows = [row]
+        store.channel.alerts = .inBlotOnly
+        assert(!store.allowsPublicNotice(matching, in: id, at: now))
         store.setChannelAlerts(.whenSomethingChanges, for: id)
         let explicit = store.channel.onReturn!
         assert(explicit.alert?.id == legacy.id && explicit.alert?.phrase == "Changed")

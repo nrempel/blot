@@ -361,7 +361,8 @@ struct ProactiveScheduler {
                         continue
                     }
                     suppressedManualDue.removeValue(forKey: key)
-                    if dueDate <= now, !inBackground, workspace.selected == channel.id {
+                    let deliverAt = delivery(dueDate)
+                    if deliverAt == nil, !inBackground, workspace.selected == channel.id {
                         deliveredKeys.insert(key)
                         continue
                     }
@@ -370,7 +371,7 @@ struct ProactiveScheduler {
                         channelID: channel.id,
                         itemID: item.reminderID,
                         attemptID: nil,
-                        deliverAt: delivery(dueDate),
+                        deliverAt: deliverAt,
                         deduplicationKey: key
                     )
                     desired[notice.identifier] = notice
@@ -380,7 +381,8 @@ struct ProactiveScheduler {
                     let effectiveDue = max(nextRun, rule.pausedUntil ?? .distantPast)
                     let key =
                         "due.routine.\(channel.id.uuidString).\(rule.id.uuidString).\(Int(effectiveDue.timeIntervalSince1970))"
-                    if effectiveDue <= now, !inBackground, workspace.selected == channel.id {
+                    let deliverAt = delivery(effectiveDue)
+                    if deliverAt == nil, !inBackground, workspace.selected == channel.id {
                         deliveredKeys.insert(key)
                     } else {
                         let notice = ScheduledProactiveNotification(
@@ -388,7 +390,7 @@ struct ProactiveScheduler {
                             channelID: channel.id,
                             itemID: rule.id,
                             attemptID: nil,
-                            deliverAt: delivery(effectiveDue),
+                            deliverAt: deliverAt,
                             deduplicationKey: key
                         )
                         desired[notice.identifier] = notice
