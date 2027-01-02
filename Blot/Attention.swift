@@ -250,6 +250,13 @@ struct AttentionItem: Identifiable {
             }
         }
 
+        var needsInlineCard: Bool {
+            switch self {
+            case .task, .active, .catchUp, .found, .write: false
+            default: true
+            }
+        }
+
         func isVisible(cards: Set<UUID>, answers: Set<Self>) -> Bool {
             if case .active = self { return answers.contains(self) }
             return cards.contains(cardID)

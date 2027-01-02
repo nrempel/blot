@@ -195,6 +195,7 @@ struct Conversation: View {
     /// Reviews the store raises by itself go through the router too, so they wait their turn.
     private var presentations: some View {
         navigation
+            .computerSetup(signedOut ? nil : store.computers, router: router)
             .sheet(
                 item: Binding(get: { router.sheet }, set: { if $0 == nil { closeSheet() } }),
                 onDismiss: finishSheet
@@ -268,6 +269,7 @@ struct Conversation: View {
 
     private func closeSheet() {
         switch router.sheet {
+        case .computer: store.computers?.setup = nil
         case .draftReview: store.dismissDraftReview()
         case .replyReview: store.dismissReview()
         default: break
@@ -319,6 +321,8 @@ struct Conversation: View {
         case .brief(let item): ChannelBrief(destination: $destination, reminderItem: item).id(channel.id)
         case .briefEntry(let entry):
             BriefEditor(channelID: entry.channel, item: entry.item, draft: entry.draft)
+        case .computer(let setup):
+            if let computers = store.computers { ComputerSetupSheet(computers: computers, setup: setup) }
         case .channels, .returnReview: EmptyView()
         case .details:
             Details(
@@ -1042,10 +1046,9 @@ struct Conversation: View {
                         expanded: Binding(
                             get: { expanded.contains(turn.id) },
                             set: { toggleExpanded(turn.id, $0) }),
-                        showAnswer: showAnswer
-                    ) { worker in
-                        reply(worker)
-                    }
+                        showAnswer: showAnswer,
+                        reply: reply
+                    )
                     .showingComposerProposal(turn) { reviewLocal(turn) }
                     .padding(.horizontal, 20)
                     .id(turn.id)
@@ -1090,7 +1093,11 @@ struct Conversation: View {
                 return nil
             })
         return ScrollView {
-            if channel.turns.isEmpty, channel.writes?.isEmpty != false { opening }
+            if channel.turns.isEmpty, channel.writes?.isEmpty != false,
+                channel.computerTasks?.isEmpty != false
+            {
+                opening
+            }
             if !channel.turns.isEmpty || channel.writes?.isEmpty == false || !sources.isEmpty {
                 TranscriptTurns(
                     channelID: channel.id,
@@ -1154,6 +1161,7 @@ struct Conversation: View {
                     reviewLocal: reviewComposerProposal
                 ).equatable()
             }
+            ComputerTasks(channel: channel).padding(.horizontal, 20).padding(.bottom, 16)
         }
         .accessibilityIdentifier("conversation-transcript")
         .scrollDismissesKeyboard(.interactively)
@@ -1285,15 +1293,5 @@ struct Conversation: View {
         guard router.path.isEmpty, horizontalSizeClass == .regular || compactColumn == .detail else { return }
         let displayed = attention.visibleInlineAnswers(in: channel, visible: visibleAnswers)
         if !displayed.isEmpty { store.acknowledge(displayed) }
-    }
-
-}
-
-extension AttentionItem.Target {
-    fileprivate var needsInlineCard: Bool {
-        switch self {
-        case .task, .active, .catchUp, .found, .write: false
-        default: true
-        }
     }
 }

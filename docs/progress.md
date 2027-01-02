@@ -457,6 +457,39 @@ Needs you now offers Prepare in the original channel and Complete without switch
 
 The delegation milestone now names the isolated workspace and browser explicitly. The iPhone-only experience is the target. A paired Mac remains optional. Checked the OpenAI [routes and limits](providers.md#an-isolated-computer-and-browser-for-a-worker). Blot has no live execution host yet. Browser takeover, unattended execution and artifact retrieval remain unverified.
 
+## One browser task on OpenAI’s computer with the person’s own API key
+
+Maintainer decision: hosted computer work uses OpenAI’s Agents API with an optional key from the person’s own API organization. Updated the product contract in `AGENTS.md`.
+
+Added **Use a computer…** to the composer menu. The first use opens the only new screen, a setup sheet that says who pays, links to the key page, names the three permissions and asks for a spend limit. The key is checked with one list request and saved to Keychain on this device only. Starting saves the task as sent, then creates one `openai_hosted` session with the desktop and `computer_use`. The inline card reads **Runs on OpenAI’s computer · your API account** and shows Working, Needs you, Paused, Ready or Stopped. Origin requests, sign-in requests and questions appear on the card. Blot follows events while open and reconciles on launch, foreground and Background App Refresh. Stop cancels, keeps the partial result, saves files and deletes the session. Local notices for Needs you and Ready carry no content.
+
+Checked with portable tests over a scripted transport (`Tests/ComputerChecks.swift`): one creation with an unknown outcome, recovery by request identifier after relaunch, malformed events, the approval round trip, key storage and deletion, no key in the archive or request bodies, and stop.
+
+Checked on an iPhone simulator against `scripts/agents-test-server.py` with `--computer-test-server` (`testComputerTaskAgainstLocalTestServer`, which is skipped unless `BLOT_COMPUTER_TEST_SERVER` is set): setup sheet, key saved to the simulator Keychain, one origin request answered with Allow once, Ready with the test answer, and Ready again after relaunch. Every screen was labeled as the test server. This needs a signed simulator build, because an unsigned one cannot use Keychain. It proves nothing about OpenAI.
+
+Live probe, 2027-01-01, run by a separate session with curl on Linux and a spend-limited key, sending Blot’s exact request bodies: the key check, create, lookup, list, events, items, turns, two origin approvals, cancel and delete worked and matched the parsers. It also showed five things the first version assumed wrongly, each now fixed with a test: an open stream carried only heartbeats for 45 seconds through an approval and completion (Blot now also reads the session every 5 to 30 seconds while a stream is open); cancel answers an empty `202` while the session is still `in_progress` (Blot stays Stopping until the turn ends and says the stop is not confirmed after ten reads, never Stopped); the same `Idempotency-Key` created two sessions; a read straight after an approval can still list the answered request (not shown again); and `spend_control.consumed` was `null` while one two-page task used about 268,000 tokens (the setup sheet now says a short task can use a few hundred thousand tokens; the 500-cent cap is unchanged). `scripts/agents-test-server.py` now copies these shapes and `Tests/AgentsTestServer.py` checks it.
+
+After the file split (D1), the setup sheet is the router’s `Sheet.computer`, with no `.sheet` of its own, and Stop and Delete key ask inline in the card and the sheet instead of in confirmation dialogs, which keeps the surface budget unchanged. Deleting the key leaves Ready, Stopped and failed tasks as they are; a finished task whose session is not deleted yet keeps its status and says the key is needed to delete it. `testComputerTaskAgainstLocalTestServer` passed again on this layout against the test server. The inline Stop and Delete key questions were not looked at on a Simulator.
+
+Still unverified: the app itself against OpenAI. No Simulator or iPhone run has used a real key, no sign-in handoff was reached, the artifacts list was empty so no file was downloaded, and no spend limit was hit. The simulator test against the changed test server (`testComputerTaskAgainstLocalTestServer`) was rerun and passed; it proves nothing about OpenAI. `scripts/agents-test-server.py` is a labelled local stand-in for simulator checks and proves nothing about OpenAI.
+
+Applied the cheap parts of the hosted-browser UX research (`docs/research/agent-browser-ux.md`, 12 recommendations):
+
+- 1: the task stays one card in the conversation. No Browser tab.
+- 3: a running task on OpenAI says “Runs in OpenAI’s cloud while Blot is closed.” Test-server tasks never show it.
+- 4: a site request offers **Allow once** and **Deny**, separate from any action approval. An allowed origin covers that task only. Nothing is remembered for the channel and there is no “always allow”, because an allowed site is one Blot can no longer police. The card says so: “Blot asks it only to read. Once you allow a site, OpenAI doesn’t check with Blot before each click.”
+- 8 (part): Stop shows “Stopping…” until OpenAI answers the cancel and delete. The composer is never locked.
+- 9 (part): a working card shows how long ago Blot last confirmed anything. A failed, blocked or answerless session settles as Stopped or Needs you, never Ready.
+- 10 (part): the agent is told to end with a “Couldn’t check:” list. Blot shows it above the answer. It is the agent’s own account, not something Blot verified.
+- 11 (part): each task carries a default limit of about $5 and pauses when OpenAI reports the limit. Reported cost sits under **How this was made**.
+
+Skipped for follow-ups: 2 (peekable live view), 5 (a review card per consequential action; the API does not ask Blot before each action), 6 (takeover sheet with a live browser), 7 (list of saved remote sign-ins), the steering note in 8, automatic bot-block detection by host and a freshness threshold that changes state in 9, per-claim source links and timestamps in 10, an editable limit and a Continue button in 11, and 12 (per-channel Alerts choice for these notices).
+
+
+Known limits: read-only browsing is an instruction, since OpenAI does not confirm each action inside an allowed origin. The key check proves read permission only. The project is not reported by any documented response. Scheduled jobs, vaults and self-hosted environments are seams only.
+
+Visual checks still to do on a phone: the setup sheet at large Dynamic Type, the card in dark mode, a long origin, and the sign-in fields.
+
 ## Detached public-page evidence on user-owned compute
 
 Built the [developer browser host](../Host/README.md) on Linux with rootless Docker. Two local submit processes fetched approved HTML from IANA and Python.org and handed each snapshot to a separate unprivileged, networkless Chromium container. The live test verified both jobs finished after both clients exited, duplicate submission kept each container ID, each artifact matched its source, and results remained available after releasing the containers and snapshots. The portable suite and six offline host checks passed. Cancellation and uncertain submission were tested offline.
@@ -2548,6 +2581,13 @@ Tested PR #74 (`171d29a`, stacked on PR #63 `158f3c7`) live against OpenAI’s A
 - `scripts/test.sh` parsed the Swift sources and compiled the portable suite, then stopped at the known Linux ISO-8859-1 assertion in `Tests/WebPageChecks.swift:663`. The remaining Python checks ran separately.
 - Strict `swift-format` lint on the changed Swift files and `python3 Tests/Project.py` passed. The project budgets now allow 50 alerts and 44 toggles.
 - macOS compilation is pending PR CI, and Simulator UI tests need a separate CI run. The revised UI tests cover the split sidebar, the Attention pill at the largest text size, search, and the non-scrolling sign-in gate through cancellation, refusal, relaunch, and browser handoff. No Simulator or physical-device results are claimed here.
+
+## 2027-01-02 — D5 evidence cards
+
+- Assignments and worker threads use the same five work states, with a fact and the age of the last confirmation. Stop requests remain **Stopping…** while the stored phase is still running. The status resolver does not depend on a provider, and no stored phases changed.
+- The closed assignment shows the finding and what couldn't be checked. Expand to see cited evidence, the review window and worker threads. Only Stop remains inline on a worker row; secondary actions share one menu, and Copy no longer vibrates. Ordinary answers stay outside the card.
+- Linux verification: the portable evidence-card checks passed. The aggregate script compiled and then hit the known ISO-8859-1 assertion in `WebPageChecks.swift:663`. The project check, the remaining Python stages and recursive strict Swift formatting lint passed separately.
+- The assignment steps in `testScreenshotTour` and `testCombinedAnswers` were updated but not run on Linux. The macOS build, Simulator UI, VoiceOver and physical-device behavior remain unverified.
 
 ## 2027-01-02 — D6: Composer
 
