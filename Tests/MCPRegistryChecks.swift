@@ -11,6 +11,7 @@ enum MCPRegistryChecks {
 
     static func run() async throws {
         try checkChatStarters()
+        checkConnectedServices()
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let file = folder.appendingPathComponent("catalog.json")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -115,6 +116,29 @@ enum MCPRegistryChecks {
         for listing in directory.listings { assert(starter(.reviewed(listing)).isEmpty) }
         assert(starter(.community(MCPRegistry.preview[0])).isEmpty)
         print("Marketplace starters are restricted to direct chat connectors")
+    }
+
+    private static func checkConnectedServices() {
+        func connector(_ id: String, _ kind: MarketConnector.Kind, connected: Bool = true) -> MarketConnector
+        {
+            .init(id: id, name: id, summary: "", category: .other, kind: kind, connected: connected)
+        }
+        let servers = MCPRegistry.preview
+        let first = connector("first", .community(servers[0]))
+        let alias = connector("alias", .community(servers[0]))
+        let other = connector("other", .community(servers[1]))
+        let disconnected = connector("off", .community(servers[0]), connected: false)
+        let calendar = connector("calendar", .device(.calendar))
+        let reminders = connector("reminders", .device(.reminders))
+        let mixed = [disconnected, first, alias, other, calendar, reminders]
+        assert(
+            MarketConnector.connectedServices(in: mixed).map(\.id) == [
+                "first", "other", "calendar", "reminders",
+            ])
+        assert(MarketConnector.connectedServices(in: [alias]).map(\.id) == ["alias"])
+        assert(MarketConnector.connectedServices(in: [disconnected]).isEmpty)
+        assert(MarketConnector.connectedServices(in: []).isEmpty)
+        print("Marketplace connected services count shared Registry endpoints once")
     }
 
     private static func capability(_ server: RegistryServer) async throws {

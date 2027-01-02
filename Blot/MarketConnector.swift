@@ -28,10 +28,22 @@ struct MarketConnector: Identifiable {
         return false
     }
 
-    var isRemote: Bool {
+    var isRemote: Bool { remoteEndpoint != nil }
+
+    var remoteEndpoint: URL? {
         switch kind {
-        case .reviewed, .community: true
-        default: false
+        case .reviewed(let listing): listing.endpoint
+        case .community(let server): server.endpoint
+        default: nil
+        }
+    }
+
+    static func connectedServices(in items: [Self]) -> [Self] {
+        var seen = Set<URL>()
+        return items.filter { item in
+            guard item.connected else { return false }
+            guard let endpoint = item.remoteEndpoint else { return true }
+            return seen.insert(endpoint).inserted
         }
     }
 

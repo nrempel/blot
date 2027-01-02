@@ -192,11 +192,14 @@ struct ConnectionDirectory: View {
     var body: some View {
         let peers = featured
         let catalog = fictional ? [] : community
-        let all = peers + catalog
-        let connected = all.filter(\.connected)
+        let connectedRows = (peers + catalog).filter(\.connected)
+        let connected = MarketConnector.connectedServices(in: connectedRows)
         let picks = recommendations(peers)
         let visiblePeers = peers.filter(visible).filter { item in !picks.contains { $0.item.id == item.id } }
-        let visibleCatalog = catalog.filter(visible)
+        let matchingCatalog = catalog.filter(visible)
+        let visibleCatalog =
+            filter == .connected
+            ? MarketConnector.connectedServices(in: matchingCatalog) : matchingCatalog
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
@@ -291,12 +294,15 @@ struct ConnectionDirectory: View {
         }
         .task { if !fictional { await registry.load() } }
         .refreshable { if !fictional { await registry.load(refresh: true) } }
-        .onChange(of: connected.map(\.id)) { old, new in
+        .onChange(of: connectedRows.map(\.id)) { old, new in
             guard let id = connecting, new.contains(id), !old.contains(id),
-                let item = connected.first(where: { $0.id == id })
+                let item = connectedRows.first(where: { $0.id == id })
             else { return }
             connecting = nil
-            celebrate(item)
+            let representative = connected.first {
+                $0.id == id || (item.remoteEndpoint != nil && $0.remoteEndpoint == item.remoteEndpoint)
+            }
+            celebrate(representative ?? item)
         }
     }
 
