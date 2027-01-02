@@ -32,6 +32,15 @@ extension Store {
         return revisit(id, choice: .init(route: route, version: key))
     }
 
+    func savedReminderTarget(for proposal: Turn) -> Turn? {
+        guard proposal.proposalKind == .reminder, !locked, !identityMismatch,
+            let target = SavedReminder.load(SavedReminder.key(for: self)).first(where: {
+                $0.value.proposalID == proposal.id
+            })?.key
+        else { return nil }
+        return channel.turns.first { $0.id == target }
+    }
+
     var recurringRevisit: RecurringRevisit? {
         guard canChangeDraft, RecurringRevisit.mightMatch(channel.draft),
             channel.archived != true, channel.target == nil, channel.reference == nil,
@@ -43,18 +52,25 @@ extension Store {
         return RecurringRevisit(sample: sample, draft: channel.draft)
     }
 
-    // Scheduling belongs to iOS. Only consume the reviewed phrase after the
-    // notification center has accepted the request, never on cancellation.
+    // Leave the posted instruction in the transcript without duplicating it in the composer.
+    func closeReminderReview(_ proposal: RecurringRevisit) {
+        guard let review = channel.localProposalDraft, review.text == proposal.draft,
+            channel.turns.contains(where: { $0.id == review.turn && $0.proposalKind == .reminder })
+        else { return }
+        finishRevisitReminder(proposal)
+    }
+
     func finishRevisitReminder(_ proposal: RecurringRevisit) {
         guard recurringRevisit == proposal,
             let index = state.channels.firstIndex(where: { $0.id == proposal.sample.channel })
         else { return }
         var next = state
         next.channels[index].draft = ""
+        next.channels[index].localProposalDraft = nil
         if checkpointState(next) {
             state = next
         } else {
-            issue = "The reminder is set. Your draft couldn’t be cleared."
+            issue = "Your draft couldn’t be cleared."
         }
     }
 
@@ -1346,6 +1362,9 @@ extension Store {
             else { throw Problem("Choose a valid time for this check.") }
             try startWeekly(weekly, schedule: schedule, now: now, calendar: calendar)
         case .manualReminder:
+            guard !proposed.onlyOnChange else {
+                throw Problem("Review the reminder first. It can’t check for changes.")
+            }
             let id = proposed.routine.channelID
             guard let index = state.channels.firstIndex(where: { $0.id == id }) else { throw Problem.invalid }
             var local = routineState(in: id)
