@@ -80,7 +80,8 @@ struct Assignment: View {
             if let worker = turn.workers.first(where: { preferenceOffered(for: $0) }) {
                 KeepPreference(route: route(for: worker), expanded: expanded)
             } else if let date = turn.suggestedDate, date > .now, !blocked, !running,
-                turn.omitFromContext != true, turn.workers.allSatisfy({ $0.deviceGaps.isEmpty })
+                turn.omitFromContext != true,
+                turn.workers.allSatisfy({ DeviceCoverage($0)?.missing.isEmpty != false })
             {
                 HStack {
                     Button(

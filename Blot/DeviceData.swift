@@ -68,6 +68,8 @@ struct DeviceCoverage {
     }
 
     init?(_ worker: Worker) {
+        // Sync brings finished answers, not the local response start or tool receipts.
+        if worker.phase == .finished, worker.responseStarted == nil { return nil }
         guard let index = worker.instructions.indices.last, worker.repo == nil, worker.webGeneration == nil,
             worker.investigation == nil, worker.passage == nil, worker.references.isEmpty,
             worker.specialist == nil, worker.role == nil
@@ -138,7 +140,8 @@ struct DeviceCoverage {
 
 extension Worker {
     var deviceGaps: [DeviceDataKind] {
-        guard phase == .partial || phase == .finished, keptPartial != true else { return [] }
+        guard phase == .partial || phase == .finished, keptPartial != true, responseStarted != nil
+        else { return [] }
         return DeviceCoverage(self)?.missing ?? []
     }
 

@@ -77,7 +77,9 @@ struct WorkStatus: Equatable {
         if worker.phase == .partial && worker.keptPartial == true {
             fact = "Kept partial work"
         } else if let checks {
-            fact = checks.summary
+            fact =
+                worker.responseStarted == nil
+                ? "Partial answer · Check on the original iPhone" : checks.summary
         } else if result && hasContent {
             fact = Self.missingCoverageSummary(for: worker) ?? worker.sourceSummary ?? "Finding available"
         } else {
@@ -123,7 +125,7 @@ struct WorkStatus: Equatable {
                 gaps.append(page.title + ": " + failure)
             }
         }
-        if gaps.isEmpty, worker.phase == .partial, worker.deviceGaps.isEmpty {
+        if gaps.isEmpty, worker.phase == .partial, DeviceCoverage(worker) == nil {
             let detail = worker.note.trimmingCharacters(in: .whitespacesAndNewlines)
             gaps.append(detail.isEmpty ? "the full request" : detail)
         }

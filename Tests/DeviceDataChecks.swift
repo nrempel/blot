@@ -362,6 +362,7 @@ enum DeviceDataChecks {
             assert(DeviceCoverage(Worker(title: "Calendar and Reminders", instructions: [other])) == nil)
         }
         var worker = Worker(title: "Today", instructions: [prompt], phase: .finished, answer: "Nothing due.")
+        worker.recordResponseStart(start)
         let span = "Check my calendar and reminders for the next seven days starting today."
         let range = DeviceCoverage(Worker(title: "Week", instructions: [span]))!
         let week = start + 7 * 86400
@@ -415,6 +416,7 @@ enum DeviceDataChecks {
             fatalError("Allowed a request outside the original day")
         } catch is DeviceCoverage.OutsideDay {}
         restored.phase = .partial
+        restored.recordResponseStart(start)
         restored.answer = "No reminders."
         let empty = DeviceDataReceipt(kind: .reminders, containers: ["Errands"], count: 0, truncated: false)
         restored.recordTool(start, data: empty)
