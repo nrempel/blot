@@ -1,4 +1,5 @@
 Blot/Brief.swift
+Blot/ChannelSuggestion.swift
 Blot/ComposerTarget.swift
 Blot/Connector.swift
 Blot/ConnectorAuth.swift
@@ -20,5 +21,6 @@ Blot/Storage.swift
 Blot/Store.swift
 Blot/Sync.swift
 Blot/VoiceConversation.swift
+Blot/WebPage.swift
 Blot/Workspace.swift
 Blot/WriteApproval.swift

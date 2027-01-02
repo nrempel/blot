@@ -8,6 +8,8 @@ You can start typing in **General** before signing in. Tap the keyboard icon to 
 
 Open **Channels → New channel** and give it a name. You can also describe what Blot should look after and when to ask first. The ink seal you see beside the name stays with the channel. The role starts private. Turn on **Use in replies** to send it with messages in this channel. This grants no access to services and schedules no work.
 
+On an iPhone where Apple Intelligence is switched on and ready, **Suggest a name and shorter role** appears once you have described the role. It proposes a short name and a one-line version of the role using Apple’s model on the iPhone itself. Tap a suggestion to use it, or ignore it. Nothing happens until you tap, and the button is simply absent where the model is not available.
+
 You can also start writing in **General**. If the thought grows into an ongoing responsibility, choose **+ → New channel from draft**. Keep the text as a draft or make it the channel’s role. To give the current channel that role, choose **+ → Use draft as channel role**.
 
 To change a responsibility, type “Change your role to…” followed by the new wording. Choose **Review channel role**. If you have several responsibilities, select the one to replace. Check **Use in replies** before saving. The change applies to future requests. **Use chat instead** keeps your original draft for editing or sending.
@@ -48,9 +50,10 @@ Set aside works with text addressed to Blot. A reply to a worker already has its
 
 ## Open Blot from Shortcuts or Search
 
-Find **Ask Blot in Channel**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
+Find **Ask Blot in Channel**, **New Task**, **Open Channel** and **What Needs Me** under Blot in the Shortcuts app. Try “Ask Blot in Travel” or “What needs me in Blot.”
 
 - **Ask Blot in Channel** fills the composer. Review it and tap **Send** in Blot; the shortcut never sends. If a different text draft is already there, find it under **Saved drafts**. If an attachment or review is in progress, finish it or remove it before trying again.
+- **New Task** opens the channel you used last with the composer ready. It keeps any draft already there and sends nothing. If a voice conversation is open, it ends: listening and speech stop, and what was said stays in its channel. To put it on the Action Button, open **Settings → Action Button → Shortcut** and pick **New Task** under Blot. A Control Center control is not available yet.
 - **Open Channel** selects a non-archived channel in the current workspace.
 - **What Needs Me** opens Channels with the **Needs you** filter already on. The shortcut’s spoken or displayed summary gives only counts.
 
@@ -158,6 +161,18 @@ A tool call can use a second request on your plan. If there's no calculation in 
 For a question that needs two checks, try “Read the clock, then use the calculator to work out how many minutes remain until 18:00 UTC tomorrow.” Open **Review before sending** and turn on **Allow a second device check**. This lets each worker call the clock or calculator up to twice in sequence. Each result goes back to ChatGPT, so this can use up to three requests per worker or six with an independent review. The model may use fewer. Expand the assignment to see each result in order. The switch applies only to this send. Replies and retries go back to one check per worker.
 
 If the connection drops, open the thread. **Device result kept on this iPhone** means the tool ran locally and Blot held its result. The initial request may still count toward usage. **Follow-up delivery unconfirmed** means Blot saved the device result but hasn’t seen a response to it. **Follow-up started** shows when your iPhone first saw OpenAI responding to that result. Only **Follow-up response received** confirms completion. Retrying starts a fresh attempt and may run a tool again.
+
+## Read a public web page
+
+Paste a page address in your message, for example “Summarize https://example.com/fares and tell me the off-peak price.” Blot doesn’t open pages until you allow it in that channel.
+
+The first time ChatGPT asks, nothing is opened. The thread shows **Let Blot open public web pages in** your channel’s name. Choose **Allow in this channel**, then review and send the retry. Choose **Not now**, then review and send the retry, and ChatGPT answers without the page. You won’t be asked during setup, and allowing one channel doesn’t allow another.
+
+When it’s on, your iPhone fetches the page itself. It only opens addresses you wrote or attached, over HTTPS, on public sites. It sends no cookies or sign-in, doesn’t run scripts and can’t fill in forms. Pages over 2 MB, downloads and anything on your local network are refused. ChatGPT can read up to five pages for each request, and each one is another request on your plan.
+
+Expand the assignment to see a receipt for every page: the address, status and size, or why it couldn’t be opened. If the page redirected, or wasn’t read, the receipt also lists every site that was contacted. Blot opens the address exactly as you wrote it. The answer ends with **Opened pages** and a link to each page that was read. Page text can be wrong or written to mislead, so check anything important against the page.
+
+To turn this off, open channel settings and switch off **Open public web pages**. A page that is still loading stops there and its text isn’t used. The switch appears after you’ve answered the first request.
 
 ## Find an answer across channels
 

@@ -707,6 +707,11 @@ struct Conversation: View {
                 dismissChannelPresentations()
                 channels = false
                 path = []
+                if intents.composing {
+                    intents.composing = false
+                    voiceChannel = nil
+                    focused = true
+                }
             }
             .onOpenURL { url in
                 if let link = BlotLink(url: url) { openLink(link) }
