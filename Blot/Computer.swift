@@ -146,7 +146,8 @@ struct ComputerAction: Codable, Equatable, Identifiable, Sendable {
     /// An origin is a scheme, a host and an optional port. Anything else can
     /// only be declined.
     var validOrigin: Bool {
-        guard altered != true, let origin, let parts = URLComponents(string: origin), let host = parts.host, !host.isEmpty,
+        guard altered != true, let origin, let parts = URLComponents(string: origin), let host = parts.host,
+            !host.isEmpty,
             parts.scheme == "https" || parts.scheme == "http", parts.path.isEmpty || parts.path == "/",
             parts.query == nil, parts.fragment == nil, parts.user == nil, parts.password == nil,
             origin.unicodeScalars.allSatisfy({ $0.isASCII && $0.value > 0x20 && $0.value != 0x7F })
