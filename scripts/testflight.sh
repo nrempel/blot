@@ -107,7 +107,7 @@ for line in sys.stdin:
 run_xcodebuild archive -project Blot.xcodeproj -scheme Blot -configuration Release \
     -destination 'generic/platform=iOS' -archivePath "$work/Blot.xcarchive" \
     "DEVELOPMENT_TEAM=$DEVELOPMENT_TEAM" "BLOT_BUNDLE_ID=$BLOT_BUNDLE_ID" \
-    "CURRENT_PROJECT_VERSION=$build"
+    "BLOT_FREE_TEAM=NO" "CURRENT_PROJECT_VERSION=$build"
 
 if ((!upload)); then
     printf 'Dry run: archived build %s; would upload it to App Store Connect.\n' "$build"
